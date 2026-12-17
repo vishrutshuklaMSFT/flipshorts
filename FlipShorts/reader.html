@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlipShorts for Chrome</title>
+  <script src="theme.js"></script>
+  <script src="chrome-ui.js"></script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="reader.css">
+  <link rel="stylesheet" href="chrome-ui.css">
+  <script type="module" src="reader.js"></script>
+</head>
+<body>
+  <main class="app" id="app" data-style="field" data-motion="off">
+    <header class="masthead">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 44 44" class="brand-mark">
+          <rect x="1" y="1" width="42" height="42" rx="10" class="mark-base"/>
+          <path d="M14 16h14l-4 5h-8v4h7l-3 4h-4v4h-4V20zM26 12h7v6h-3v-3h-6z" class="mark-glyph"/>
+        </svg>
+        <div><strong>FlipShorts</strong><span>Long reads. Animated cards.</span></div>
+      </div>
+      <div class="head-actions">
+        <button id="grip" class="icon drag-grip" type="button" aria-label="Move reader" aria-describedby="grip-help" title="Drag to move, or focus and use the arrow keys" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></svg>
+        </button>
+        <span id="grip-help" hidden>Drag to move the reader. With this button focused, use the arrow keys to move it or Home to reset its position.</span>
+        <button id="motion" class="icon" type="button" title="Toggle motion" aria-label="Motion" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg>
+        </button>
+        <button id="transparency" class="icon" type="button" title="Panel transparency" aria-label="Panel transparency" aria-expanded="false" aria-controls="transparency-panel" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3c-2.2 3.2-6.5 7.9-6.5 11.6a6.5 6.5 0 1 0 13 0C18.5 10.9 14.2 6.2 12 3zM6 15h12m-10 3h8"/></svg>
+        </button>
+        <button id="gear" class="icon" type="button" aria-label="Gemini settings" title="Gemini settings" aria-expanded="false" aria-controls="inline-settings" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3h4l.7 2.5 2 .9L19 5l2 3.5-1.8 1.8v3.4l1.8 1.8-2 3.5-2.3-1.4-2 .9L14 21h-4l-.7-2.5-2-.9L5 19l-2-3.5 1.8-1.8v-3.4L3 8.5 5 5l2.3 1.4 2-.9z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button id="close" class="icon" type="button" aria-label="Close reader" title="Close reader" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div id="transparency-panel" class="transparency-panel" hidden>
+        <label for="surface-transparency">Panel transparency</label>
+        <input id="surface-transparency" type="range" min="0" max="10" step="2" value="6" aria-describedby="transparency-note">
+        <div class="range-scale" aria-hidden="true"><span>Opaque</span><span>Lightly see-through</span></div>
+        <p id="transparency-note" class="hint">Only the panel background changes.</p>
+      </div>
+    </header>
+    <div class="body" id="reader-body" role="region" aria-label="Reader content" tabindex="0">
+      <div class="notice" id="notice" role="status" hidden></div>
+      <div id="key-alert" class="key-alert" hidden>
+        <p id="key-message" role="alert"></p>
+        <button id="settings-link" type="button" aria-expanded="false" aria-controls="inline-settings">Configure Gemini</button>
+      </div>
+      <div id="inline-settings" hidden></div>
+      <p class="hint" id="inline-settings-status" role="status" hidden></p>
+      <section class="setup" id="setup" hidden>
+        <p class="eyebrow">LIVE READER / THIS CHROME TAB</p>
+        <h1 id="setup-heading" tabindex="-1">Summarize this article</h1>
+        <p class="setup-intro">Turn the article open in this tab into animated cards with Google Gemini.</p>
+        <div class="current-article" id="current-article" hidden>
+          <span class="eyebrow" id="article-host"></span>
+          <h2 id="article-title" dir="auto"></h2>
+        </div>
+        <p id="article-message" class="hint" role="status"></p>
+        <p class="disclosure" id="consent" hidden>Summarizing sends the extracted title and text and your language and tone choices to Google. Use public, non-sensitive articles only. Google may use free-tier requests to improve its products.</p>
+      </section>
+      <section class="sample-empty" id="sample-empty" hidden>
+        <p class="eyebrow">OFFLINE SAMPLE / NO GEMINI</p>
+        <h1>Sample not available in that language</h1>
+        <p>Choose English, Kannada, or German for the bundled sample. Custom languages are for live article summaries in the installed extension.</p>
+      </section>
+      <section class="edition" id="edition" aria-label="Reading edition" hidden>
+        <div class="edition-head">
+          <p class="eyebrow"><span id="edition-type"></span><span id="edition-style"></span></p>
+          <h1 id="deck-title" dir="auto"></h1>
+          <p id="byline" class="byline"></p>
+        </div>
+        <nav class="progress" id="progress" aria-label="Jump to card"></nav>
+        <div class="card" id="card" aria-labelledby="heading">
+          <div class="card-copy"><p class="eyebrow card-kicker" id="kicker"></p><h2 id="heading" dir="auto" tabindex="-1"></h2><p id="copy" dir="auto"></p></div>
+          <figure class="figure">
+            <div class="diagram" id="diagram"></div>
+            <button id="replay" type="button" class="replay" aria-label="Replay illustration" title="Replay illustration">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2 5m-2-5V6m0 6h6"/></svg>
+            </button>
+            <figcaption id="caption"></figcaption>
+          </figure>
+        </div>
+        <p id="cue" class="cue"></p>
+        <nav class="pager" lang="en" aria-label="Card navigation">
+          <button id="prev" type="button"><span aria-hidden="true">←</span> Prev</button>
+          <span id="counter" aria-live="polite" aria-atomic="true"></span>
+          <button id="next" class="primary" type="button">Next <span aria-hidden="true">→</span></button>
+        </nav>
+        <a id="source" class="source-link" lang="en" target="_blank" rel="noopener noreferrer" hidden>Read the original ↗</a>
+      </section>
+      <details id="options" class="options">
+        <summary class="disclosure-heading">
+          <span>Adjust language, visual and tone</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="disclosure-icon"><path d="M3 6h5m5 0h8M3 12h11m5 0h2M3 18h3m5 0h10"/><circle cx="10.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="8.5" cy="18" r="2.5"/></svg>
+        </summary>
+        <div class="option-grid">
+          <label class="language-label">Output language
+            <input id="language" type="text" list="language-picks" value="English" placeholder="Arabic, 日本語, pt-BR…" autocomplete="off" spellcheck="false" dir="auto" aria-describedby="language-help">
+          </label>
+          <datalist id="language-picks"></datalist>
+          <label>Visual style<select id="style"></select></label>
+          <label>Tone<select id="tone"></select></label>
+        </div>
+        <p id="language-help" class="hint">Type a language name or locale. This changes the cards, not the interface.</p>
+        <p id="option-hint" class="hint"></p>
+        <button id="apply-demo" type="button" hidden>Apply language &amp; tone</button>
+        <button id="review-live" type="button" hidden>Prepare to regenerate</button>
+      </details>
+      <details class="source-review" id="review" hidden>
+        <summary class="disclosure-heading">
+          <span>Review extracted text</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="disclosure-icon"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg>
+        </summary>
+        <p id="preview-count" class="hint"></p>
+        <p id="article-preview" dir="auto"></p>
+      </details>
+      <div id="live-actions" class="live-actions" hidden>
+        <button id="summarize" type="button" class="primary" disabled>Summarize this article with Gemini</button>
+        <button id="back" type="button" hidden>Back to cards</button>
+      </div>
+      <p id="request-status" class="request-status" role="status" hidden></p>
+      <footer id="footer" class="footer">
+        <span id="footer-note">A FLIPSHORTS READING EDITION</span>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

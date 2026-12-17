@@ -1,0 +1,26 @@
+# FlipShorts for Chrome
+
+**Long reads. Animated cards.** Install this unpacked Chrome extension to summarize the actual article open in your browser with Google Gemini. The standalone HTML is an optional offline sample only: it cannot read a tab, use an API key, or create a live summary.
+
+## Install and summarize a live article
+
+1. Extract the ZIP into a folder. `manifest.json` should be at the root of that folder.
+2. In Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the folder.
+3. Open a public article and click **FlipShorts** in Chrome’s Extensions menu (pin it if you like). The reader shows the tab’s article title and site. Open Gemini settings in the overlay using the header gear or **Configure Gemini** in the missing-key alert. Enter your own key privately and choose **Save**.
+4. Below the article, expand **Adjust language, visual and tone** to type an output language name or locale, for example Arabic, 日本語, or `pt-BR`. **Review extracted text** opens independently. Choose **Summarize this article with Gemini** to generate cards from this page. Language changes the generated title, card copy, and visual labels, not the interface or source text. Gemini may not support every language or locale equally.
+5. Use **Prev**, **Next**, the progress segments, or the Left and Right arrow keys. Visual style changes instantly; change language or tone and explicitly regenerate to update the cards. Long content scrolls inside the nearly full-height panel without moving the header controls. Drag the move grip to reposition the reader, or focus it and use the arrow keys (Home restores right docking). The **Panel transparency** button next to the gear adjusts the background only; system reduced-transparency settings keep the panel opaque.
+
+To update an existing installation, extract the new ZIP over its existing files, then select **Reload** for FlipShorts on `chrome://extensions`. Close and reopen the reader and re-enter your session key.
+
+## Optional offline sample
+
+The installed article overlay is for live summaries only. The optional bundled nine-card sample is available separately from extension settings or the standalone preview HTML. If extraction or Gemini fails, FlipShorts reports the problem without switching to sample cards.
+
+## Live summaries and privacy
+
+- In **Gemini settings**, enter your own [Google AI Studio key](https://aistudio.google.com/api-keys). Do not send the key in chat. The form runs in a private extension frame and never displays the saved key. The key is session-only: clearing it, restarting Chrome, or reloading the extension removes it. The model choice is stored separately.
+- On a public article, **Review extracted text** shows the title and text before sending. **Summarize with Gemini** sends only that text and the language/tone instructions to Google; no page URL, cookies, or raw HTML are sent. Clearly private or confidential pages should not be summarized. An ordinary-looking URL is not proof that the page is public. [Google’s free-tier data terms](https://aistudio.google.com/docs/terms) apply.
+- Live summaries default to [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite), using [structured JSON output](https://aistudio.google.com/api-reference/generate-content/generate-content). Settings also offer Gemini 3.6 Flash and 3.8 Flash; availability depends on your project, region and quota. There is no automatic retry or model fallback on an API error.
+- Article extraction is best effort and reads visible text only. Chrome internal pages, PDFs without a readable article DOM, protected pages and unusual layouts may not work. Articles over 70,000 extracted characters are not sent. Check the preview if anything looks missing. A card deck is a catch-up, not a complete substitute for the source.
+
+The offline deck is an original paraphrase of [Amanda Silberling’s TechCrunch report, December 9, 2026](https://techcrunch.com/2026/12/09/nobody-likes-my-pretty-pink-surveillance-device/). Illustrations are original and packaged locally. There are no remote scripts or build-time dependencies.

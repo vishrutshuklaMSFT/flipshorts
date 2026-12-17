@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlipShorts Settings</title>
+  <script src="theme.js"></script>
+  <script src="chrome-ui.js"></script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="reader.css">
+  <link rel="stylesheet" href="chrome-ui.css">
+  <script type="module" src="settings.js"></script>
+</head>
+<body class="settings-page">
+  <main class="settings-box">
+    <span class="eyebrow settings-standalone">FLIPSHORTS / SETTINGS</span>
+    <h1>Gemini settings</h1>
+    <template id="settings-fields"><form id="settings" autocomplete="off">
+      <label for="key">Google AI Studio API key</label>
+      <input id="key" type="password" autocomplete="off" maxlength="256" placeholder="Paste your key" aria-describedby="key-state">
+      <p class="hint" id="key-state">Saved only for this Chrome session.</p>
+      <label for="model">Gemini model</label>
+      <select id="model" aria-describedby="model-hint"></select>
+      <p class="hint" id="model-hint">Availability and quota vary by account and region.</p>
+      <div class="settings-actions">
+        <button class="primary" type="submit">Save</button>
+        <button id="clear-key" type="button">Clear session key</button>
+      </div>
+    </form></template>
+    <p id="settings-status" role="status">Checking Gemini settings…</p>
+    <p class="hint settings-standalone">Create a key in <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. FlipShorts sends extracted text only when you summarize. Use public articles and see the <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>.</p>
+    <a class="settings-standalone" href="reader.html">Try the bundled offline sample (no key)</a>
+  </main>
+</body>
+</html>
