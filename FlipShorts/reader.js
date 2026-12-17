@@ -1,4 +1,4 @@
-import { canonicalLanguageTag, languageError, languageLimit, languages, outputLanguage, themes, tones, validDeck } from './contract.js';
+import { canonicalLanguageTag, deckProblem, draftLimits, invalidCardText, languageError, languageLimit, languages, outputLanguage, themes, tones, validCard } from './contract.js';
 import { demoDeck, demoLanguage, demoSource } from './demo.js';
 import { animateScene, renderVisual } from './visuals.js';
 
@@ -19,7 +19,7 @@ let live;
 let demo;
 let index = 0;
 let view = embedded ? 'setup' : 'demo';
-let request = false;
+let request;
 let showMotion = true;
 let hasKey;
 let keyCheck = 0;
@@ -37,7 +37,7 @@ function selected() {
 }
 
 function current() {
-  return view === 'demo' ? demo : live;
+  return view === 'demo' ? demo : view === 'stream' ? request : live;
 }
 
 function useMotion() {
@@ -92,40 +92,60 @@ function updateOptions() {
 
 function renderProgress(deck) {
   const bar = $('progress');
-  bar.replaceChildren(...deck.cards.map((card, i) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.lang = canonicalLanguageTag(deck.languageTag);
+  while (bar.children.length > deck.cards.length) bar.lastElementChild.remove();
+  for (const [i, card] of deck.cards.entries()) {
+    let button = bar.children[i];
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.addEventListener('click', () => step(i, true));
+      bar.append(button);
+    }
+    button.lang = canonicalLanguageTag(deck.languageTag) ?? 'und';
     button.setAttribute('aria-label', `${i + 1}. \u2068${card.heading}\u2069`);
     button.title = card.heading;
-    button.addEventListener('click', () => step(i, true));
-    return button;
-  }));
+  }
 }
 
 function showCard(direction = 1, focus = false, animate = false) {
   const { deck } = current();
-  const lang = canonicalLanguageTag(deck.languageTag);
+  const lang = canonicalLanguageTag(deck.languageTag) ?? 'und';
   const strings = view === 'demo' ? locale[lang] : locale.en;
-  const card = deck.cards[index];
-  const next = deck.cards[index + 1];
-  const total = deck.cards.length;
+  const formed = deck.cards[index];
+  const card = formed ?? request.draft;
   for (const id of ['deck-title', 'heading', 'copy']) $(id).lang = lang;
   $('kicker').lang = view === 'demo' ? lang : 'en';
-  set('kicker', `${strings.beat} / ${pad(index + 1)}`);
+  $('card').classList.toggle('writing-card', !formed);
+  set('kicker', formed ? `${strings.beat} / ${pad(index + 1)}` : 'Writing card…');
   set('heading', card.heading);
   set('copy', card.copy);
-  renderVisual($('diagram'), card, $('caption'), lang);
+  if (formed) renderVisual($('diagram'), card, $('caption'), lang);
+  else $('caption').replaceChildren();
+  updatePager(deck);
+  if (formed && animate && useMotion()) {
+    animateScene($('diagram'), direction);
+    for (const animation of $('copy').getAnimations()) animation.cancel();
+    $('copy').animate([{ transform: `translateX(${8 * direction}px)` }, { transform: 'translateX(0)' }], { duration: 280, easing: 'ease-out' });
+  }
+  if (focus) $('heading').focus({ preventScroll: true });
+}
+
+function updatePager(deck) {
+  const lang = canonicalLanguageTag(deck.languageTag) ?? 'und';
+  const strings = view === 'demo' ? locale[lang] : locale.en;
+  const next = deck.cards[index + 1];
+  const total = deck.cards.length;
+  const streaming = view === 'stream';
   $('cue').replaceChildren();
   const eyebrow = document.createElement('span');
-  eyebrow.textContent = next ? strings.next : strings.end;
+  eyebrow.textContent = next ? strings.next : streaming ? 'IN PROGRESS' : strings.end;
   eyebrow.lang = view === 'demo' ? lang : 'en';
   const cueText = document.createElement('bdi');
   cueText.dir = 'auto';
   cueText.lang = next || view === 'demo' ? lang : 'en';
-  cueText.textContent = next?.heading ?? strings.done;
+  cueText.textContent = next?.heading ?? (streaming ? 'More cards may follow.' : strings.done);
   $('cue').append(eyebrow, cueText);
-  set('counter', `${pad(index + 1)} / ${pad(total)}`);
+  set('counter', streaming ? `${total} ${total === 1 ? 'card' : 'cards'} ready` : `${pad(index + 1)} / ${pad(total)}`);
   $('prev').disabled = index === 0;
   $('next').disabled = !next;
   for (const [i, button] of Array.from($('progress').children).entries()) {
@@ -133,13 +153,7 @@ function showCard(direction = 1, focus = false, animate = false) {
     if (i === index) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   }
-  $('source').hidden = Boolean(next);
-  if (animate && useMotion()) {
-    animateScene($('diagram'), direction);
-    for (const animation of $('copy').getAnimations()) animation.cancel();
-    $('copy').animate([{ transform: `translateX(${8 * direction}px)` }, { transform: 'translateX(0)' }], { duration: 280, easing: 'ease-out' });
-  }
-  if (focus) $('heading').focus({ preventScroll: true });
+  $('source').hidden = streaming || Boolean(next);
 }
 
 function step(target, focus = false) {
@@ -157,17 +171,22 @@ function refresh() {
   $('edition').hidden = setup || !snapshot;
   $('sample-empty').hidden = view !== 'demo' || Boolean(snapshot);
   $('live-actions').hidden = !setup;
+  $('stream-tools').hidden = view !== 'stream';
+  $('reasoning').hidden = !(view === 'stream' || view === 'live') || !snapshot?.reasoning;
+  $('reasoning-option').hidden = !embedded;
   $('review').hidden = !embedded || !article;
   $('key-alert').hidden = !embedded || view === 'demo' || hasKey !== false;
   $('back').hidden = !live;
   set('footer-note', embedded ? 'FLIPSHORTS / LIVE ARTICLE READER' : 'SAMPLE / NOT THIS TAB');
   if (!setup && snapshot) {
     set('deck-title', snapshot.deck.title);
-    set('edition-type', view === 'demo' ? 'OFFLINE SAMPLE / NO GEMINI' : 'LIVE / GEMINI SUMMARY');
+    set('edition-type', view === 'demo' ? 'OFFLINE SAMPLE / NO GEMINI' : view === 'stream' ? 'PREVIEW / NOT YET VERIFIED' : 'LIVE / GEMINI SUMMARY');
     set('byline', view === 'demo' ? `${languages[snapshot.deck.languageTag]} sample · TechCrunch · Amanda Silberling · Dec 9, 2026` : `Based on extracted text from ${new URL(article.source).hostname}`);
+    set('reasoning-text', snapshot.reasoning ?? '');
     $('source').href = view === 'demo' ? demoSource : article.source;
     renderProgress(snapshot.deck);
     showCard();
+    if (view === 'stream') updateDraftTray();
   }
   updateOptions();
 }
@@ -226,7 +245,97 @@ function reviewLive() {
   $('setup-heading').focus();
 }
 
-async function runSummary(event) {
+function updateDraftTray() {
+  const { deck, draft } = request;
+  $('next-draft').hidden = !deck.cards.length;
+  set('next-draft-label', deck.cards.length === 10 ? 'Verifying the preview…' : `Writing card ${deck.cards.length + 1}…`);
+  set('next-draft-heading', draft.heading);
+  set('next-draft-copy', draft.copy);
+}
+
+function finishRequest(active, message, deck) {
+  if (request !== active) return;
+  request = undefined;
+  active.port.disconnect();
+  $('summarize').disabled = false;
+  $('summarize').removeAttribute('aria-busy');
+  set('summarize', 'Summarize this article with Gemini');
+  $('back').disabled = false;
+  $('reasoning').open = false;
+  for (const id of ['heading', 'copy', 'next-draft-heading', 'next-draft-copy', 'reasoning-text']) set(id, '');
+  if (deck) {
+    live = { deck, language: active.language, tone: active.tone, reasoning: active.reasoning };
+    view = 'live';
+    index = Math.min(index, deck.cards.length - 1);
+  } else {
+    view = 'setup';
+    index = 0;
+    $('progress').replaceChildren();
+    $('caption').replaceChildren();
+    $('cue').replaceChildren();
+  }
+  status(message);
+  refresh();
+  if (!deck) {
+    refreshKeyStatus();
+    $('summarize').focus();
+  } else if (document.activeElement?.closest('[hidden]') || document.activeElement === document.body) {
+    $('heading').focus({ preventScroll: true });
+  }
+}
+
+function updateStream(active, event) {
+  if (request !== active || !event || event.id !== active.id) return;
+  if (event.type === 'attempt') {
+    if (event.attempt !== active.attempt + 1 || event.attempt > 2) return;
+    active.attempt = event.attempt;
+    active.deck.cards = [];
+    active.draft = { heading: '', copy: '' };
+    active.reasoning = '';
+    $('reasoning').open = false;
+    index = 0;
+    set('stream-status', event.attempt === 1 ? 'Waiting for Gemini…' : event.truncated
+      ? 'Gemini reached its output limit. Retrying once…' : 'The first preview didn’t validate. Retrying once…');
+    refresh();
+    return;
+  }
+  if (event.attempt !== active.attempt) return;
+  if (event.type === 'error') {
+    finishRequest(active, event.message);
+  } else if (event.type === 'final') {
+    if (!active.attempt || deckProblem(event.deck, active.language)) {
+      finishRequest(active, 'The final Gemini edition could not be verified. Try summarizing again.');
+    } else finishRequest(active, '', event.deck);
+  } else if (event.type === 'reasoning' && active.includeReasoning && typeof event.text === 'string' && event.text.length <= 2000) {
+    active.reasoning = event.text;
+    $('reasoning').hidden = !event.text.trim();
+    set('reasoning-text', active.reasoning);
+  } else if (event.index === active.deck.cards.length && event.index < 10) {
+    if (event.type === 'draft' && Object.hasOwn(draftLimits, event.field) && typeof event.text === 'string' &&
+        event.text.length <= draftLimits[event.field] && !invalidCardText.test(event.text)) {
+      active.draft[event.field] = event.text;
+      if (!active.deck.cards.length) set(event.field, event.text);
+      set('stream-status', 'Writing a preview. Cards are verified at the end.');
+      updateDraftTray();
+    } else if (event.type === 'card' && validCard(event.card)) {
+      const first = !active.deck.cards.length;
+      active.deck.cards.push(event.card);
+      active.draft = { heading: '', copy: '' };
+      set('stream-status', 'Cards are available to preview while Gemini finishes.');
+      renderProgress(active.deck);
+      if (first) {
+        showCard();
+        if (useMotion()) {
+          $('card').animate([{ borderColor: 'var(--cp-accent)' }, { borderColor: 'var(--cp-border)' }], { duration: 360 });
+          animateScene($('diagram'));
+        }
+      } else updatePager(active.deck);
+      updateDraftTray();
+    }
+  }
+}
+
+function runSummary(event) {
   if (!event.isTrusted || view !== 'setup' || request || !article) return;
   const preference = selected();
   if (!preference.language) {
@@ -235,34 +344,45 @@ async function runSummary(event) {
     $('language').focus();
     return;
   }
-  request = true;
+  let port;
+  try {
+    port = chrome.runtime.connect({ name: 'flipshorts:stream' });
+  } catch {
+    status('Could not connect to FlipShorts. Reopen the reader and try again.');
+    return;
+  }
+  const active = {
+    ...preference, port, id: crypto.randomUUID(), attempt: 0,
+    includeReasoning: $('include-reasoning').checked, reasoning: '',
+    draft: { heading: '', copy: '' },
+    deck: { title: article.title, languageTag: canonicalLanguageTag(preference.language) ?? 'und', theme: 'field', cards: [] }
+  };
+  request = active;
+  view = 'stream';
+  index = 0;
   $('summarize').disabled = true;
   $('summarize').setAttribute('aria-busy', 'true');
   set('summarize', 'Summarizing this article…');
   $('back').disabled = true;
-  status(hasKey === false ? 'Checking Gemini settings…' : 'Creating cards from this article with Gemini…');
+  status();
+  set('stream-status', hasKey === false ? 'Checking Gemini settings…' : 'Connecting to Gemini…');
+  refresh();
+  $('reader-body').scrollTop = 0;
+  $('heading').focus({ preventScroll: true });
+  port.onMessage.addListener((message) => updateStream(active, message));
+  port.onDisconnect.addListener(() => finishRequest(active, 'The summary connection closed early. Try summarizing again.'));
   try {
-    const { deck } = await send('flipshorts:summarize', { article, ...preference });
-    if (!validDeck(deck)) throw new Error('FlipShorts received invalid card data. No new cards were loaded.');
-    live = { deck, ...preference };
-    view = 'live';
-    index = 0;
-    status();
-    refresh();
-    $('reader-body').scrollTop = 0;
-    $('heading').focus({ preventScroll: true });
-  } catch (error) {
-    status(error.message);
-    refreshKeyStatus();
-  } finally {
-    request = false;
-    $('summarize').disabled = false;
-    $('summarize').removeAttribute('aria-busy');
-    set('summarize', 'Summarize this article with Gemini');
-    $('back').disabled = false;
+    port.postMessage({ type: 'start', id: active.id, article, ...preference, includeReasoning: active.includeReasoning });
+  } catch {
+    finishRequest(active, 'Could not start the summary. Reopen the reader and try again.');
   }
 }
 
+$('cancel-summary').addEventListener('click', (event) => {
+  if (!event.isTrusted || !request) return;
+  try { request.port.postMessage({ type: 'cancel', id: request.id }); }
+  finally { finishRequest(request, 'Summary canceled. No preview was kept.'); }
+});
 $('prev').addEventListener('click', () => step(index - 1));
 $('next').addEventListener('click', () => step(index + 1));
 $('replay').addEventListener('click', () => { if (useMotion()) animateScene($('diagram')); });

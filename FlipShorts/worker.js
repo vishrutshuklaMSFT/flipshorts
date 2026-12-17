@@ -1,6 +1,6 @@
 import { readArticle } from './extract.js';
 import { defaultModel, geminiModels } from './contract.js';
-import { summarize, SummaryError } from './gemini.js';
+import { streamSummary, SummaryError } from './gemini.js';
 
 function sourcePage(raw) {
   try {
@@ -224,19 +224,111 @@ async function handle(message, sender) {
     const { geminiKey } = await chrome.storage.session.get('geminiKey');
     return { hasKey: Boolean(geminiKey) };
   }
-  if (message.type === 'flipshorts:summarize') {
-    if (message.article?.source !== source) return { error: 'The source page changed. Reopen FlipShorts before summarizing.' };
-    const { geminiKey } = await chrome.storage.session.get('geminiKey');
-    const model = await configuredModel();
-    return { deck: await summarize({ article: message.article, language: message.language, tone: message.tone, key: geminiKey, model }) };
-  }
   return { error: 'Unknown FlipShorts request.' };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (!['flipshorts:article', 'flipshorts:summarize', 'flipshorts:settings-status', 'flipshorts:key-status'].includes(message?.type)) return;
+  if (!['flipshorts:article', 'flipshorts:settings-status', 'flipshorts:key-status'].includes(message?.type)) return;
   handle(message, sender).then(reply, (error) => reply({
     error: error instanceof SummaryError ? error.message : 'FlipShorts could not access this page or complete the request. Reopen the reader and try again.'
   }));
   return true;
+});
+
+const activeStreams = new Map();
+const changedPage = 'The source page changed. Reopen FlipShorts before summarizing.';
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  const active = activeStreams.get(tabId);
+  if (active && change.url && sourcePage(change.url) !== active.source) active.abort(changedPage);
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'flipshorts:stream') return;
+  const sender = port.sender;
+  const url = sender?.url ? new URL(sender.url) : null;
+  if (!url || sender.id !== chrome.runtime.id || sender.origin !== extensionOrigin ||
+      `${extensionOrigin}${url.pathname}` !== readerUrl || url.search || !(sender.frameId > 0)) {
+    port.disconnect();
+    return;
+  }
+  const controller = new AbortController();
+  let disconnected = false;
+  let id;
+  let attempt = 0;
+  let scheduled;
+  let cancellation;
+  const pending = new Map();
+  function post(event) {
+    if (!disconnected) port.postMessage({ ...event, id });
+  }
+  function flush() {
+    clearTimeout(scheduled);
+    scheduled = undefined;
+    for (const event of pending.values()) post(event);
+    pending.clear();
+  }
+  function cancel(reason) {
+    cancellation = reason;
+    controller.abort();
+  }
+  const handleStream = async (message) => {
+    const tabId = await launchedTab(url, sender);
+    if (tabId === null) throw new SummaryError('Open FlipShorts from the Chrome toolbar on the article tab.');
+    const source = sourcePage((await chrome.tabs.get(tabId)).url);
+    if (!source || source !== message.article?.source) throw new SummaryError(changedPage);
+    if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
+    if (activeStreams.has(tabId)) throw new SummaryError('A summary is already running on this tab.');
+    const active = { source, abort: cancel };
+    activeStreams.set(tabId, active);
+    try {
+      const { geminiKey } = await chrome.storage.session.get('geminiKey');
+      const model = await configuredModel();
+      const result = await streamSummary({
+        article: message.article, language: message.language, tone: message.tone,
+        key: geminiKey, model, includeReasoning: message.includeReasoning === true
+      }, {
+        signal: controller.signal,
+        emit(event) {
+          if (controller.signal.aborted) return;
+          attempt = event.attempt;
+          if (event.type === 'draft' || event.type === 'reasoning') {
+            pending.set(event.type === 'reasoning' ? 'reasoning' : event.field, event);
+            scheduled ??= setTimeout(flush, 40);
+          } else {
+            if (event.type === 'attempt') pending.clear();
+            flush();
+            post(event);
+          }
+        }
+      });
+      if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
+      if (await launchedTab(url, sender) !== tabId || sourcePage((await chrome.tabs.get(tabId)).url) !== source) {
+        throw new SummaryError(changedPage);
+      }
+      if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
+      flush();
+      post({ type: 'final', attempt, deck: result.deck });
+    } finally {
+      if (activeStreams.get(tabId) === active) activeStreams.delete(tabId);
+    }
+  };
+  port.onMessage.addListener((message) => {
+    if (message?.type === 'cancel' && id && message.id === id) {
+      cancel('Summary canceled. No preview was kept.');
+    } else if (message?.type === 'start' && !id && typeof message.id === 'string' && /^[a-f0-9-]{36}$/.test(message.id)) {
+      id = message.id;
+      handleStream(message).catch((error) => {
+        pending.clear();
+        flush();
+        post({ type: 'error', attempt, message: cancellation ?? (error instanceof SummaryError
+          ? error.message : 'FlipShorts could not finish this summary. Reopen the reader and try again.') });
+      });
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    disconnected = true;
+    pending.clear();
+    flush();
+    controller.abort();
+  });
 });

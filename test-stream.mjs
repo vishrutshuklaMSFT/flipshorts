@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DeckStream } from './FlipShorts/deck-stream.js';
+import { deckProblem, geminiModels, validDeck } from './FlipShorts/contract.js';
+import { streamSummary } from './FlipShorts/gemini.js';
+
+const card = { heading: 'आरंभ "quote" {braces} 😀', copy: 'Café \\ path <b>text</b> {ok}', scene: 'stack', labels: ['One', 'Two'] };
+const deck = { title: 'The result', theme: 'field', languageTag: 'hi', cards: [card, { ...card, heading: 'Second' }] };
+const json = JSON.stringify(deck).replace('😀', '\\ud83d\\ude00');
+const encoder = new TextEncoder();
+const request = { article: { title: 'Source', text: 'Article content. '.repeat(30), source: 'https://private.example/path' }, key: 'dummy-test-only', language: 'hi', tone: 'auto' };
+const envelope = (parts, finishReason) => ({ candidates: [{ content: { parts }, finishReason }] });
+const line = (value) => `data: ${JSON.stringify(value)}\r\n\r\n`;
+const answer = (value = json, reason = 'STOP') => line(envelope([{ text: value }], reason));
+
+function response(data, sizes = [data.length]) {
+  const bytes = encoder.encode(data);
+  let offset = 0;
+  let i = 0;
+  return new Response(new ReadableStream({
+    pull(controller) {
+      if (offset >= bytes.length) return controller.close();
+      const end = offset + sizes[i++ % sizes.length];
+      controller.enqueue(bytes.slice(offset, end));
+      offset = end;
+    }
+  }), { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+}
+
+test('incremental tokenizer handles every JSON split: escaped quotes, braces, unicode and look-alike fields', () => {
+  for (let split = 0; split <= json.length; ++split) {
+    const events = [];
+    const parser = new DeckStream((event) => events.push(event));
+    parser.push(json.slice(0, split));
+    parser.push(json.slice(split));
+    assert.deepEqual(parser.finish('hi'), { deck });
+    const formed = events.filter((event) => event.type === 'card');
+    assert.deepEqual(formed.map((event) => event.card), deck.cards);
+    for (const draft of events.filter((event) => event.type === 'draft')) {
+      assert(draft.text.isWellFormed() && deck.cards[draft.index][draft.field].startsWith(draft.text));
+    }
+  }
+  const events = [];
+  const parser = new DeckStream((event) => events.push(event));
+  for (let i = 0; i < json.length; i++) parser.push(json[i]);
+  assert.deepEqual(parser.finish('hi'), { deck });
+  assert(events.some((e) => e.type === 'draft' && e.text === 'आरंभ "quote" {braces} 😀'));
+});
+
+test('only actual bounded card text can stream; malformed and invalid cards cannot form', () => {
+  for (const invalid of [
+    json.replace('"title":', '"extra":{"heading":"not a card"},"title":'),
+    json.replace('"heading":', '"heading":"extra","heading":'),
+    json.replace('stack', 'UNTRUSTED_SENTINEL'),
+    json.replace('Café', '\\u0oops'),
+    json.replace('Café', '\\n'),
+    json.replace('Café', 'a'.repeat(501)),
+    json.slice(0, -3),
+    `{"cards":${'['.repeat(18)}"too deep"}`,
+    json + 'x'.repeat(25000)
+  ]) {
+    const events = [];
+    const parser = new DeckStream((event) => events.push(event));
+    parser.push(invalid);
+    assert(parser.finish('hi').problem);
+    assert(!events.some((event) => event.text?.includes('not a card') || event.text?.includes('UNTRUSTED_SENTINEL')));
+  }
+  assert(!validDeck({ ...deck, cards: [] }));
+  assert(!validDeck({ ...deck, cards: Array(11).fill(card) }));
+  assert.equal(deckProblem({ ...deck, languageTag: 'en' }, 'hi'), 'languageTag mismatch');
+  assert.equal(deckProblem({ ...deck, languageTag: 'zh-Hans' }, 'zh-Hant'), 'languageTag mismatch');
+});
+
+test('SSE survives UTF-8 bytes, split lines and multi-data events; thought and signatures are separate', async () => {
+  const events = [];
+  const sse = line(envelope([{ thought: true, text: 'Model-supplied summary 😊', thoughtSignature: 'SECRET_SIGNATURE' }])) +
+    `data: {\r\ndata: "candidates":${JSON.stringify(envelope([{ text: json.slice(0, 115) }]).candidates)}}\r\n\r\n` +
+    line(envelope([{ thoughtSignature: 'ANS_SIGNATURE' }, { text: json.slice(115) }], 'STOP'));
+  for (const model of Object.keys(geminiModels)) {
+    events.length = 0;
+    const result = await streamSummary({ ...request, model, includeReasoning: true }, {
+      emit: (e) => events.push(e),
+      fetcher: async (url, options) => {
+        assert(url.endsWith(`${model}:streamGenerateContent?alt=sse`));
+        assert.equal(options.headers['x-goog-api-key'], request.key);
+        assert.equal(options.headers.Accept, 'text/event-stream');
+        assert.equal(options.credentials, 'omit');
+        assert.equal(options.redirect, 'error');
+        assert(!options.body.includes(request.key) && !options.body.includes(request.article.source));
+        const { generationConfig } = JSON.parse(options.body);
+        assert.equal(generationConfig.responseMimeType, 'application/json');
+        assert.equal(generationConfig.responseJsonSchema.properties.cards.maxItems, 10);
+        assert.equal(generationConfig.thinkingConfig.includeThoughts, true);
+        return response(sse, [1, 2, 5]);
+      }
+    });
+    assert.deepEqual(result, { deck, attempt: 1 });
+    assert(events.some((e) => e.type === 'reasoning' && e.text === 'Model-supplied summary 😊'));
+    assert(!JSON.stringify(events).includes('SIGNATURE'));
+  }
+  for (const includeReasoning of [false, true]) {
+    events.length = 0;
+    await streamSummary({ ...request, includeReasoning }, {
+      emit: (event) => events.push(event),
+      fetcher: async (_url, config) => {
+        assert.equal(Boolean(JSON.parse(config.body).generationConfig.thinkingConfig), includeReasoning);
+        return response(includeReasoning ? answer() : sse);
+      }
+    });
+    assert(!events.some((e) => e.type === 'reasoning'));
+  }
+});
+
+test('malformed, truncated, and wrong-language results retry exactly once using sanitized diagnostics', async () => {
+  for (const failure of [
+    answer(json.replace('"stack"', '"UNTRUSTED_SENTINEL"')),
+    answer(json.slice(0, -10)),
+    answer(json.slice(0, -10), 'MAX_TOKENS'),
+    answer(JSON.stringify({ ...deck, languageTag: 'en' }))
+  ]) {
+    const bodies = [];
+    const attempts = [];
+    const run = (alwaysFail) => streamSummary(request, {
+      emit: (event) => { if (event.type === 'attempt') attempts.push(event); },
+      fetcher: async (_url, { body }) => { bodies.push(JSON.parse(body)); return response(bodies.length === 1 || alwaysFail ? failure : answer()); }
+    });
+    assert.deepEqual(await run(false), { deck, attempt: 2 });
+    assert.deepEqual(attempts.map((event) => event.attempt), [1, 2]);
+    assert.equal(bodies.length, 2);
+    assert.deepEqual(bodies[0].contents, bodies[1].contents);
+    assert.deepEqual(bodies[0].generationConfig, bodies[1].generationConfig);
+    assert.match(bodies[1].systemInstruction.parts[0].text, /previous draft did not validate/);
+    assert(!bodies[1].systemInstruction.parts[0].text.includes('UNTRUSTED_SENTINEL'));
+    bodies.length = 0;
+    await assert.rejects(run(true), /retrying|twice/);
+    assert.equal(bodies.length, 2);
+  }
+});
+
+test('interruption, HTTP errors, safety, and cancellation never repair-retry', async () => {
+  for (const [factory, error] of [
+    [() => new Response(null, { status: 403 }), /denied/],
+    [() => new Response(null, { status: 429 }), /quota/],
+    [() => response(line({ promptFeedback: { blockReason: 'SAFETY' } })), /blocked/],
+    [() => response(answer(json, 'SAFETY')), /blocked/],
+    [() => response(answer(json, undefined).replace(',"finishReason":"STOP"', '')), /connection ended/],
+    [() => response('data: {'), /connection ended/],
+    [() => new Response('not SSE'), /readable stream/]
+  ]) {
+    let calls = 0;
+    await assert.rejects(streamSummary(request, { fetcher: async () => { calls++; return factory(); } }), error);
+    assert.equal(calls, 1);
+  }
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(streamSummary(request, {
+    signal: controller.signal,
+    emit: (event) => { if (event.type === 'draft') controller.abort(); },
+    fetcher: async () => { calls++; return response(answer(), [29]); }
+  }), /canceled/i);
+  assert.equal(calls, 1);
+  await assert.rejects(streamSummary({ ...request, key: '' }, { fetcher: () => assert.fail() }), /Add a Gemini API key/);
+});

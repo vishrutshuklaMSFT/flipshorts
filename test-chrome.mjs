@@ -1,0 +1,615 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { inflateSync } from 'node:zlib';
+import { defaultModel } from './FlipShorts/contract.js';
+
+const prose = [
+  'The council approved a plan to convert an old depot into a public reading room. The decision followed months of consultation, and the city said the opening date would depend on a separate inspection.',
+  'A local group welcomed the decision but warned that the renovation budget could rise. The council agreed to publish an updated cost estimate once contractors finish examining the building.',
+  'The next public meeting is expected in September. Residents can submit comments before then, but the city has not yet committed to a construction timetable.'
+];
+const secondProse = [
+  'Astronomers operating a desert telescope discovered a faint variable star during a routine survey of the northern sky. The signal reappeared over several nights of observations.',
+  'The observatory asked an independent team to repeat the measurements. Clouds interrupted one scheduled check, so the authors emphasized that the exact period remains uncertain.',
+  'The team plans to share the cleaned observation logs next month, along with notes that explain how they separated the signal from nearby lights in long exposures.'
+];
+const deck = {
+  title: 'قرار تحويل المستودع', languageTag: 'ar-EG', theme: 'blueprint',
+  cards: [
+    { heading: 'المجلس يوافق على الخطة', copy: 'وافق المجلس على الخطة وموعد الافتتاح مرهون بالفحص. <img src=x onerror=alert(9)>', scene: 'pipeline', labels: ['الخطة', 'الفحص'] },
+    { heading: 'قد ترتفع التكاليف', copy: 'تقدير التكلفة قيد الإعداد ولا يوجد موعد للبناء.', scene: 'balance', labels: ['الفائدة', 'عدم اليقين'] }
+  ]
+};
+const secondDeck = {
+  title: '砂漠の望遠鏡が見つけた変光星', languageTag: 'ja', theme: 'field',
+  cards: [{ heading: '観測結果はまだ検証中', copy: '天文学者が暗い変光星を見つけた。雲で再観測が中断し、周期はまだ確定していない。', scene: 'inference', labels: ['観測結果', '未確定の周期'] }]
+};
+const dummy = 'fixture-only-key';
+const replacementKey = 'fixture-replacement-key';
+
+const server = createServer((req, res) => {
+  res.setHeader('Content-Type', 'text/html;charset=utf-8');
+  if (req.url.startsWith('/empty')) return res.end('<main><p>Not enough to read.</p></main>');
+  if (req.url.startsWith('/observatory')) return res.end(`<title>Desert observatory</title><article><h1>Desert observatory</h1>${secondProse.map((p) => `<p>${p}</p>`).join('')}</article>`);
+  res.end(`<title>Public planning story</title><nav><p>Menu clutter</p></nav><main><article>
+    <h1>Local decision</h1><div itemprop="articleBody"><p>${prose[0]}</p>
+    <p hidden>HIDDEN_MARKER ${prose[0]}</p><div class="cookie-banner"><p>COOKIE_MARKER ${prose[0]}</p></div>
+    <p>${prose[1]} Visit https://example.test/about?sensitive=abc for more.</p><aside><p>ASIDE_MARKER ${prose[0]}</p></aside>
+    <h2>Next steps</h2><p>${prose[2]}</p></div></article></main><footer><p>Footer clutter</p></footer>`);
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const base = `http://article.example.test:${server.address().port}`;
+const profile = await mkdtemp(join(tmpdir(), 'flipshorts-chrome-test-'));
+const chrome = spawn(process.env.FLIPSHORTS_CHROME ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', [
+  '--headless=new', '--window-size=1200,1000', '--no-first-run', '--no-default-browser-check', '--remote-debugging-pipe',
+  '--enable-unsafe-extension-debugging', '--disable-background-networking', '--no-proxy-server',
+  '--host-resolver-rules=MAP article.example.test 127.0.0.1, MAP * ~NOTFOUND',
+  `--user-data-dir=${profile}`, 'about:blank'
+], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+const ended = new Promise((done) => chrome.once('exit', done));
+let errors = '';
+chrome.stderr.on('data', (buffer) => { errors = (errors + buffer).slice(-4000); });
+chrome.stdio[3].on('error', () => {});
+const pending = new Map();
+let increment = 0, wire = '';
+chrome.stdio[4].setEncoding('utf8');
+chrome.stdio[4].on('data', (data) => {
+  wire += data;
+  let zero;
+  while ((zero = wire.indexOf('\0')) >= 0) {
+    const message = JSON.parse(wire.slice(0, zero));
+    wire = wire.slice(zero + 1);
+    const waiter = pending.get(message.id);
+    if (!waiter) continue;
+    pending.delete(message.id);
+    clearTimeout(waiter.timer);
+    if (message.error) waiter.reject(new Error(`${waiter.method}: ${message.error.message}`));
+    else waiter.ok(message.result);
+  }
+});
+function cdp(method, params = {}, sessionId) {
+  return new Promise((ok, reject) => {
+    const id = ++increment;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timed out: ${method}\n${errors}`)); }, 8000);
+    pending.set(id, { ok, reject, timer, method });
+    chrome.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
+  });
+}
+const attach = async (targetId) => (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+const targets = async () => (await cdp('Target.getTargets')).targetInfos;
+async function openTab(url) {
+  const { targetId } = await cdp('Target.createTarget', { url, forTab: true });
+  const page = await until(async () => (await targets()).find((entry) => entry.type === 'page' && entry.url === url), 'article page target');
+  return { targetId, page: await attach(page.targetId) };
+}
+async function until(read, label, attempts = 60) {
+  for (let loop = 0; loop < attempts; loop++) {
+    const value = await read();
+    if (value) return value;
+    await sleep(100);
+  }
+  throw new Error('Browser check timed out: ' + label);
+}
+async function evaluate(session, expr) {
+  const data = await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, session);
+  if (data.exceptionDetails) throw new Error(data.exceptionDetails.exception?.description ?? data.exceptionDetails.text);
+  return data.result.value;
+}
+async function trustedClick(session, selector, root = session, [left, top] = [0, 0]) {
+  await evaluate(session, `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`);
+  await frameTick(session);
+  const [dx, dy] = await center(session, selector);
+  const x = left + dx, y = top + dy;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, root);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, root);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, root);
+}
+const setLanguage = (session, language) => evaluate(session, `((input)=>{input.value=${JSON.stringify(language)};input.dispatchEvent(new Event('input'))})(document.querySelector('#language'))`);
+const overlayOffset = (page) => evaluate(page, `[...document.documentElement.children].filter(n=>n.style.zIndex==='2147483647').map(n=>[n.getBoundingClientRect().left,n.getBoundingClientRect().top])[0]`);
+const overlayBox = (page) => evaluate(page, `[...document.documentElement.children].find(n=>n.style.zIndex==='2147483647').getBoundingClientRect().toJSON()`);
+const center = (session, selector) => evaluate(session, `((b)=>[b.left+b.width/2,b.top+b.height/2])(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
+const frameTick = (session) => evaluate(session, 'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))');
+const settings = (reader, expression) => evaluate(reader, `((doc)=>${expression})(document.querySelector('.inline-settings-frame')?.contentDocument)`);
+async function submitSettings(reader, selector) {
+  await settings(reader, `doc.querySelector(${JSON.stringify(selector)}).focus()`);
+  await press(reader, 'Enter', 13);
+}
+const press = async (session, key, windowsVirtualKeyCode, code = key) => {
+  const text = key === 'Enter' ? '\r' : key.length === 1 ? key : '';
+  await cdp('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode, text }, session);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode }, session);
+};
+const scheme = (session, value, transparency = 'no-preference') => cdp('Emulation.setEmulatedMedia', {
+  features: [{ name: 'prefers-color-scheme', value }, { name: 'prefers-reduced-transparency', value: transparency }]
+}, session);
+const compareColor = (a, b) => a.some((channel, i) => channel !== b[i]);
+const contrast = (a, b) => {
+  const luminance = (color) => color.slice(0, 3).map((value) => {
+    const channel = value / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  }).reduce((sum, channel, i) => sum + channel * [.2126, .7152, .0722][i], 0);
+  const values = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (values[0] + .05) / (values[1] + .05);
+};
+async function pixel(session, x, y) {
+  const { data } = await cdp('Page.captureScreenshot', { format: 'png', clip: { x, y, width: 1, height: 1, scale: 1 } }, session);
+  const png = Buffer.from(data, 'base64');
+  const chunks = [];
+  assert.equal(png.readUInt32BE(16), 1);
+  assert.equal(png.readUInt32BE(20), 1);
+  for (let i = 8; i < png.length;) {
+    const length = png.readUInt32BE(i);
+    if (png.toString('ascii', i + 4, i + 8) === 'IDAT') chunks.push(png.subarray(i + 8, i + 8 + length));
+    i += 12 + length;
+  }
+  return [...inflateSync(Buffer.concat(chunks)).subarray(1, 4)];
+}
+async function assertDocked(page, gutter) {
+  const box = await overlayBox(page);
+  const { width, height } = await evaluate(page, '({width:visualViewport.width,height:visualViewport.height})');
+  for (const gap of [box.top, width - box.right, height - box.bottom]) assert(Math.abs(gap - gutter) <= 1, `docking gutter ${gap}, expected ${gutter}`);
+  return box;
+}
+async function checkScroll(reader, page) {
+  const getState = () => evaluate(reader, `(() => {
+    const body = document.querySelector('#reader-body');
+    return { top: body.scrollTop, total: body.scrollHeight, height: body.clientHeight, page: document.scrollingElement.scrollTop,
+      gearTop: document.querySelector('#gear').getBoundingClientRect().top };
+  })()`);
+  const before = await getState();
+  assert(before.total > before.height, `content is scrollable: ${JSON.stringify(before)}`);
+  const box = await overlayBox(page);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.left + 25, y: box.top + 115, deltaX: 0, deltaY: 235 }, page);
+  await until(async () => (await getState()).top > before.top, 'content scrollbar advances with wheel');
+  const after = await getState();
+  assert.equal(after.page, 0);
+  assert.equal(after.gearTop, before.gearTop);
+  assert.deepEqual(await overlayBox(page), box);
+  await evaluate(reader, `document.querySelector('#reader-body').scrollTop=0`);
+}
+
+try {
+  const version = await cdp('Browser.getVersion');
+  const { id } = await cdp('Extensions.loadUnpacked', { path: resolve('FlipShorts') });
+  const origin = `chrome-extension://${id}`;
+  const service = await until(async () => (await targets()).find((entry) => entry.type === 'service_worker' && entry.url === `${origin}/worker.js`), 'extension worker');
+  const worker = await attach(service.targetId);
+  await until(() => evaluate(worker, 'globalThis.chrome?.action?.onClicked.hasListeners()'), 'registered toolbar listener');
+  const { targetId, page } = await openTab(`${base}/article?privateQuery=NEVER_SEND`);
+  await until(() => evaluate(page, `document.querySelector('article') !== null`), 'fixture article');
+  await cdp('Target.activateTarget', { targetId });
+  assert.equal((await cdp('Extensions.getExtensions')).extensions.find((ext) => ext.id === id).enabled, true);
+  await cdp('Extensions.triggerAction', { id, targetId });
+  const frame = await until(async () => (await targets()).find((entry) => entry.type === 'iframe' && entry.url.startsWith(`${origin}/reader.html`)), 'mounted extension iframe');
+  const reader = await attach(frame.targetId);
+  await until(() => evaluate(reader, `document.querySelector('#article-title')?.textContent === 'Local decision'`), 'automatic local extraction');
+  await until(() => evaluate(reader, `!document.querySelector('#key-alert').hidden && /No Gemini key configured/.test(document.querySelector('#key-message').textContent)`), 'immediate missing-key alert');
+  assert.equal(await evaluate(reader, `document.querySelector('#key-message').getAttribute('role')`), 'alert');
+  assert.equal(await evaluate(reader, `document.querySelector('.head-actions #gear').getAttribute('aria-label')`), 'Gemini settings');
+  const initial = await assertDocked(page, 22);
+  assert.equal(await evaluate(reader, `document.querySelector('#options summary').textContent.trim()`), 'Adjust language, visual and tone');
+  assert.equal(await evaluate(reader, `document.querySelector('#review summary').textContent.trim()`), 'Review extracted text');
+  const disclosureState = (session = reader) => evaluate(session, `['#options','#review'].map(s=>document.querySelector(s).open)`);
+  const noDemo = (session) => evaluate(session, `document.querySelector('#sample-empty').hidden &&
+    ![...document.querySelectorAll('button, a')].filter(n=>n.getClientRects().length).some(n=>/offline|sample|example/i.test(n.textContent))`);
+  assert.deepEqual(await disclosureState(), [false, false]);
+  assert.equal(await noDemo(reader), true);
+  const verifyReadingControls = (section) => evaluate(reader, `(() => {
+    const options = document.querySelector('#options');
+    const follows = (a,b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const rows = ['#options','#review'].map(s=>document.querySelector(s+' summary'));
+    return options.querySelector('#language').type === 'text' && Boolean(options.querySelector('#style')) &&
+      Boolean(options.querySelector('#tone')) && follows(document.querySelector('${section}'), options) &&
+      options.nextElementSibling.id === 'review' && rows.every(s=>s.getBoundingClientRect().right - s.querySelector('svg').getBoundingClientRect().right < 2);
+  })()`);
+  assert.equal(await verifyReadingControls('#setup'), true);
+  await evaluate(reader, `document.querySelector('#options summary').focus()`);
+  await press(reader, 'Enter', 13);
+  await until(async () => (await disclosureState())[0], 'adjustment keyboard expands');
+  assert.deepEqual(await disclosureState(), [true, false]);
+  await evaluate(reader, `document.querySelector('#review summary').focus()`);
+  await press(reader, ' ', 32, 'Space');
+  await until(async () => (await disclosureState())[1], 'source review keyboard expands');
+  assert.deepEqual(await disclosureState(), [true, true]);
+  await evaluate(reader, `document.querySelector('#options summary').focus()`);
+  await press(reader, 'Enter', 13);
+  await until(async () => !(await disclosureState())[0], 'adjustment closes independently');
+  assert.deepEqual(await disclosureState(), [false, true]);
+  assert.deepEqual(await overlayBox(page), initial);
+  assert.equal(await evaluate(reader, `document.querySelector('#article-preview').getClientRects().length > 0`), true);
+  await evaluate(reader, `document.querySelector('#options').open=true;document.querySelector('#reader-body').scrollTop=0`);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1180, height: 760, deviceScaleFactor: 1, mobile: false }, page);
+  await until(async () => (await overlayBox(page)).bottom <= 760, 'desktop panel resizes');
+  await assertDocked(page, 22);
+  await checkScroll(reader, page);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 330, height: 385, deviceScaleFactor: 1, mobile: false }, page);
+  await until(async () => (await overlayBox(page)).right <= 330, 'short viewport resize');
+  const compact = await assertDocked(page, 14);
+  await checkScroll(reader, page);
+  await evaluate(reader, `document.querySelector('#options').open=false;document.querySelector('#review').open=false`);
+  assert.deepEqual(await overlayBox(page), compact);
+  await cdp('Emulation.clearDeviceMetricsOverride', {}, page);
+  await until(async () => (await overlayBox(page)).right >= initial.right - 1, 'returns to normal desktop width');
+  await assertDocked(page, 22);
+  await cdp('Emulation.setPageScaleFactor', { pageScaleFactor: 1.3 }, page);
+  await until(async () => (await overlayBox(page)).right < initial.right - 20, 'panel fits the zoomed visual viewport');
+  await assertDocked(page, 22);
+  await cdp('Emulation.setPageScaleFactor', { pageScaleFactor: 1 }, page);
+  await until(async () => (await overlayBox(page)).right >= initial.right - 1, 'restores right docking after zoom');
+  assert.equal(await evaluate(reader, `document.querySelector('#summarize').textContent`), 'Summarize this article with Gemini');
+  assert.equal(await evaluate(reader, `document.querySelector('#edition').hidden && document.querySelector('#sample-empty').hidden`), true);
+  const extracted = await evaluate(reader, `document.querySelector('#article-preview').textContent`);
+  for (const text of [...prose, 'Next steps', '[link omitted]']) assert(extracted.includes(text), text);
+  for (const noise of ['HIDDEN_MARKER', 'COOKIE_MARKER', 'ASIDE_MARKER', 'sensitive=abc', 'NEVER_SEND']) assert(!extracted.includes(noise), noise);
+  for (const mode of ['light', 'dark', 'light']) {
+    await scheme(page, mode);
+    await scheme(reader, mode);
+    await until(() => evaluate(reader, `document.documentElement.dataset.theme === '${mode}'`), `live ${mode} theme`);
+    await trustedClick(reader, '#transparency', page, await overlayOffset(page));
+    assert.equal(await evaluate(reader, `document.querySelector('#transparency').nextElementSibling.id === 'gear' &&
+      document.querySelector('#transparency').getAttribute('aria-expanded') === 'true' &&
+      document.activeElement === document.querySelector('#surface-transparency')`), true);
+    const appearance = () => evaluate(reader, `(() => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      const rgba = (color) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      };
+      const get = (selector, property) => rgba(getComputedStyle(document.querySelector(selector))[property]);
+      const gradient = getComputedStyle(document.querySelector('#summarize')).backgroundImage;
+      return {
+        surface: get('#app','backgroundColor'), bodyText: get('#app','color'),
+        alert: get('#key-alert','backgroundColor'), alertText: get('#key-message','color'),
+        primaryStops: (gradient.match(/color\\([^)]+\\)/g) || []).map(rgba), primaryText: get('#summarize','color'),
+        control: get('#language','backgroundColor'), controlText: get('#language','color'),
+        popover: get('#transparency-panel','backgroundColor'),
+        opacity: getComputedStyle(document.querySelector('#app')).opacity,
+        gradient
+      };
+    })()`);
+    await press(reader, 'Home', 36);
+    await until(() => evaluate(reader, `document.querySelector('#surface-transparency').getAttribute('aria-valuetext')==='Opaque'`), 'range goes opaque');
+    const opaque = await appearance();
+    assert.equal(opaque.surface[3], 255);
+    await press(reader, 'End', 35);
+    await until(() => evaluate(reader, `document.querySelector('#surface-transparency').getAttribute('aria-valuetext')==='10% transparent'`), 'range changes transparency immediately');
+    const colors = await appearance();
+    assert(colors.surface[3] >= 228 && colors.surface[3] <= 231, 'surface is lightly translucent');
+    assert.deepEqual({ ...opaque, surface: colors.surface }, colors, 'nothing but the surface changes');
+    assert.equal(colors.popover[3], 255);
+    assert.equal(colors.opacity, '1');
+    assert.match(colors.gradient, /linear-gradient/);
+    const [blue, green, yellow] = colors.primaryStops;
+    assert(blue[2] > blue[1] && blue[1] > blue[0] && green[1] > green[0] && green[1] > green[2] && yellow[0] > yellow[2] && yellow[1] > yellow[2]);
+    for (const baseColor of [0, 255]) {
+      const alpha = colors.surface[3] / 255;
+      const composite = colors.surface.slice(0, 3).map((channel) => channel * alpha + baseColor * (1 - alpha));
+      assert(contrast(colors.bodyText, composite) >= 4.5, 'text remains readable against extreme backdrops');
+    }
+    for (const [surface, text] of [[colors.alert, colors.alertText], ...colors.primaryStops.map((color) => [color, colors.primaryText]), [colors.control, colors.controlText]]) {
+      assert.equal(surface[3], 255);
+      assert(contrast(surface, text) >= 4.5);
+    }
+    await press(reader, 'Escape', 27);
+    assert.equal(await evaluate(reader, `document.querySelector('#transparency-panel').hidden && document.activeElement.id === 'transparency'`), true);
+  }
+  await scheme(reader, 'light', 'reduce');
+  const fallback = () => evaluate(reader, `getComputedStyle(document.querySelector('#app')).backgroundColor === getComputedStyle(document.querySelector('.masthead')).backgroundColor`);
+  await until(async () => await fallback() && await evaluate(reader, `document.querySelector('#surface-transparency').disabled`), 'opaque reduced-transparency fallback');
+  await scheme(reader, 'light');
+
+  const mover = await center(reader, '#grip');
+  const at = { x: initial.left + mover[0], y: initial.top + mover[1] };
+  await evaluate(page, `globalThis.dragStarted=false;addEventListener('message',e=>{if(e.data?.type==='flipshorts:drag-start')dragStarted=true},{once:false})`);
+  await cdp('Target.activateTarget', { targetId });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at }, page);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, buttons: 1, button: 'left', clickCount: 1 }, page);
+  await until(() => evaluate(page, 'dragStarted'), 'start mouse drag');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x - 156, y: at.y + 71, buttons: 1 }, page);
+  await frameTick(reader);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x - 156, y: at.y + 71, button: 'left' }, page);
+  await until(async () => (await overlayBox(page)).left < initial.left - 140, 'mouse reposition');
+  const moved = await overlayBox(page);
+  const touch = { x: moved.left + mover[0], y: moved.top + mover[1], id: 1 };
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 }, page);
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] }, page);
+  await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 1, y: 1, id: 1 }] }, page);
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, page);
+  await until(async () => (await overlayBox(page)).left <= 13, 'touch drag clamps the overlay to the viewport');
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false }, page);
+  assert((await overlayBox(page)).top <= 9);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 330, height: 470, deviceScaleFactor: 1, mobile: false }, page);
+  await until(async () => {
+    const box = await overlayBox(page);
+    return box.x >= 0 && box.y >= 0 && box.right <= 330 && box.bottom <= 470;
+  }, 'dialog clamped on viewport resize');
+  await cdp('Emulation.clearDeviceMetricsOverride', {}, page);
+  await evaluate(reader, `document.querySelector('#grip').focus()`);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 }, reader);
+  await until(async () => (await overlayBox(page)).left >= initial.left - 4, 'keyboard move control resets overlay');
+  await assertDocked(page, 22);
+
+  const offset = await overlayOffset(page);
+  await trustedClick(reader, '#summarize', page, offset);
+  await until(() => evaluate(reader, `/Add a Gemini API key/.test(document.querySelector('#request-status').textContent)`), 'no-key error');
+  const topPages = async () => (await targets()).filter((entry) => entry.type === 'page').map((entry) => entry.targetId).sort();
+  const originalTabs = await topPages();
+  await evaluate(reader, `globalThis.settingSignals=[];
+    chrome.runtime.onMessage.addListener((message)=>{if (/^flipshorts:(settings-saved|settings-closed|key-cleared)$/.test(message.type)) settingSignals.push(Object.keys(message).sort())});`);
+  await trustedClick(reader, '#settings-link', page, offset);
+  await until(() => settings(reader, `doc?.querySelector('#model')?.value === '${defaultModel}'`), 'missing-key alert opens inline settings').catch(async (error) => {
+    const detail = await evaluate(reader, `JSON.stringify({
+      expanded:document.querySelector('#gear').getAttribute('aria-expanded'), src:document.querySelector('.inline-settings-frame')?.src,
+      doc:document.querySelector('.inline-settings-frame')?.contentDocument?.querySelector('#settings-status')?.textContent,
+      href:document.querySelector('.inline-settings-frame')?.contentDocument?.URL
+    })`);
+    throw new Error(`${error.message}: ${detail}`);
+  });
+  assert.deepEqual(await topPages(), originalTabs);
+  assert.deepEqual(await settings(reader, `Array.from(doc.querySelectorAll('input, select, textarea'), element => [element.tagName, element.type, element.labels[0].textContent])`), [
+    ['INPUT', 'password', 'Google AI Studio API key'], ['SELECT', 'select-one', 'Gemini model']
+  ]);
+  assert.equal(await settings(reader, `doc.activeElement.id === 'key' && doc.querySelector('#clear-key').disabled`), true);
+  assert.equal(await settings(reader, 'doc.location.origin'), origin);
+  const articleAccess = await evaluate(page, `(() => {
+    try { return window.frames[0].frames[0].document.querySelector('#key').value; }
+    catch(e) { return e.name; }
+  })()`);
+  assert(['TypeError', 'SecurityError'].includes(articleAccess));
+  const unsafeStatus = await evaluate(reader, `chrome.runtime.sendMessage({type:'flipshorts:settings-status'})`);
+  assert.match(unsafeStatus.error, /Open settings from the FlipShorts reader/);
+  const tabId = await evaluate(reader, 'Number(location.hash.slice(1).split(":")[0])');
+  const rogueUrl = `${origin}/settings.html?inline#${tabId}:00000000-0000-0000-0000-000000000000`;
+  await evaluate(page, `(() => {
+    const iframe=document.createElement('iframe');iframe.id='rogue';iframe.src=${JSON.stringify(rogueUrl)};document.body.append(iframe);
+  })()`);
+  const rogue = await until(async () => (await targets()).find((entry) => entry.url === rogueUrl), 'unauthorized web embedding of settings');
+  const rogueSession = await attach(rogue.targetId);
+  await until(() => evaluate(rogueSession, `/Open settings from the FlipShorts reader/.test(document.querySelector('#settings-status')?.textContent)`), 'unauthorized frame rejected');
+  assert.equal(await evaluate(rogueSession, `document.querySelector('input[type=password]') === null`), true);
+  assert.equal(await evaluate(page, `(() => {
+    try { return document.querySelector('#rogue').contentWindow.document.origin; }
+    catch(e) { return e.name; }
+  })()`), 'SecurityError');
+  await evaluate(page, `document.querySelector('#rogue').remove()`);
+  await settings(reader, `(() => {
+    doc.querySelector('#key').value=${JSON.stringify(dummy)};
+    doc.querySelector('#model').value='gemini-3.6-flash';
+  })()`);
+  const savedIsolation = await evaluate(page, `document.documentElement.outerHTML.includes(${JSON.stringify(dummy)}) || !!document.querySelector('input[type=password]')`);
+  assert.equal(savedIsolation, false);
+  await submitSettings(reader, '[type=submit]');
+  await until(() => evaluate(reader, `document.querySelector('#inline-settings').hidden &&
+    document.querySelector('#key-alert').hidden && /settings saved/.test(document.querySelector('#inline-settings-status').textContent)`), 'key saved in place without tab change');
+  assert.deepEqual(await topPages(), originalTabs);
+  assert.equal(await evaluate(worker, `chrome.storage.session.get('geminiKey').then(v=>v.geminiKey===${JSON.stringify(dummy)})`), true);
+  assert.equal(await evaluate(worker, `chrome.storage.local.get('geminiKey').then(v=>Object.hasOwn(v,'geminiKey'))`), false);
+  const contentAccess = await evaluate(worker, `chrome.scripting.executeScript({target:{tabId:${tabId}},
+    func:()=>chrome.storage.session.get('geminiKey').then(()=> 'unexpected success', error=>error.message)
+  }).then(r=>r[0].result)`);
+  assert.match(contentAccess, /[Aa]ccess.*not allowed/);
+  assert.deepEqual(await evaluate(reader, 'settingSignals'), [['type']]);
+  assert.equal(await evaluate(reader, `document.activeElement.id`), 'gear');
+  await scheme(page, 'dark');
+  await scheme(reader, 'dark');
+  await trustedClick(reader, '#gear', page, offset);
+  await until(() => settings(reader, `doc?.querySelector('#model')?.value === 'gemini-3.6-flash'`), 'gear opens the same settings after a key is set');
+  assert.deepEqual(await topPages(), originalTabs);
+  assert.equal(await settings(reader, `doc.documentElement.dataset.theme === 'dark' && doc.querySelector('#key').value === '' &&
+    /session-only key is saved/.test(doc.querySelector('#key-state').textContent)`), true);
+  assert.equal(await settings(reader, `doc.scrollingElement.scrollHeight <= doc.defaultView.innerHeight`), true);
+  await trustedClick(reader, '#gear', page, offset);
+  await until(() => evaluate(reader, `document.querySelector('#inline-settings').hidden`), 'gear toggles inline settings closed');
+  await trustedClick(reader, '#gear', page, offset);
+  await until(() => settings(reader, `doc?.activeElement?.id === 'key'`), 'gear reopens settings and focuses masked field');
+  await press(reader, 'Escape', 27);
+  await until(() => evaluate(reader, `document.querySelector('#inline-settings').hidden && document.activeElement.id === 'gear'`), 'inline Escape closes just settings and restores focus');
+  await evaluate(worker, `globalThis.mockCalls=[]; globalThis.mockStatus=0; globalThis.mockMode='gate'; globalThis.aborted=0; globalThis.fetch=async (url, options)=>{
+    const source=JSON.parse(JSON.parse(options.body).contents[0].parts[0].text);
+    const expectedKey=source.title==='Local decision' ? ${JSON.stringify(dummy)} : ${JSON.stringify(replacementKey)};
+    mockCalls.push({url, source, body:options.body, fakeHeader:options.headers['x-goog-api-key']===expectedKey});
+    if(mockStatus) return new Response(null,{status:mockStatus});
+    const data=source.title==='Local decision' ? ${JSON.stringify(deck)} : ${JSON.stringify(secondDeck)};
+    const json=JSON.stringify(data);
+    const encoder=new TextEncoder();
+    return new Response(new ReadableStream({start(controller){
+      options.signal.addEventListener('abort',()=>{globalThis.aborted++;try{controller.error(options.signal.reason)}catch{}},{once:true});
+      const event=(parts,finishReason)=>controller.enqueue(encoder.encode('data: '+JSON.stringify({candidates:[{content:{parts},finishReason}]})+'\\n\\n'));
+      const send=(text, finish)=>event(text ? [{text}] : [],finish);
+      if(mockMode==='bad-once'){
+        mockMode='gate';
+        send(json.replace(data.cards[0].heading,'DISCARDED_DRAFT').replace(data.cards[0].scene,'unknown scene'),'STOP');
+        controller.close();
+      } else {
+        const first=data.cards[0];
+        const a=json.indexOf(first.heading)+4;
+        const copy=json.indexOf(first.copy)+8;
+        const b=json.indexOf(JSON.stringify(first))+JSON.stringify(first).length;
+        if(JSON.parse(options.body).generationConfig.thinkingConfig) event([{thought:true,text:'Gemini supplied a brief summary.',thoughtSignature:'NOT_A_SUMMARY'}]);
+        send(json.slice(0,a));
+        globalThis.writeCopy=()=>send(json.slice(a,copy));
+        globalThis.formFirst=()=>send(json.slice(copy,b));
+        globalThis.writeRest=()=>send(json.slice(b));
+        globalThis.endAnswer=()=>{send('', 'STOP');controller.close()};
+      }
+    }}),{headers:{'Content-Type':'text/event-stream'}});
+  }; true`);
+  await cdp('Target.activateTarget', { targetId });
+  await until(() => evaluate(reader, `document.querySelector('#key-alert').hidden && !document.querySelector('#gear').hidden`), 'key alert updates after returning');
+  assert.deepEqual(await evaluate(worker, 'mockCalls'), []);
+  assert.equal(await evaluate(page, `!!globalThis.chrome?.storage || document.documentElement.outerHTML.includes(${JSON.stringify(dummy)})`), false);
+  await evaluate(reader, `document.querySelector('#options').open=true;document.querySelector('#review summary').focus()`);
+  await press(reader, 'Tab', 9);
+  assert.equal(await evaluate(reader, `document.activeElement.id === 'summarize' && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), true);
+  await setLanguage(reader, 'ar-EG');
+  await evaluate(reader, `document.querySelector('#include-reasoning').checked=true`);
+  assert.equal(await evaluate(reader, `document.querySelector('#article-preview').textContent`), extracted);
+  await trustedClick(reader, '#summarize', page, offset);
+  await until(() => evaluate(reader, `document.querySelector('#heading').textContent === ${JSON.stringify(deck.cards[0].heading.slice(0, 4))}`), 'draft text appears while SSE is open');
+  assert.equal(await evaluate(reader, `document.querySelector('#kicker').textContent === 'Writing card…' &&
+    document.querySelector('#next').disabled && !document.querySelector('#reasoning').hidden &&
+    !document.querySelector('#reasoning').open && document.querySelector('#edition-type').textContent.includes('NOT YET VERIFIED')`), true);
+  assert.equal(await evaluate(reader, `document.querySelector('#reasoning-text').textContent`), 'Gemini supplied a brief summary.');
+  await evaluate(worker, 'writeCopy()');
+  await until(() => evaluate(reader, `document.querySelector('#copy').textContent === ${JSON.stringify(deck.cards[0].copy.slice(0, 8))}`), 'card copy streams before validation');
+  await evaluate(worker, 'formFirst()');
+  await until(() => evaluate(reader, `document.querySelector('#counter').textContent === '1 card ready'`), 'first validated preview card before finish');
+  assert.equal(await evaluate(reader, `document.querySelector('#next').disabled`), true);
+  await evaluate(reader, `globalThis.firstText=document.querySelector('#copy').textContent; globalThis.firstBox=document.querySelector('#card').getBoundingClientRect().toJSON()`);
+  await evaluate(worker, 'writeRest()');
+  await until(() => evaluate(reader, `document.querySelector('#counter').textContent === '2 cards ready' && !document.querySelector('#next').disabled`), 'Next unlocks as second card validates');
+  assert.equal(await evaluate(reader, `firstText === document.querySelector('#copy').textContent &&
+    JSON.stringify(firstBox)===JSON.stringify(document.querySelector('#card').getBoundingClientRect().toJSON())`), true);
+  await evaluate(reader, `document.querySelector('#heading').focus()`);
+  await press(reader, 'ArrowRight', 39);
+  assert.equal(await evaluate(reader, `document.querySelector('#heading').textContent`), deck.cards[1].heading);
+  await press(reader, 'ArrowLeft', 37);
+  await evaluate(worker, 'endAnswer()');
+  await until(() => evaluate(reader, `document.querySelector('#deck-title').textContent === ${JSON.stringify(deck.title)}`), 'live cards from mocked Gemini');
+  const calls = await evaluate(worker, 'mockCalls');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse');
+  assert(calls[0].fakeHeader && !calls[0].body.includes('NEVER_SEND') && !calls[0].body.includes('article.example.test') && !calls[0].body.includes(dummy));
+  assert.equal(calls[0].source.outputLanguage, 'ar-EG');
+  assert.equal(calls[0].source.text, extracted.slice('Local decision\n\n'.length));
+  assert.match(await evaluate(reader, `document.querySelector('#copy').innerHTML`), /&lt;img/);
+  assert.deepEqual(await evaluate(reader, `['#deck-title','#heading','#copy','#caption bdi','#cue bdi'].map(s=>{const n=document.querySelector(s);return [n.lang,getComputedStyle(n).direction]})`), Array.from({ length: 5 }, () => ['ar-EG', 'rtl']));
+  assert.equal(await evaluate(reader, `document.documentElement.lang + ':' + getComputedStyle(document.querySelector('.pager')).direction`), 'en:ltr');
+  assert.equal(await evaluate(reader, `document.documentElement.outerHTML.includes(${JSON.stringify(dummy)})`), false);
+  assert.equal(await evaluate(reader, `document.querySelector('#progress').children.length`), 2);
+  assert.equal(await verifyReadingControls('#edition'), true);
+  assert.equal(await noDemo(reader), true);
+  await evaluate(reader, `document.querySelector('#review').open=true`);
+  assert.deepEqual(await disclosureState(), [true, true]);
+  assert.equal(await evaluate(reader, `document.querySelector('#article-preview').getClientRects().length > 0`), true);
+  assert.deepEqual(await overlayBox(page), initial);
+  await evaluate(reader, `((select)=>{select.value='comic';select.dispatchEvent(new Event('change'))})(document.querySelector('#style'))`);
+  assert.equal(await evaluate(reader, `document.querySelector('#app').dataset.style`), 'comic');
+  assert.equal(await evaluate(worker, 'mockCalls.length'), 1);
+  await trustedClick(reader, '#gear', page, offset);
+  await until(() => settings(reader, `doc?.querySelector('#model')?.value === 'gemini-3.6-flash'`), 'settings available from an active deck');
+  await settings(reader, `(() => {
+    doc.querySelector('#key').value=${JSON.stringify(replacementKey)};
+    doc.querySelector('#model').value='gemini-3.8-flash';
+  })()`);
+  await submitSettings(reader, '[type=submit]');
+  await until(() => evaluate(worker, `chrome.storage.session.get('geminiKey').then(v=>v.geminiKey===${JSON.stringify(replacementKey)})`), 'existing session key replaced');
+  await until(() => evaluate(reader, `document.querySelector('#inline-settings').hidden`), 'settings closes after update');
+  assert.deepEqual(await topPages(), originalTabs);
+  await trustedClick(reader, '#close', page, offset);
+  await until(async () => !(await targets()).some((entry) => entry.targetId === frame.targetId), 'close via overlay control');
+
+  const observatory = await openTab(`${base}/observatory?search=ANOTHER_PRIVATE_VALUE`);
+  await until(() => evaluate(observatory.page, `document.querySelector('h1')?.textContent === 'Desert observatory'`), 'second fixture article committed');
+  await cdp('Target.activateTarget', { targetId: observatory.targetId });
+  await cdp('Extensions.triggerAction', { id, targetId: observatory.targetId });
+  const secondFrame = await until(async () => (await targets()).find((entry) => entry.type === 'iframe' && entry.url.startsWith(`${origin}/reader.html`)), 'second live article overlay');
+  const second = await attach(secondFrame.targetId);
+  await until(() => evaluate(second, `document.querySelector('#article-title').textContent === 'Desert observatory' && document.querySelector('#key-alert').hidden`), 'different article title and ready key');
+  const secondOffset = await overlayOffset(observatory.page);
+  assert.deepEqual(await disclosureState(second), [false, false]);
+  await setLanguage(second, '日本語');
+  await evaluate(worker, 'mockStatus=429');
+  await trustedClick(second, '#summarize', observatory.page, secondOffset);
+  await until(() => evaluate(second, `/quota limit reached/.test(document.querySelector('#request-status').textContent)`), 'clear API failure').catch(async (error) => {
+    const state = await evaluate(second, `({status:document.querySelector('#request-status').textContent,disabled:document.querySelector('#summarize').disabled,focused:document.hasFocus(),active:document.activeElement?.id})`);
+    throw new Error(`${error.message}: ${JSON.stringify(state)}`);
+  });
+  assert.equal(await evaluate(second, `document.querySelector('#edition').hidden && document.querySelector('#sample-empty').hidden && !document.querySelector('#setup').hidden`), true);
+  await evaluate(worker, `mockStatus=0;mockMode='bad-once'`);
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, second);
+  await until(() => evaluate(second, `document.querySelector('#app').dataset.motion === 'off'`), 'reader respects system reduced motion');
+  await trustedClick(second, '#summarize', observatory.page, secondOffset);
+  await until(() => evaluate(second, `document.querySelector('#heading').textContent === ${JSON.stringify(secondDeck.cards[0].heading.slice(0, 4))} &&
+    document.querySelector('#counter').textContent === '0 cards ready' && !document.body.innerText.includes('DISCARDED_DRAFT')`), 'retry resets rejected preview before finalization');
+  await evaluate(worker, 'writeCopy();formFirst();writeRest()');
+  await until(() => evaluate(second, `document.querySelector('#counter').textContent === '1 card ready'`), 'retried card validates');
+  assert.equal(await evaluate(second, `document.querySelector('#card').getAnimations({subtree:true}).length`), 0);
+  await evaluate(worker, 'endAnswer()');
+  await until(() => evaluate(second, `document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'different live Japanese deck');
+  const secondCalls = await evaluate(worker, 'mockCalls.slice(1)');
+  assert.equal(secondCalls.length, 3);
+  assert.match(JSON.parse(secondCalls[2].body).systemInstruction.parts[0].text, /cards\[0\]\.scene/);
+  assert(!secondCalls[2].body.includes('DISCARDED_DRAFT'));
+  for (const { url, source, body, fakeHeader } of secondCalls) {
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse');
+    assert.deepEqual(source, { outputLanguage: '日本語', title: 'Desert observatory', text: secondProse.join('\n\n') });
+    assert(fakeHeader && !body.includes('ANOTHER_PRIVATE_VALUE') && !body.includes(dummy) && !body.includes(replacementKey));
+  }
+  assert.equal(await noDemo(second), true);
+  assert.equal(await evaluate(second, `document.querySelector('#reasoning').hidden && !document.body.innerText.includes('DISCARDED_DRAFT')`), true);
+  await evaluate(second, `document.querySelector('#options').open=true;document.querySelector('#review-live').click()`);
+  await evaluate(worker, `mockMode='gate';globalThis.beforeCancel=aborted`);
+  await trustedClick(second, '#summarize', observatory.page, secondOffset);
+  await until(() => evaluate(second, `document.querySelector('#heading').textContent.length > 0 && !document.querySelector('#stream-tools').hidden`), 'cancellable streamed draft');
+  await trustedClick(second, '#cancel-summary', observatory.page, secondOffset);
+  await until(() => evaluate(worker, 'aborted > beforeCancel'), 'Cancel aborts worker fetch');
+  assert.equal(await evaluate(second, `document.querySelector('#edition').hidden && /canceled/i.test(document.querySelector('#request-status').textContent) && !document.querySelector('#back').hidden`), true);
+  await trustedClick(second, '#back', observatory.page, secondOffset);
+  await until(() => evaluate(second, `!document.querySelector('#edition').hidden && document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'previous verified edition survives cancel');
+  const secondTabs = await topPages();
+  await trustedClick(second, '#gear', observatory.page, secondOffset);
+  await until(() => settings(second, `doc?.querySelector('#model')?.value === 'gemini-3.8-flash'`), 'current model retained across article tabs');
+  await submitSettings(second, '#clear-key');
+  await until(() => settings(second, `/Session key cleared/.test(doc.querySelector('#settings-status').textContent)`), 'session key cleared inline');
+  await until(() => evaluate(second, `!document.querySelector('#key-alert').hidden && /No Gemini key configured/.test(document.querySelector('#key-message').textContent)`), 'alert returns after clearing the key');
+  assert.deepEqual(await topPages(), secondTabs);
+  assert.equal(await evaluate(worker, `chrome.storage.session.get('geminiKey').then(v=>Object.hasOwn(v,'geminiKey'))`), false);
+  await trustedClick(second, '#close', observatory.page, secondOffset);
+  await until(async () => !(await targets()).some((entry) => entry.targetId === secondFrame.targetId), 'close second overlay');
+  const emptyPage = await openTab(`${base}/empty`);
+  const empty = emptyPage.page;
+  await until(() => evaluate(empty, `document.body?.textContent.includes('Not enough')`), 'empty page');
+  await cdp('Target.activateTarget', { targetId: emptyPage.targetId });
+  await cdp('Extensions.triggerAction', { id, targetId: emptyPage.targetId });
+  const emptyFrame = await until(async () => (await targets()).find((entry) => entry.type === 'iframe' && entry.url.startsWith(`${origin}/reader.html`)), 'empty-page overlay');
+  const emptyReader = await attach(emptyFrame.targetId);
+  await until(() => evaluate(emptyReader, `/No readable article/.test(document.querySelector('#article-message')?.textContent)`), 'extraction failure');
+  assert.equal(await evaluate(emptyReader, `document.querySelector('#summarize').disabled`), true);
+  assert.equal(await noDemo(emptyReader), true);
+  assert.equal(await evaluate(emptyReader, `document.querySelector('#review').hidden &&
+    document.querySelector('#edition').hidden && !/demo|sample/i.test(document.body.innerText)`), true);
+  const emptyBox = await assertDocked(empty, 22);
+  assert.deepEqual(emptyBox, initial);
+  const [outside, inside] = [Math.round(emptyBox.left - 10), Math.round(emptyBox.left + 8)];
+  const y = Math.round(emptyBox.top + 95);
+  for (const mode of ['light', 'dark']) {
+    await scheme(empty, mode);
+    await scheme(emptyReader, mode);
+    await until(() => evaluate(emptyReader, `document.documentElement.dataset.theme === '${mode}'`), `${mode} backdrop check`);
+    await evaluate(empty, `document.documentElement.style.background='black'`);
+    await frameTick(empty);
+    const black = await pixel(empty, inside, y);
+    await evaluate(empty, `document.documentElement.style.background='white'`);
+    await frameTick(empty);
+    const white = await pixel(empty, inside, y);
+    const outsideWhite = await pixel(empty, outside, y);
+    assert(compareColor(black, white), `webpage still visible in ${mode}: ${JSON.stringify({black, white, outsideWhite})}`);
+    assert(black.every((channel, i) => Math.abs(channel - white[i]) <= 25), 'the page is only lightly visible');
+    assert(outsideWhite.every((channel) => channel > 207));
+  }
+  await cdp('Extensions.triggerAction', { id, targetId: emptyPage.targetId });
+  await until(async () => !(await targets()).some((entry) => entry.targetId === emptyFrame.targetId), 'toolbar toggles overlay');
+  const unsupported = await cdp('Target.createTarget', { url: 'about:blank', forTab: true });
+  await cdp('Extensions.triggerAction', { id, targetId: unsupported.targetId });
+  const restriction = await until(async () => (await targets()).find((entry) => entry.url === `${origin}/reader.html?notice=unsupported`), 'unsupported-page notice');
+  const restrictionTab = await attach(restriction.targetId);
+  await until(() => evaluate(restrictionTab, `/couldn’t open/.test(document.querySelector('#notice')?.textContent)`), 'unsupported notice visible');
+  assert.equal(await noDemo(restrictionTab), true);
+  assert.equal(await evaluate(restrictionTab, `document.querySelector('#edition').hidden && !/demo|sample/i.test(document.body.innerText)`), true);
+  console.log(`PASS: ${version.product} unpacked extension: independent disclosures, gradient and contrast, surface-only transparency, fixed-height gutters and internal scroll, movement, real key UI, mocked live Gemini workflow`);
+
+} finally {
+  await cdp('Browser.close').catch(() => chrome.kill());
+  await ended;
+  server.closeAllConnections();
+  server.close();
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+}

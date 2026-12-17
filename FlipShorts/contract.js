@@ -61,13 +61,42 @@ export const responseSchema = {
 };
 const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+export const draftLimits = { heading: 82, copy: 500 };
+export const invalidCardText = /[\x00-\x1f\x7f\u202a-\u202e]/u;
 const bounded = (value, max) => typeof value === 'string' && value.trim().length > 0 &&
-  value.length <= max && !/[\x00-\x1f\x7f\u202a-\u202e]/u.test(value);
-export function validDeck(value) {
-  return exact(value, responseSchema.required) && bounded(value.title, 110) && canonicalLanguageTag(value.languageTag) !== null &&
-    Object.hasOwn(themes, value.theme) && Array.isArray(value.cards) && value.cards.length >= 1 &&
-    value.cards.length <= 10 && value.cards.every((card) => exact(card, Object.keys(cardFields)) &&
-      bounded(card.heading, 82) && bounded(card.copy, 500) && Object.hasOwn(scenes, card.scene) &&
-      Array.isArray(card.labels) && card.labels.length >= 2 && card.labels.length <= 3 &&
-      card.labels.every((label) => bounded(label, 40)));
+  value.length <= max && value.isWellFormed() && !invalidCardText.test(value);
+
+export function cardProblem(card) {
+  if (!exact(card, Object.keys(cardFields))) return 'card fields';
+  if (!bounded(card.heading, draftLimits.heading)) return 'heading';
+  if (!bounded(card.copy, draftLimits.copy)) return 'copy';
+  if (!Object.hasOwn(scenes, card.scene)) return 'scene';
+  if (!Array.isArray(card.labels) || card.labels.length < 2 || card.labels.length > 3 ||
+      !card.labels.every((label) => bounded(label, 40))) return 'labels';
+  return null;
 }
+
+export const validCard = (card) => cardProblem(card) === null;
+
+export function deckProblem(value, requestedLanguage = '') {
+  if (!exact(value, responseSchema.required)) return 'deck fields';
+  if (!bounded(value.title, 110)) return 'title';
+  const reported = canonicalLanguageTag(value.languageTag);
+  const named = Object.keys(languages).find((tag) => languages[tag].toLowerCase() === requestedLanguage.toLowerCase());
+  const requested = named || (/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(requestedLanguage) && canonicalLanguageTag(requestedLanguage));
+  if (!reported) return 'languageTag';
+  if (requested) {
+    const expected = new Intl.Locale(requested);
+    const actual = new Intl.Locale(reported);
+    if (expected.language !== actual.language || (expected.script && expected.script !== actual.maximize().script)) return 'languageTag mismatch';
+  }
+  if (!Object.hasOwn(themes, value.theme)) return 'theme';
+  if (!Array.isArray(value.cards) || value.cards.length < 1 || value.cards.length > 10) return 'cards length';
+  for (const [index, card] of value.cards.entries()) {
+    const problem = cardProblem(card);
+    if (problem) return `cards[${index}].${problem}`;
+  }
+  return null;
+}
+
+export const validDeck = (value) => deckProblem(value) === null;
