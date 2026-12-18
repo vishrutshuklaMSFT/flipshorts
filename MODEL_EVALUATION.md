@@ -1,5 +1,7 @@
 # FlipShorts: Two Gemini model runs
 
+[Watch the Gemini 3.5 Flash-Lite run on YouTube](https://youtu.be/RiBMRZ6PUow)
+
 **Source:** [Why Microsoft is aiming to make Copilot the ‘OS for work’ (GeekWire)](https://www.geekwire.com/2026/why-microsoft-is-aiming-to-make-copilot-the-os-for-work/)
 
 **Setup:** Live FlipShorts summaries of the same article, with English (`en`) requested and structured JSON enabled. One attempt was observed per model; neither run reported a retry.
