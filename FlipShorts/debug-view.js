@@ -16,9 +16,13 @@ function add(parent, tag, text, css) {
   return element;
 }
 
-export function createDebugView() {
+export function createDebugView(simulateFailure, beforeOpen) {
   const panel = $('debug-panel');
   const reader = $('reader-body');
+  const trigger = $('debug-toggle');
+  const menu = $('debug-menu');
+  const switchView = $('debug-switch');
+  const simulate = $('debug-simulate');
   const reports = new Map();
   let simulated, active, started, readerScroll = 0, debugScroll = 0, revealError = false;
   $('debug-schema').textContent = JSON.stringify(responseSchema, null, 2);
@@ -62,23 +66,79 @@ export function createDebugView() {
     return reports.get(attempt);
   }
 
+  function toggleView() {
+    if (panel.hidden) readerScroll = reader.scrollTop;
+    else debugScroll = panel.scrollTop;
+    panel.hidden = !panel.hidden;
+    reader.hidden = !panel.hidden;
+    switchView.textContent = panel.hidden ? 'Open debug view' : 'Back to reader';
+    if (panel.hidden) {
+      reader.scrollTop = readerScroll;
+      if (revealError && !$('request-status').hidden) $('request-status').focus();
+      else trigger.focus({ preventScroll: true });
+      revealError = false;
+    } else {
+      panel.scrollTop = debugScroll;
+      $('debug-heading').focus({ preventScroll: true });
+    }
+  }
+
+  function showMenu(show, restoreFocus = false) {
+    menu.hidden = !show;
+    trigger.setAttribute('aria-expanded', String(show));
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+  }
+
+  function focusItem(last = false) {
+    (last && !simulate.disabled ? simulate : switchView).focus();
+  }
+
+  function openMenu(last = false) {
+    beforeOpen();
+    showMenu(true);
+    focusItem(last);
+  }
+
+  trigger.addEventListener('click', () => menu.hidden ? openMenu() : showMenu(false, true));
+  trigger.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    event.stopPropagation();
+    openMenu(event.key === 'ArrowUp');
+  });
+  menu.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    focusItem(event.key === 'End' || (event.key.startsWith('Arrow') && document.activeElement === switchView));
+  });
+  document.addEventListener('keydown', (event) => {
+    if (menu.hidden || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    showMenu(false, true);
+  });
+  document.addEventListener('focusin', (event) => {
+    if (!menu.hidden && event.target !== trigger && !menu.contains(event.target)) showMenu(false);
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.hidden && !trigger.contains(event.target) && !menu.contains(event.target)) showMenu(false, menu.contains(document.activeElement));
+  });
+  window.addEventListener('blur', () => { if (!menu.hidden) showMenu(false); });
+  switchView.addEventListener('click', () => {
+    showMenu(false);
+    toggleView();
+  });
+  simulate.addEventListener('click', (event) => {
+    showMenu(false, true);
+    simulateFailure(event);
+  });
+
   return {
     get open() { return !panel.hidden; },
-    toggle() {
-      if (panel.hidden) readerScroll = reader.scrollTop;
-      else debugScroll = panel.scrollTop;
-      panel.hidden = !panel.hidden;
-      reader.hidden = !panel.hidden;
-      $('debug-toggle').setAttribute('aria-pressed', String(!panel.hidden));
-      if (panel.hidden) {
-        reader.scrollTop = readerScroll;
-        if (revealError && !$('request-status').hidden) $('request-status').focus();
-        else $('debug-toggle').focus({ preventScroll: true });
-        revealError = false;
-      } else {
-        panel.scrollTop = debugScroll;
-        $('debug-heading').focus({ preventScroll: true });
-      }
+    showReader() {
+      showMenu(false);
+      if (!panel.hidden) toggleView();
     },
     start(isSimulated) {
       simulated = isSimulated;
@@ -89,8 +149,7 @@ export function createDebugView() {
       reports.clear();
       $('debug-attempts').replaceChildren();
       $('debug-status').textContent = simulated ? 'Running local simulation…' : 'Request in progress…';
-      $('simulate-debug').disabled = true;
-      $('simulate-reader').disabled = true;
+      simulate.disabled = true;
       $('cancel-debug').hidden = false;
       tally();
     },
@@ -135,8 +194,7 @@ export function createDebugView() {
       }
       $('debug-status').textContent = succeeded ? 'Verified — the completed edition passed all checks.'
         : `${simulated ? 'Simulated failure — ' : ''}${message}${reports.size ? '' : ' No validation ran.'}`;
-      $('simulate-debug').disabled = false;
-      $('simulate-reader').disabled = false;
+      simulate.disabled = false;
       $('cancel-debug').hidden = true;
       tally();
     }

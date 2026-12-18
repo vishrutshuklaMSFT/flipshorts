@@ -109,6 +109,12 @@ async function trustedClick(session, selector, root = session, [left, top] = [0,
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, root);
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, root);
 }
+async function debugAction(reader, page, offset, action = '#debug-switch') {
+  await trustedClick(reader, '#debug-toggle', page, offset);
+  await until(() => evaluate(reader, `!document.querySelector('#debug-menu').hidden`), 'debug menu opens');
+  await trustedClick(reader, action, page, offset);
+  await until(() => evaluate(reader, `document.querySelector('#debug-menu').hidden`), 'debug menu closes on selection');
+}
 const setLanguage = (session, language) => evaluate(session, `((input)=>{input.value=${JSON.stringify(language)};input.dispatchEvent(new Event('input'))})(document.querySelector('#language'))`);
 const overlayOffset = (page) => evaluate(page, `[...document.documentElement.children].filter(n=>n.style.zIndex==='2147483647').map(n=>[n.getBoundingClientRect().left,n.getBoundingClientRect().top])[0]`);
 const overlayBox = (page) => evaluate(page, `[...document.documentElement.children].find(n=>n.style.zIndex==='2147483647').getBoundingClientRect().toJSON()`);
@@ -341,9 +347,40 @@ try {
   await until(() => evaluate(reader, `/Add a Gemini API key/.test(document.querySelector('#request-status').textContent)`), 'no-key error');
   await evaluate(reader, `document.querySelector('#debug-toggle').focus()`);
   await press(reader, 'Enter', 13);
+  await until(() => evaluate(reader, `document.activeElement.id==='debug-switch' &&
+    document.querySelector('#debug-toggle').getAttribute('aria-expanded')==='true' &&
+    document.querySelector('#debug-toggle').getAttribute('aria-haspopup')==='menu' &&
+    document.querySelector('#debug-switch').textContent==='Open debug view' &&
+    document.querySelector('#debug-panel').hidden`), 'named icon opens the menu and focuses its first item');
+  await press(reader, 'ArrowDown', 40);
+  assert.equal(await evaluate(reader, `document.activeElement.id`), 'debug-simulate');
+  await press(reader, 'Escape', 27);
+  assert.equal(await evaluate(reader, `document.activeElement.id==='debug-toggle' &&
+    document.querySelector('#debug-toggle').getAttribute('aria-expanded')==='false'`), true);
+  await press(reader, 'ArrowUp', 38);
+  assert.equal(await evaluate(reader, `document.activeElement.id`), 'debug-simulate');
+  await press(reader, 'Home', 36);
+  await press(reader, 'Enter', 13);
   await until(() => evaluate(reader, `!document.querySelector('#debug-panel').hidden &&
     /No validation ran/.test(document.querySelector('#debug-status').textContent)`), 'keyboard opens debug and shows early failure');
-  await trustedClick(reader, '#simulate-debug', page, offset);
+  await trustedClick(reader, '#debug-toggle', page, offset);
+  await until(() => evaluate(reader, `!document.querySelector('#debug-menu').hidden &&
+    document.querySelector('#debug-switch').textContent==='Back to reader' &&
+    [...document.querySelectorAll('button')].filter(b=>b.textContent==='Simulate validation failure').length===1`), 'debug shows only the shared menu action');
+  await trustedClick(reader, '#debug-heading', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('#debug-menu').hidden`), true);
+  for (const mode of ['dark', 'light']) {
+    await scheme(reader, mode);
+    await trustedClick(reader, '#debug-toggle', page, offset);
+    await until(() => evaluate(reader, `document.documentElement.dataset.theme==='${mode}' &&
+      document.querySelector('#debug-menu').getBoundingClientRect().width>0`), 'menu fits and is visible in system theme');
+    assert.equal(await evaluate(reader, `(() => {
+      const r=document.querySelector('#debug-menu').getBoundingClientRect();
+      return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight;
+    })()`), true);
+    await press(reader, 'Escape', 27);
+  }
+  await debugAction(reader, page, offset, '#debug-simulate');
   await until(() => evaluate(reader, `/Simulated failure.*invalid summary after retrying/.test(document.querySelector('#debug-status').textContent)`), 'debug simulation fails both attempts without a key');
   const simulationReport = await evaluate(reader, `Array.from(document.querySelectorAll('.debug-attempt'), el=>({
     raw:el.querySelector('.debug-answer').textContent, retry:el.querySelector('.debug-retry').textContent,
@@ -358,7 +395,7 @@ try {
   }
   assert.match(simulationReport[1].retry, /\(cards length\)/);
   assert.equal(await evaluate(reader, `JSON.parse(document.querySelector('#debug-schema').textContent).properties.cards.maxItems`), 10);
-  await trustedClick(reader, '#debug-toggle', page, offset);
+  await debugAction(reader, page, offset);
   assert.equal(await evaluate(reader, `!document.querySelector('#reader-body').hidden && document.querySelector('#edition').hidden &&
     /Simulated failure.*invalid summary after retrying/.test(document.querySelector('#request-status').textContent)`), true);
   const topPages = async () => (await targets()).filter((entry) => entry.type === 'page').map((entry) => entry.targetId).sort();
@@ -484,9 +521,12 @@ try {
   await evaluate(worker, 'writeCopy()');
   await until(() => evaluate(reader, `document.querySelector('#copy').textContent === ${JSON.stringify(deck.cards[0].copy.slice(0, 8))}`), 'card copy streams before validation');
   await trustedClick(reader, '#debug-toggle', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('#debug-simulate').disabled &&
+    !document.querySelector('#debug-switch').disabled`), true);
+  await trustedClick(reader, '#debug-switch', page, offset);
   await until(() => evaluate(reader, `document.querySelector('.debug-answer')?.textContent.includes(${JSON.stringify(deck.cards[0].copy.slice(0, 8))})`), 'debug sees exact partial answer without stopping the stream');
   assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent.includes('Gemini supplied')`), false);
-  await trustedClick(reader, '#debug-toggle', page, offset);
+  await debugAction(reader, page, offset);
   await evaluate(worker, 'formFirst()');
   await until(() => evaluate(reader, `document.querySelector('#counter').textContent === '1 card ready'`), 'first validated preview card before finish');
   assert.equal(await evaluate(reader, `document.querySelector('#next').disabled`), true);
@@ -512,7 +552,7 @@ try {
   assert.equal(await evaluate(reader, `document.documentElement.lang + ':' + getComputedStyle(document.querySelector('.pager')).direction`), 'en:ltr');
   assert.equal(await evaluate(reader, `document.documentElement.outerHTML.includes(${JSON.stringify(dummy)})`), false);
   assert.equal(await evaluate(reader, `document.querySelector('#progress').children.length`), 2);
-  await trustedClick(reader, '#debug-toggle', page, offset);
+  await debugAction(reader, page, offset);
   assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent`), JSON.stringify(deck));
   assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').children.length`), 0);
   assert.equal(await evaluate(page, `Array.from({length:window.frames.length},(_,i)=>{
@@ -522,7 +562,7 @@ try {
   assert.equal(await evaluate(page, `document.documentElement.textContent.includes(${JSON.stringify(deck.cards[0].heading)})`), false);
   assert.match(await evaluate(reader, `document.querySelector('#debug-total').textContent`), /Combined estimate: \$0\.000(?:174|348)/);
   assert.match(await evaluate(reader, `document.querySelector('.debug-tokens').textContent`), /Cached input: 20.*Thinking: 10/);
-  await trustedClick(reader, '#debug-toggle', page, offset);
+  await debugAction(reader, page, offset);
   assert.equal(await verifyReadingControls('#edition'), true);
   assert.equal(await noDemo(reader), true);
   await evaluate(reader, `document.querySelector('#review').open=true`);
@@ -590,7 +630,7 @@ try {
   assert.match(await evaluate(second, `document.querySelector('.debug-retry:not([hidden])').textContent`), /cards\[0\]\.scene: value not allowed/);
   assert.match(await evaluate(second, `document.querySelector('#debug-total').textContent`), /Combined estimate: \$0\.000(?:348|696)/);
   const beforeSimulation = await evaluate(worker, 'mockCalls.length');
-  await trustedClick(second, '#simulate-reader', observatory.page, secondOffset);
+  await debugAction(second, observatory.page, secondOffset, '#debug-simulate');
   await until(() => evaluate(second, `/Simulated failure.*invalid summary after retrying/.test(document.querySelector('#request-status').textContent)`), 'reader simulation shows actionable error near reader');
   assert.equal(await evaluate(worker, 'mockCalls.length'), beforeSimulation);
   assert.equal(await evaluate(second, `document.querySelector('#deck-title').textContent`), secondDeck.title);

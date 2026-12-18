@@ -9,7 +9,7 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const embedded = window.parent !== window && Boolean(globalThis.chrome?.runtime?.id);
 const extension = Boolean(globalThis.chrome?.runtime?.id);
 const unavailable = extension && !embedded && new URLSearchParams(location.search).get('notice') === 'unsupported';
-const debug = embedded ? createDebugView() : null;
+const debug = embedded ? createDebugView((event) => runSummary(event, true), () => showTransparency(false)) : null;
 const locale = {
   en: { beat: 'CARD', next: 'COMING UP', end: 'END OF STORY', done: 'You’ve reached the last card.' },
   de: { beat: 'KARTE', next: 'ALS NÄCHSTES', end: 'ENDE', done: 'Du bist bei der letzten Karte.' },
@@ -401,9 +401,6 @@ function cancelSummary(event) {
 }
 $('cancel-summary').addEventListener('click', cancelSummary);
 $('cancel-debug').addEventListener('click', cancelSummary);
-$('simulate-reader').addEventListener('click', (event) => runSummary(event, true));
-$('simulate-debug').addEventListener('click', (event) => runSummary(event, true));
-$('debug-toggle').addEventListener('click', () => debug.toggle());
 $('prev').addEventListener('click', () => step(index - 1));
 $('next').addEventListener('click', () => step(index + 1));
 $('replay').addEventListener('click', () => { if (useMotion()) animateScene($('diagram')); });
@@ -429,7 +426,7 @@ $('apply-demo').addEventListener('click', () => {
 $('review-live').addEventListener('click', reviewLive);
 $('summarize').addEventListener('click', runSummary);
 function showSettings(show, returnFocus = false) {
-  if (show && debug.open) debug.toggle();
+  if (show && debug.open) debug.showReader();
   const panel = $('inline-settings');
   panel.hidden = !show;
   for (const id of ['gear', 'settings-link']) $(id).setAttribute('aria-expanded', String(show));
@@ -569,7 +566,6 @@ if (embedded) {
   $('grip').hidden = false;
   $('transparency').hidden = false;
   $('debug-toggle').hidden = false;
-  $('simulate-reader').hidden = false;
   enableGrip();
   enableTransparency();
   enableSettings();

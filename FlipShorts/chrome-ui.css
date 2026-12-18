@@ -96,15 +96,36 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
 .reasoning p:last-child { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; margin-top: 6px; }
 .reasoning-option { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
 .reasoning-option input { accent-color: var(--cp-accent); }
-#debug-toggle[aria-pressed="true"] {
+#debug-toggle[aria-expanded="true"] {
   color: var(--cp-accent);
   background: var(--cp-accent-soft);
   border-color: var(--cp-accent);
 }
+.debug-menu {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: calc(100% - 2px);
+  width: min(228px, calc(100% - 24px));
+  padding: 4px;
+  border: 1px solid var(--cp-border-strong);
+  border-radius: .625rem;
+  background: var(--cp-surface);
+  box-shadow: var(--cp-card-shadow);
+}
+.debug-menu button {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding-inline: 8px;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+  font-size: 13px;
+}
+.debug-menu button:enabled:is(:hover, :focus-visible) { background: var(--cp-accent-soft); }
 .debug-panel h1 { margin-block: 4px 8px; }
 .debug-panel h2 { font-size: 17px; }
 .debug-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px 6px; }
-button.debug-secondary { margin-top: 8px; font-size: 12px; min-height: 32px; }
 .debug-attempt {
   margin-block: 10px;
   padding: 10px;

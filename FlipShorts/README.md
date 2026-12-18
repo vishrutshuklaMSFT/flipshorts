@@ -16,11 +16,11 @@ In **Adjust language, visual and tone**, you can request **Include Gemini’s re
 
 ## Debug and simulate
 
-Click the bug icon (**Debug mode**) in the reader header to inspect the latest run without stopping it. Each attempt shows the exact non-thought answer as plain text (including invalid JSON), validation rules and outcomes, and the sanitized error included in the one retry. Raw output, which may include details from the article, is held only in the extension reader’s memory and replaced when a new run starts. Interrupted or size-limited captures are labeled.
+Open the bug icon menu (**Debug options**) in the header and choose **Open debug view** to inspect the latest run without stopping it. Choose **Back to reader** from the same menu to return. Each attempt shows the exact non-thought answer as plain text (including invalid JSON), validation rules and outcomes, and the sanitized error included in the one retry. Raw output, which may include details from the article, is held only in the extension reader’s memory and replaced when a new run starts. Interrupted or size-limited captures are labeled.
 
 Debug also shows measured latency, reported Gemini token counts, and [published Standard paid-tier text list-price estimates](https://aistudio.google.com/docs/pricing) in USD for complete, reconcilable usage. These are not actual or free-tier charges. The estimates include thinking and discounted cached input when reported; no explicit cache storage or paid tools are used.
 
-**Simulate validation failure** is available in both views. It tests an incomplete deck and a failed retry with a local fixture, without accessing an API key, sending article text, or using Gemini quota. It never replaces your last verified edition. Live **Summarize** always uses the article and Gemini.
+Choose **Simulate validation failure** from the bug menu in either view. It tests an incomplete deck and a failed retry with a local fixture, without accessing an API key, sending article text, or using Gemini quota. It stays in your current view and never replaces your last verified edition. Live **Summarize** always uses the article and Gemini.
 
 To update an existing installation, extract the new ZIP over its existing files, then select **Reload** for FlipShorts on `chrome://extensions`. Close and reopen the reader and re-enter your session key.
 

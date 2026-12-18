@@ -29,7 +29,7 @@
         <button id="motion" class="icon" type="button" title="Toggle motion" aria-label="Motion" aria-pressed="false">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg>
         </button>
-        <button id="debug-toggle" class="icon" type="button" title="Debug mode" aria-label="Debug mode" aria-pressed="false" aria-controls="debug-panel" hidden>
+        <button id="debug-toggle" class="icon" type="button" title="Debug options" aria-label="Debug options" aria-haspopup="menu" aria-expanded="false" aria-controls="debug-menu" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="m9 7-2-3m8 3 2-3M3 9l4 2m10 0 4-2M3 14h4m10 0h4M3 20l5-3m8 0 5 3m-9-9v9"/></svg>
         </button>
         <button id="transparency" class="icon" type="button" title="Panel transparency" aria-label="Panel transparency" aria-expanded="false" aria-controls="transparency-panel" hidden>
@@ -41,6 +41,10 @@
         <button id="close" class="icon" type="button" aria-label="Close reader" title="Close reader" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
+      </div>
+      <div id="debug-menu" class="debug-menu" role="menu" aria-labelledby="debug-toggle" hidden>
+        <button id="debug-switch" type="button" role="menuitem" tabindex="-1">Open debug view</button>
+        <button id="debug-simulate" type="button" role="menuitem" tabindex="-1">Simulate validation failure</button>
       </div>
       <div id="transparency-panel" class="transparency-panel" hidden>
         <label for="surface-transparency">Panel transparency</label>
@@ -146,7 +150,6 @@
         <button id="back" type="button" hidden>Back to cards</button>
       </div>
       <p id="request-status" class="request-status" role="status" tabindex="-1" hidden></p>
-      <button id="simulate-reader" class="debug-secondary" type="button" hidden>Simulate validation failure</button>
       <footer id="footer" class="footer">
         <span id="footer-note">A FLIPSHORTS READING EDITION</span>
       </footer>
@@ -156,10 +159,8 @@
       <h1 id="debug-heading" tabindex="-1">Debug mode</h1>
       <p class="hint">Shows the latest run only. Output stays in this reader’s memory and may contain information from the article.</p>
       <div class="debug-actions">
-        <button id="simulate-debug" type="button">Simulate validation failure</button>
         <button id="cancel-debug" type="button" hidden>Cancel summary</button>
       </div>
-      <p class="hint">Simulation is local. It uses no key, Google request, or quota.</p>
       <p id="debug-status" class="request-status" role="status">No run yet.</p>
       <p id="debug-total" class="hint"></p>
       <div id="debug-attempts"></div>
