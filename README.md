@@ -4,6 +4,8 @@
 
 It's easy to save a long article and never come back to it. FlipShorts turns the public article you're looking at into up to ten illustrated cards in a floating Chrome reader. Each card is a step in the story, not a teaser. You move through the deck at your own pace.
 
+[Watch the FlipShorts demo on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8)
+
 ## What it does
 
 - **Read while it writes.** Cards appear as Gemini streams the summary. FlipShorts validates the complete deck before marking it ready and labels any retained partial result as incomplete. The reader never advances on its own.
