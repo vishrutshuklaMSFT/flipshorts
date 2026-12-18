@@ -617,7 +617,7 @@ function enableSettings() {
       showSettings(false, true);
       if (message.type === 'flipshorts:settings-saved') {
         $('inline-settings-status').hidden = false;
-        set('inline-settings-status', 'Gemini settings saved. No request was sent to Google.');
+        set('inline-settings-status', 'Gemini settings saved for the next summary. The key was not checked with Google.');
       }
     }
     refreshKeyStatus();

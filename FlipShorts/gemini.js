@@ -27,7 +27,8 @@ const thinkingLevels = {
 
 function httpFailure(status) {
   if (status === 429) return 'Gemini rate or quota limit reached. Check your project quota or try again later.';
-  if (status === 401 || status === 403) return 'Gemini denied access. Check your key, project, region and model access in Google AI Studio.';
+  if (status === 401) return 'Gemini did not accept the API key (HTTP 401). If you just created it, wait a minute and retry. Otherwise, check it in Google AI Studio.';
+  if (status === 403) return 'Gemini denied access. Check your key, project, region and model access in Google AI Studio.';
   if (status === 404) return 'The selected Gemini model is unavailable. Pick another model in settings.';
   if (status === 400) return 'Gemini rejected the request. Check your key and model settings.';
   return `Gemini returned HTTP ${status}. Try again later.`;

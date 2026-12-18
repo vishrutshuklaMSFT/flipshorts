@@ -39,7 +39,7 @@ const invalidRaw = ' \n' + JSON.stringify({ ...secondDeck, cards: [
   JSON.parse(invalidFirst), { ...secondDeck.cards[0], scene: 'unknown scene' }
 ] }) + '\t';
 const dummy = 'fixture-only-key';
-const replacementKey = 'fixture-replacement-key';
+const replacementKey = 'fixture.authorization+replacement/only=';
 
 const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html;charset=utf-8');
@@ -641,13 +641,40 @@ try {
   assert.equal(await evaluate(worker, 'mockCalls.length'), 1);
   await trustedClick(reader, '#gear', page, offset);
   await until(() => settings(reader, `doc?.querySelector('#model')?.value === 'gemini-3.6-flash'`), 'settings available from an active deck');
-  await settings(reader, `(() => {
-    doc.querySelector('#key').value=${JSON.stringify(replacementKey)};
-    doc.querySelector('#model').value='gemini-3.8-flash';
-  })()`);
+  assert.equal(await settings(reader, `doc.querySelector('#key').value === ''`), true);
+  await settings(reader, `doc.querySelector('#model').value=''`);
+  await submitSettings(reader, '[type=submit]');
+  assert.equal(await settings(reader, `doc.activeElement.id==='model' && /Choose a Gemini model/.test(doc.querySelector('#settings-status').textContent)`), true);
+  await settings(reader, `(() => { const m=doc.querySelector('#model');m.value='gemini-3.6-flash';m.dispatchEvent(new Event('input')); })()`);
+  for (const [value, message] of [['fixture split', /without spaces/], ['fixture\u200bhidden', /hidden characters/],
+    ['https://example.test/not-a-key', /not a URL/], ['GEMINI_API_KEY=fixture', /variable assignment/],
+    ['x'.repeat(2049), /too long/]]) {
+    await settings(reader, `(() => {
+      const k=doc.querySelector('#key'); k.value=${JSON.stringify(value)};k.dispatchEvent(new Event('input'));
+    })()`);
+    await submitSettings(reader, '[type=submit]');
+    assert.match(await settings(reader, `doc.querySelector('#settings-status').textContent`), message);
+    assert.equal(await settings(reader, `doc.activeElement.id==='key' && doc.activeElement.getAttribute('aria-invalid')==='true'`), true);
+  }
+  assert.equal(await evaluate(worker, `chrome.storage.session.get('geminiKey').then(v=>v.geminiKey===${JSON.stringify(dummy)})`), true);
+  await settings(reader, `(() => { const k=doc.querySelector('#key');k.value='';k.focus(); })()`);
+  await cdp('Input.insertText', { text: `  ${replacementKey}  ` }, reader);
+  assert.equal(await settings(reader, `doc.querySelector('#key').value.trim()===${JSON.stringify(replacementKey)}`), true);
+  assert.equal(await evaluate(page, `document.documentElement.outerHTML.includes(${JSON.stringify(replacementKey)})`), false);
   await submitSettings(reader, '[type=submit]');
   await until(() => evaluate(worker, `chrome.storage.session.get('geminiKey').then(v=>v.geminiKey===${JSON.stringify(replacementKey)})`), 'existing session key replaced');
-  await until(() => evaluate(reader, `document.querySelector('#inline-settings').hidden`), 'settings closes after update');
+  await until(() => evaluate(reader, `document.querySelector('#inline-settings').hidden &&
+    /saved for the next summary.*not checked/i.test(document.querySelector('#inline-settings-status').textContent) &&
+    document.activeElement.id==='gear'`), 'settings confirms replacement and returns focus without contacting Gemini');
+  assert.equal(await evaluate(worker, `chrome.storage.local.get(['model','geminiKey']).then(v=>v.model==='gemini-3.6-flash' && !Object.hasOwn(v,'geminiKey'))`), true);
+  await trustedClick(reader, '#gear', page, offset);
+  await until(() => settings(reader, `doc?.querySelector('#model')?.value==='gemini-3.6-flash' && doc.querySelector('#key').value===''`), 'replacement is never prefilled');
+  await settings(reader, `doc.querySelector('#model').value='gemini-3.8-flash'`);
+  await submitSettings(reader, '[type=submit]');
+  await until(() => evaluate(reader, `document.querySelector('#inline-settings').hidden`), 'model-only save closes settings');
+  assert.equal(await evaluate(worker, `chrome.storage.session.get('geminiKey').then(v=>v.geminiKey===${JSON.stringify(replacementKey)})`), true);
+  assert.equal(await evaluate(worker, 'mockCalls.length'), 1);
+  assert((await evaluate(reader, 'settingSignals')).every((signal) => signal.join() === 'type'));
   assert.deepEqual(await topPages(), originalTabs);
   await trustedClick(reader, '#close', page, offset);
   await until(async () => !(await targets()).some((entry) => entry.targetId === frame.targetId), 'close via overlay control');
@@ -662,6 +689,9 @@ try {
   const secondOffset = await overlayOffset(observatory.page);
   assert.deepEqual(await disclosureState(second), [false, false]);
   await setLanguage(second, '日本語');
+  await evaluate(worker, 'mockStatus=401');
+  await trustedClick(second, '#summarize', observatory.page, secondOffset);
+  await until(() => evaluate(second, `/did not accept the API key.*HTTP 401/.test(document.querySelector('#request-status').textContent)`), 'provider authentication failure is distinct from successful local save');
   await evaluate(worker, 'mockStatus=429');
   await trustedClick(second, '#summarize', observatory.page, secondOffset);
   await until(() => evaluate(second, `/quota limit reached/.test(document.querySelector('#request-status').textContent)`), 'clear API failure').catch(async (error) => {
@@ -692,9 +722,9 @@ try {
   await evaluate(worker, 'endAnswer()');
   await until(() => evaluate(second, `document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'different live Japanese deck');
   const secondCalls = await evaluate(worker, 'mockCalls.slice(1)');
-  assert.equal(secondCalls.length, 3);
-  assert.match(JSON.parse(secondCalls[2].body).systemInstruction.parts[0].text, /cards\[1\]\.scene/);
-  assert(!secondCalls[2].body.includes('DISCARDED_DRAFT'));
+  assert.equal(secondCalls.length, 4);
+  assert.match(JSON.parse(secondCalls[3].body).systemInstruction.parts[0].text, /cards\[1\]\.scene/);
+  assert(!secondCalls[3].body.includes('DISCARDED_DRAFT'));
   for (const { url, source, body, fakeHeader } of secondCalls) {
     assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse');
     assert.deepEqual(source, { outputLanguage: '日本語', title: 'Desert observatory', text: secondProse.join('\n\n') });
