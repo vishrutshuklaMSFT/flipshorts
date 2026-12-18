@@ -669,7 +669,11 @@ try {
     /receipt is not confirmed/.test(document.querySelector('.debug-prompt-status').textContent)`), true);
   await evaluate(reader, `document.querySelector('.debug-prompt .json-mode').click()`);
   const capturedRequest = await evaluate(reader, `document.querySelector('.debug-request-json').textContent`);
-  assert.equal(capturedRequest, await evaluate(worker, 'mockCalls[0].body'));
+  const wireRequest = await evaluate(worker, 'mockCalls[0].body');
+  assert.equal(capturedRequest, JSON.stringify(JSON.parse(wireRequest), null, 2));
+  assert.equal(JSON.stringify(JSON.parse(capturedRequest)), wireRequest);
+  assert.match(capturedRequest, /^\{\n {2}"systemInstruction": \{/);
+  assert.equal(typeof JSON.parse(capturedRequest).contents[0].parts[0].text, 'string');
   assert(!capturedRequest.includes(dummy) && !capturedRequest.includes('Gemini supplied') && !capturedRequest.includes('NEVER_SEND'));
   assert.equal(JSON.parse(capturedRequest).generationConfig.responseMimeType, 'application/json');
   await evaluate(reader, `document.querySelector('.debug-prompt .json-mode').click();document.querySelector('.debug-prompt-article').open=true`);
@@ -949,7 +953,9 @@ try {
   await until(() => evaluate(second, `/previous draft did not validate.*cards\\[1\\]\\.scene/i.test(
     document.querySelector('.debug-attempt[data-attempt="2"] .debug-prompt-system').textContent)`), 'readable attempt two includes repair suffix');
   await evaluate(second, `document.querySelector('.debug-attempt[data-attempt="2"] .debug-prompt .json-mode').click()`);
-  assert.equal(await evaluate(second, `document.querySelector('.debug-attempt[data-attempt="2"] .debug-request-json').textContent`), secondCalls[3].body);
+  const formattedRetry = await evaluate(second, `document.querySelector('.debug-attempt[data-attempt="2"] .debug-request-json').textContent`);
+  assert.equal(formattedRetry, JSON.stringify(JSON.parse(secondCalls[3].body), null, 2));
+  assert.equal(JSON.stringify(JSON.parse(formattedRetry)), secondCalls[3].body);
   for (const { url, source, body, fakeHeader } of secondCalls) {
     assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse');
     assert.deepEqual(source, { outputLanguage: '日本語', title: 'Desert observatory', text: secondProse.join('\n\n') });

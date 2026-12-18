@@ -72,7 +72,7 @@ function createPromptView(section, attempt, simulated) {
   json.id = `request-json-${attempt}`;
   json.hidden = true;
   json.tabIndex = 0;
-  json.setAttribute('aria-label', 'Exact request JSON');
+  json.setAttribute('aria-label', 'Formatted request JSON');
   mode.setAttribute('aria-controls', `${readable.id} ${json.id}`);
   let body, launched = false, source;
   function showPrompt() {
@@ -90,7 +90,7 @@ function createPromptView(section, attempt, simulated) {
     mode.setAttribute('aria-pressed', String(showJson));
     readable.hidden = showJson;
     json.hidden = !showJson;
-    json.textContent = showJson ? body : '';
+    json.textContent = showJson ? formatJsonSource(body) ?? body : '';
     json.scrollTo(0, 0);
   });
   return {

@@ -20,7 +20,7 @@ On a formed card, **Replay streaming** reproduces the timing between draft updat
 
 In debug, **Full model answer** indents complete, parseable answers even when validation fails. Formatting only changes whitespace between JSON tokens. Incomplete or malformed answers show the original captured text instead.
 
-Each debug attempt also has a collapsed **Prompt sent to Gemini** section. It shows the system instructions, including any repair instruction, and the requested language and article title. Expand **Extracted article text** to read the source, or select **Request JSON** to see the exact request body including the article and output schema. Keys and headers are not captured, and inspecting a request doesn't send it again.
+Each debug attempt also has a collapsed **Prompt sent to Gemini** section. It shows the system instructions, including any repair instruction, and the requested language and article title. Expand **Extracted article text** to read the source, or select **Request JSON** to see the captured request body with indentation added. The article payload stays a JSON string, just as on the wire. Keys and headers are not captured, and inspecting a request doesn't send it again.
 
 If Gemini returns HTTP 503 before streaming, FlipShorts can retry the same request once after a short, cancelable wait. It honors `Retry-After` up to six seconds; if Gemini asks for longer, wait before starting another run. This retry shares the two-attempt limit with validation repair. It does not switch models or retry a stream that already started.
 
