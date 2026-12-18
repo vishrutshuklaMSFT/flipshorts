@@ -107,9 +107,17 @@ figcaption span + span { border-left: 1px solid var(--cp-border); }
 figcaption b { color: var(--cp-accent); font-family: var(--cp-mono-font); }
 .cue { min-height: 31px; margin: 10px 0 8px; font-size: 12px; line-height: 1.35; }
 .cue span { color: var(--cp-accent); margin-right: 8px; }
-.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pager button { min-width: 84px; }
-.pager button span { font-weight: 550; }
+.pager {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 8px;
+  grid-template-areas: "prev count next" "earlier . later";
+}
+.pager:has(.neighbor:not([hidden])) { row-gap: 6px; }
+#prev { grid-area: prev; }
+#counter { grid-area: count; }
+#next { grid-area: next; }
+#earlier-cards { grid-area: earlier; }
+#later-cards { grid-area: later; }
+.pager > button span { font-weight: 550; }
 .source-link { display: inline-block; margin-top: 9px; font-size: 12px; }
 .notice, .disclosure, .request-status {
   margin: 0 0 10px; padding: 12px; border: 1px solid var(--cp-border); border-left: 3px solid var(--cp-accent);

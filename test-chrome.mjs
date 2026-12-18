@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { inflateSync } from 'node:zlib';
 import { defaultModel } from './FlipShorts/contract.js';
+import { formatJsonSource } from './FlipShorts/json-display.js';
 
 const prose = [
   'The council approved a plan to convert an old depot into a public reading room. The decision followed months of consultation, and the city said the opening date would depend on a separate inspection.',
@@ -30,6 +31,8 @@ const deck = {
 };
 const firstRaw = `{\n "scene" : "pipeline",\n "heading" : ${JSON.stringify(deck.cards[0].heading)},\n "copy" : ${JSON.stringify(deck.cards[0].copy).replace('<', '\\u003c')},\n "labels" : ${JSON.stringify(deck.cards[0].labels)}\n}`;
 const firstAnswer = JSON.stringify(deck).replace(JSON.stringify(deck.cards[0]), () => firstRaw);
+const firstFormatted = firstRaw.replaceAll(' : ', ': ').replaceAll('\n ', '\n  ')
+  .replace(`: ${JSON.stringify(deck.cards[0].labels)}`, `: [\n    "الخطة",\n    "الفحص"\n  ]`);
 const secondDeck = {
   title: '砂漠の望遠鏡が見つけた変光星', languageTag: 'ja', theme: 'field',
   cards: [{ heading: '観測結果はまだ検証中', copy: '天文学者が暗い変光星を見つけた。雲で再観測が中断し、周期はまだ確定していない。', scene: 'inference', labels: ['観測結果', '未確定の周期'] }]
@@ -513,7 +516,11 @@ try {
       const event=(parts,finishReason)=>controller.enqueue(encoder.encode('data: '+JSON.stringify({candidates:[{content:{parts},finishReason}],
         usageMetadata:finishReason==='STOP'?{promptTokenCount:100,cachedContentTokenCount:20,candidatesTokenCount:20,thoughtsTokenCount:10,totalTokenCount:130}:undefined})+'\\n\\n'));
       const send=(text, finish)=>event(text ? [{text}] : [],finish);
-      if(mockMode==='bad-once'){
+      if(mockMode==='malformed-json'){
+        send(' {"broken": } ','STOP');controller.close();
+      } else if(mockMode==='capped-json'){
+        send(' {}'+' '.repeat(25000),'STOP');controller.close();
+      } else if(mockMode==='bad-once'){
         mockMode='gate';
         const invalid=${JSON.stringify(invalidRaw)};
         const span=${JSON.stringify(invalidFirst)};
@@ -559,19 +566,36 @@ try {
     !document.querySelector('#debug-switch').disabled`), true);
   await trustedClick(reader, '#debug-switch', page, offset);
   await until(() => evaluate(reader, `document.querySelector('.debug-answer')?.textContent.includes(${JSON.stringify(deck.cards[0].copy.slice(0, 8))})`), 'debug sees exact partial answer without stopping the stream');
-  assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent.includes('Gemini supplied')`), false);
+  assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent.includes('Gemini supplied') === false &&
+    document.querySelector('.debug-attempt .json-mode').hidden &&
+    document.querySelector('.debug-answer-note').textContent.includes('Formatting unavailable')`), true);
   await debugAction(reader, page, offset);
   await evaluate(worker, 'formFirst()');
   await until(() => evaluate(reader, `document.querySelector('#counter').textContent === '1 card ready'`), 'first validated preview card before finish');
   assert.equal(await evaluate(reader, `document.querySelector('#next').disabled`), true);
-  assert.equal(await evaluate(reader, `document.querySelectorAll('.neighbors button').length`), 0);
+  const neighbors = (session) => evaluate(session, `Array.from(document.querySelectorAll('.neighbor button'),b=>Number(b.dataset.index))`);
+  assert.deepEqual(await neighbors(reader), []);
   await trustedClick(reader, '#flip-card', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('#card-raw').textContent`), firstFormatted);
+  assert.equal(await evaluate(reader, `document.querySelector('#card-raw').scrollWidth === document.querySelector('#card-raw').clientWidth`), true);
+  const replayPrefix = (text) => evaluate(reader, `(() => {
+    const text=document.querySelector('#card-raw').textContent; const full=${JSON.stringify(text)};
+    return text.length>0 && text.length<full.length && full.startsWith(text) &&
+      document.querySelector('#replay-card').textContent==='Show full text' &&
+      !document.querySelector('#card-json').hidden && document.querySelector('#card-copy').hidden &&
+      document.querySelector('#kicker').textContent==='CARD / 01';
+  })()`);
+  await trustedClick(reader, '#replay-card', page, offset);
+  await until(() => replayPrefix(firstFormatted), 'formatted JSON replays progressively on the same card face');
+  await trustedClick(reader, '#replay-card', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('#card-raw').textContent`), firstFormatted);
+  await trustedClick(reader, '#card-json-mode', page, offset);
   assert.equal(await evaluate(reader, `document.querySelector('#card-raw').textContent`), firstRaw);
   await trustedClick(reader, '#replay-card', page, offset);
-  await until(() => evaluate(reader, `document.querySelector('#card-raw').textContent.length>0 &&
-    document.querySelector('#card-raw').textContent.length<${firstRaw.length}`), 'exact JSON replays progressively');
-  await trustedClick(reader, '#replay-card', page, offset);
-  assert.equal(await evaluate(reader, `document.querySelector('#card-raw').textContent`), firstRaw);
+  await until(() => replayPrefix(firstRaw), 'raw JSON replays with exact source spacing and escapes');
+  await trustedClick(reader, '#card-json-mode', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('#card-raw').textContent`), firstFormatted);
+  assert.equal(await evaluate(reader, `document.querySelector('#replay-card').textContent`), 'Replay JSON');
   await trustedClick(reader, '#flip-card', page, offset);
   await trustedClick(reader, '#replay-card', page, offset);
   await until(() => evaluate(reader, `document.querySelector('#replay-heading').textContent.length>0 &&
@@ -587,23 +611,35 @@ try {
   await press(reader, 'ArrowRight', 39);
   assert.equal(await evaluate(reader, `document.querySelector('#heading').textContent`), deck.cards[1].heading);
   await press(reader, 'ArrowLeft', 37);
-  assert.deepEqual(await evaluate(reader, `Array.from(document.querySelectorAll('.neighbors button'),b=>Number(b.dataset.index))`), [1, 2]);
+  assert.deepEqual(await neighbors(reader), [1]);
+  assert.equal(await evaluate(reader, `document.querySelector('#earlier-cards').hidden`), true);
+  await trustedClick(reader, '#later-cards [data-index="1"]', page, offset);
   await trustedClick(reader, '#later-cards [data-index="2"]', page, offset);
   assert.equal(await evaluate(reader, `document.querySelector('#heading').textContent`), deck.cards[2].heading);
-  assert.deepEqual(await evaluate(reader, `Array.from(document.querySelectorAll('.neighbors button'),b=>[Number(b.dataset.index),Boolean(b.querySelector('svg'))])`),
-    [[0, true], [1, true], [3, true], [4, true]]);
+  assert.deepEqual(await evaluate(reader, `Array.from(document.querySelectorAll('.neighbor button'),b=>[Number(b.dataset.index),Boolean(b.querySelector('svg'))])`),
+    [[1, true], [3, true]]);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 330, height: 470, deviceScaleFactor: 1, mobile: false }, page);
   await until(() => evaluate(reader, `innerWidth < 330 && (() => {
     const r=document.querySelector('#card-neighbors').getBoundingClientRect();
-    return r.left>=0 && r.right<=innerWidth && [...document.querySelectorAll('.neighbors button')].every(b=>b.getBoundingClientRect().width>=28);
-  })()`), 'four thumbnail targets fit in the compact viewport');
+    return r.left>=0 && r.right<=innerWidth && [['#prev','#earlier-cards'],['#next','#later-cards']].every(([control,slot])=>{
+      const a=document.querySelector(control).getBoundingClientRect(), b=document.querySelector(slot+' button').getBoundingClientRect();
+      return b.left===a.left && b.width===a.width && b.width>=28 && b.top>a.bottom;
+    });
+  })()`), 'one thumbnail directly below each matching control fits the compact viewport');
+  await evaluate(reader, `document.querySelector('#flip-card').click()`);
+  assert.equal(await evaluate(reader, `document.querySelector('#card-raw').scrollWidth === document.querySelector('#card-raw').clientWidth`), true);
+  await evaluate(reader, `document.querySelector('#flip-card').click()`);
   await cdp('Emulation.clearDeviceMetricsOverride', {}, page);
   await until(async () => (await overlayBox(page)).top === 22, 'desktop gutters restored after compact preview');
   await assertDocked(page, 22);
+  await trustedClick(reader, '#flip-card', page, offset);
   await trustedClick(reader, '#replay-card', page, offset);
+  await trustedClick(reader, '#later-cards [data-index="3"]', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('#card-json').hidden && document.querySelector('#card-raw').textContent===''`), true);
   await trustedClick(reader, '#later-cards [data-index="4"]', page, offset);
   assert.equal(await evaluate(reader, `document.querySelector('#replay-heading').hidden && document.querySelector('#next').disabled`), true);
-  assert.deepEqual(await evaluate(reader, `Array.from(document.querySelectorAll('.neighbors button'),b=>Number(b.dataset.index))`), [2, 3]);
+  assert.deepEqual(await neighbors(reader), [3]);
+  assert.equal(await evaluate(reader, `document.querySelector('#later-cards').hidden`), true);
   await evaluate(reader, `document.querySelector('#progress').firstElementChild.click()`);
   await evaluate(worker, 'endAnswer()');
   await until(() => evaluate(reader, `document.querySelector('#deck-title').textContent === ${JSON.stringify(deck.title)}`), 'live cards from mocked Gemini');
@@ -619,7 +655,12 @@ try {
   assert.equal(await evaluate(reader, `document.documentElement.outerHTML.includes(${JSON.stringify(dummy)})`), false);
   assert.equal(await evaluate(reader, `document.querySelector('#progress').children.length`), 5);
   await debugAction(reader, page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent`), formatJsonSource(firstAnswer));
+  await trustedClick(reader, '#debug-attempts details:has(.debug-answer) > summary', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').scrollWidth === document.querySelector('.debug-answer').clientWidth`), true);
+  await trustedClick(reader, '.debug-attempt .json-mode', page, offset);
   assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent`), firstAnswer);
+  assert.equal(await evaluate(reader, `document.querySelector('.debug-attempt .json-mode').getAttribute('aria-pressed')`), 'true');
   assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').children.length`), 0);
   assert.equal(await evaluate(page, `Array.from({length:window.frames.length},(_,i)=>{
     try { return Boolean(window.frames[i].document.querySelector('.debug-answer')); }
@@ -706,6 +747,8 @@ try {
   await until(() => evaluate(second, `document.querySelector('#counter').textContent === '1 card ready' &&
     document.querySelector('#heading').textContent === 'DISCARDED_DRAFT'`), 'first attempt produces a formed preview');
   await trustedClick(second, '#flip-card', observatory.page, secondOffset);
+  assert.deepEqual(await neighbors(second), []);
+  await trustedClick(second, '#card-json-mode', observatory.page, secondOffset);
   assert.equal(await evaluate(second, `document.querySelector('#card-raw').textContent`), invalidFirst);
   await trustedClick(second, '#replay-card', observatory.page, secondOffset);
   await evaluate(worker, 'rejectAnswer()');
@@ -721,6 +764,13 @@ try {
     document.querySelector('#card').getAnimations({subtree:true}).length === 0`), 'reduced-motion playback completes without formation animation');
   await evaluate(worker, 'endAnswer()');
   await until(() => evaluate(second, `document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'different live Japanese deck');
+  await trustedClick(second, '#flip-card', observatory.page, secondOffset);
+  await trustedClick(second, '#replay-card', observatory.page, secondOffset);
+  await until(() => evaluate(second, `document.querySelector('#replay-card').textContent==='Replay JSON' &&
+    !document.querySelector('#card-json').hidden && document.querySelector('#card-copy').hidden &&
+    document.querySelector('#card-raw').textContent===${JSON.stringify(JSON.stringify(secondDeck.cards[0], null, 2))} &&
+    document.querySelector('#card').getAnimations({subtree:true}).length===0`), 'reduced-motion JSON replay completes on the same face without animation');
+  await trustedClick(second, '#flip-card', observatory.page, secondOffset);
   const secondCalls = await evaluate(worker, 'mockCalls.slice(1)');
   assert.equal(secondCalls.length, 4);
   assert.match(JSON.parse(secondCalls[3].body).systemInstruction.parts[0].text, /cards\[1\]\.scene/);
@@ -733,7 +783,9 @@ try {
   assert.equal(await noDemo(second), true);
   assert.equal(await evaluate(second, `document.querySelector('#reasoning').hidden && !document.body.innerText.includes('DISCARDED_DRAFT')`), true);
   assert.deepEqual(await evaluate(second, `Array.from(document.querySelectorAll('.debug-answer'), el=>el.textContent)`),
-    [invalidRaw, JSON.stringify(secondDeck)]);
+    [formatJsonSource(invalidRaw), JSON.stringify(secondDeck, null, 2)]);
+  await evaluate(second, `document.querySelector('.debug-attempt .json-mode').click()`);
+  assert.equal(await evaluate(second, `document.querySelector('.debug-answer').textContent`), invalidRaw);
   assert.match(await evaluate(second, `document.querySelector('.debug-retry:not([hidden])').textContent`), /cards\[1\]\.scene: value not allowed/);
   assert.match(await evaluate(second, `document.querySelector('#debug-total').textContent`), /Combined estimate: \$0\.000(?:348|696)/);
   const beforeSimulation = await evaluate(worker, 'mockCalls.length');
@@ -751,7 +803,9 @@ try {
   await until(() => evaluate(worker, 'aborted > beforeCancel'), 'Cancel aborts worker fetch');
   assert.equal(await evaluate(second, `document.querySelector('#edition').hidden && /canceled/i.test(document.querySelector('#request-status').textContent) && !document.querySelector('#back').hidden`), true);
   assert.equal(await evaluate(second, `/canceled/i.test(document.querySelector('#debug-status').textContent) &&
-    /Incomplete capture/.test(document.querySelector('.debug-capture').textContent)`), true);
+    /Incomplete capture/.test(document.querySelector('.debug-capture').textContent) &&
+    /Formatting unavailable/.test(document.querySelector('.debug-answer-note').textContent) &&
+    document.querySelector('.debug-attempt .json-mode').hidden`), true);
   await trustedClick(second, '#back', observatory.page, secondOffset);
   await until(() => evaluate(second, `!document.querySelector('#edition').hidden && document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'previous verified edition survives cancel');
   await evaluate(second, `document.querySelector('#options').open=true;document.querySelector('#review-live').click()`);
@@ -792,6 +846,25 @@ try {
     document.querySelector('#heading').textContent===${JSON.stringify(secondDeck.cards[0].heading)} &&
     /stream stopped during attempt 1.*Showing 1 card from attempt 1/.test(document.querySelector('#request-status').textContent)`), 'SSE UNAVAILABLE keeps formed cards without retrying');
   assert.equal(await evaluate(worker, 'mockCalls.length - beforeFailure'), 1);
+  for (const [mode, original, captureStatus] of [
+    ['malformed-json', ' {"broken": } ', 'Complete capture'],
+    ['capped-json', (' {}' + ' '.repeat(25000)).slice(0, 24000), 'Capture truncated']
+  ]) {
+    await evaluate(second, `if (!document.querySelector('#review-live').hidden) document.querySelector('#review-live').click()`);
+    await evaluate(worker, `mockMode=${JSON.stringify(mode)}`);
+    await trustedClick(second, '#summarize', observatory.page, secondOffset);
+    await until(() => evaluate(second, `document.querySelectorAll('.debug-attempt').length===2 &&
+      document.querySelector('#cancel-debug').hidden && !document.querySelector('#request-status').hidden`), 'bad fixture completes both attempts');
+    const reports = await evaluate(second, `[...document.querySelectorAll('.debug-attempt')].map(attempt=>[
+      attempt.querySelector('.debug-answer').textContent, attempt.querySelector('.debug-capture').textContent,
+      attempt.querySelector('.debug-answer-note').textContent, attempt.querySelector('.json-mode').hidden])`);
+    for (const [text, status, note, hidden] of reports) {
+      assert.equal(text, original);
+      assert(status.startsWith(captureStatus));
+      assert(note.startsWith('Formatting unavailable'));
+      assert.equal(hidden, true);
+    }
+  }
   const secondTabs = await topPages();
   await trustedClick(second, '#gear', observatory.page, secondOffset);
   await until(() => settings(second, `doc?.querySelector('#model')?.value === 'gemini-3.8-flash'`), 'current model retained across article tabs');
@@ -842,7 +915,7 @@ try {
   await until(() => evaluate(restrictionTab, `/couldn’t open/.test(document.querySelector('#notice')?.textContent)`), 'unsupported notice visible');
   assert.equal(await noDemo(restrictionTab), true);
   assert.equal(await evaluate(restrictionTab, `document.querySelector('#edition').hidden && !/demo|sample/i.test(document.body.innerText)`), true);
-  console.log(`PASS: ${version.product} unpacked extension: paced card/JSON replay, exact source spans, retry reset, four compact thumbnails, debug validation badges, reduced motion, RTL and private settings`);
+  console.log(`PASS: ${version.product} unpacked extension: formatted/raw JSON and replay, exact capture fallbacks, adjacent thumbnails, retry reset, reduced motion, RTL and private settings`);
 
 } finally {
   await cdp('Browser.close').catch(() => chrome.kill());

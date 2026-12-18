@@ -3,6 +3,7 @@ import { demoDeck, demoLanguage, demoSource } from './demo.js';
 import { animateScene, renderScene, renderVisual } from './visuals.js';
 import { createDebugView } from './debug-view.js';
 import { playText } from './card-replay.js';
+import { formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
 
 const $ = (id) => document.getElementById(id);
 const set = (id, text) => { $(id).textContent = text; };
@@ -28,6 +29,8 @@ let showMotion = true;
 let hasKey;
 let keyCheck = 0;
 let jsonFace = false;
+let rawJson = false;
+let displayedJson = '';
 let cancelReplay;
 
 function addOptions(select, options) {
@@ -129,7 +132,7 @@ function stopReplay(complete = false) {
     $(id).hidden = true;
     set(id, '');
   }
-  if (jsonFace) set('card-raw', current()?.raw?.[index] ?? '');
+  if (jsonFace) set('card-raw', displayedJson);
   set('replay-card', jsonFace ? 'Replay JSON' : 'Replay');
   if (complete) animateFormation();
 }
@@ -137,6 +140,8 @@ function stopReplay(complete = false) {
 function resetCardFace() {
   stopReplay();
   jsonFace = false;
+  rawJson = false;
+  displayedJson = '';
   set('card-raw', '');
   $('card-json').hidden = true;
   $('card-copy').hidden = false;
@@ -145,8 +150,6 @@ function resetCardFace() {
   $('flip-card').setAttribute('aria-expanded', 'false');
   set('flip-card', 'View JSON');
   set('replay-card', 'Replay');
-  for (const id of ['earlier-cards', 'later-cards']) $(id).replaceChildren();
-  $('card-neighbors').hidden = true;
 }
 
 function updateCardFace(formed) {
@@ -155,24 +158,31 @@ function updateCardFace(formed) {
   $('card-copy').hidden = jsonFace;
   $('card-figure').hidden = jsonFace;
   $('card-json').hidden = !jsonFace;
-  $('card-raw').hidden = !raw;
   $('replay-card').disabled = jsonFace && !raw;
   $('flip-card').setAttribute('aria-expanded', String(jsonFace));
   set('flip-card', jsonFace ? 'Back to card' : 'View JSON');
   set('replay-card', cancelReplay ? 'Show full text' : jsonFace ? 'Replay JSON' : 'Replay');
-  if (jsonFace && !cancelReplay) set('card-raw', raw ?? '');
-  set('card-json-note', raw ? 'Exact Gemini output for this card, without reformatting.' : 'Exact source JSON wasn’t captured for this card.');
+  if (!jsonFace) return;
+  const formatted = raw ? formatJsonSource(raw) : undefined;
+  const showingRaw = rawJson || formatted === undefined;
+  displayedJson = (showingRaw ? raw : formatted) ?? '';
+  $('card-json-mode').hidden = formatted === undefined;
+  $('card-json-mode').setAttribute('aria-pressed', String(showingRaw));
+  $('card-raw').hidden = !raw;
+  if (!cancelReplay) set('card-raw', displayedJson);
+  set('card-json-note', !raw ? 'Exact source JSON wasn’t captured for this card.'
+    : formatted === undefined ? 'Formatting unavailable. Showing original source text.'
+      : showingRaw ? rawJsonNote : formattedJsonNote);
 }
 
 function replayCard() {
   if (cancelReplay) return stopReplay();
   const snapshot = current();
   const card = snapshot?.deck.cards[index];
-  const raw = snapshot?.raw?.[index];
-  if (!card || (jsonFace && !raw)) return;
+  if (!card || (jsonFace && !displayedJson)) return;
   if (jsonFace) {
     set('card-raw', '');
-    $('card-raw').scrollTop = 0;
+    $('card-raw').scrollTo(0, 0);
   } else {
     $('replay-heading').dir = getComputedStyle($('heading')).direction;
     $('replay-copy').dir = getComputedStyle($('copy')).direction;
@@ -181,9 +191,13 @@ function replayCard() {
     $('card').classList.add('replaying');
   }
   set('replay-card', 'Show full text');
-  cancelReplay = playText(jsonFace ? [raw] : [card.heading, card.copy], jsonFace ? 95 : 43, ([heading, copy]) => {
-    if (jsonFace) set('card-raw', heading);
-    else {
+  cancelReplay = playText(jsonFace ? [displayedJson] : [card.heading, card.copy], jsonFace ? 95 : 43, ([heading, copy]) => {
+    if (jsonFace) {
+      const output = $('card-raw');
+      const following = output.scrollHeight - output.clientHeight - output.scrollTop < 4;
+      output.textContent = heading;
+      if (following) output.scrollTop = output.scrollHeight;
+    } else {
       set('replay-heading', heading);
       set('replay-copy', copy);
     }
@@ -192,36 +206,33 @@ function replayCard() {
 
 function renderNeighbors(deck, lang) {
   if (!embedded) return;
-  $('card-neighbors').hidden = false;
-  for (const [id, targets] of [['earlier-cards', [index - 2, index - 1]], ['later-cards', [index + 1, index + 2]]]) {
+  for (const [id, target] of [['earlier-cards', index - 1], ['later-cards', index + 1]]) {
     const group = $(id);
-    for (const button of [...group.children]) {
-      if (!targets.includes(Number(button.dataset.index))) button.remove();
+    const card = deck.cards[target];
+    group.hidden = !card;
+    if (!card) {
+      group.replaceChildren();
+      continue;
     }
-    targets.forEach((target, slot) => {
-      const card = deck.cards[target];
-      if (!card) return;
-      let button = group.querySelector(`[data-index="${target}"]`);
-      if (!button) {
-        button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.index = target;
-        const thumbnail = document.createElement('span');
-        thumbnail.className = 'neighbor-scene';
-        thumbnail.setAttribute('aria-hidden', 'true');
-        const title = document.createElement('bdi');
-        title.dir = 'auto';
-        button.append(thumbnail, title);
-        button.addEventListener('click', () => step(target, true));
-        group.append(button);
-      }
-      button.style.gridColumn = slot + 1;
-      button.title = card.heading;
-      button.setAttribute('aria-label', `Card ${target + 1}: \u2068${card.heading}\u2069`);
-      button.lastElementChild.lang = lang;
-      button.lastElementChild.textContent = card.heading;
-      renderScene(button.firstElementChild, card.scene);
-    });
+    let button = group.firstElementChild;
+    if (Number(button?.dataset.index) !== target) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.index = target;
+      const thumbnail = document.createElement('span');
+      thumbnail.className = 'neighbor-scene';
+      thumbnail.setAttribute('aria-hidden', 'true');
+      const title = document.createElement('bdi');
+      title.dir = 'auto';
+      button.append(thumbnail, title);
+      button.addEventListener('click', () => step(target, true));
+      group.replaceChildren(button);
+    }
+    button.title = card.heading;
+    button.setAttribute('aria-label', `Card ${target + 1}: \u2068${card.heading}\u2069`);
+    button.lastElementChild.lang = lang;
+    button.lastElementChild.textContent = card.heading;
+    renderScene(button.firstElementChild, card.scene);
   }
 }
 
@@ -558,6 +569,13 @@ $('flip-card').addEventListener('click', () => {
   jsonFace = !jsonFace;
   if (!jsonFace) set('card-raw', '');
   updateCardFace(current()?.deck.cards[index]);
+  if (jsonFace) $('card-raw').scrollTo(0, 0);
+});
+$('card-json-mode').addEventListener('click', () => {
+  stopReplay();
+  rawJson = !rawJson;
+  updateCardFace(current()?.deck.cards[index]);
+  $('card-raw').scrollTo(0, 0);
 });
 $('motion').addEventListener('click', () => { showMotion = !showMotion; updateMotion(); });
 reduce.addEventListener('change', updateMotion);

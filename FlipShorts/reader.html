@@ -97,24 +97,26 @@
             </button>
             <figcaption id="caption"></figcaption>
           </figure>
-          <section class="card-json" id="card-json" aria-label="Exact card JSON" hidden>
-            <p class="hint" id="card-json-note">Exact Gemini output for this card, without reformatting.</p>
+          <section class="card-json" id="card-json" aria-label="Card JSON viewer" hidden>
+            <div class="json-view-options">
+              <p class="hint" id="card-json-note"></p>
+              <button class="json-mode" id="card-json-mode" type="button" aria-pressed="false" aria-controls="card-raw">Raw JSON</button>
+            </div>
             <pre class="debug-raw card-json-raw" id="card-raw" tabindex="0" aria-label="Card JSON"></pre>
+            <p class="hint">Replay JSON reveals this text gradually on this card. It stays in JSON view and makes no Gemini request.</p>
           </section>
           <div class="card-tools" id="card-tools" hidden>
-            <button id="replay-card" type="button" title="Paced playback, not the original stream timing">Replay</button>
+            <button id="replay-card" type="button" title="Local paced playback, not the original stream timing">Replay</button>
             <button id="flip-card" type="button" aria-expanded="false" aria-controls="card-json">View JSON</button>
           </div>
         </div>
         <p id="cue" class="cue"></p>
-        <nav class="pager" lang="en" aria-label="Card navigation">
+        <nav class="pager" id="card-neighbors" lang="en" aria-label="Card navigation">
           <button id="prev" type="button"><span aria-hidden="true">←</span> Prev</button>
           <span id="counter" aria-live="polite" aria-atomic="true"></span>
           <button id="next" class="primary" type="button">Next <span aria-hidden="true">→</span></button>
-        </nav>
-        <nav class="neighbors" id="card-neighbors" aria-label="Nearby cards" hidden>
-          <div id="earlier-cards" role="group" aria-label="Previous cards"></div>
-          <div id="later-cards" role="group" aria-label="Next cards"></div>
+          <div class="neighbor" id="earlier-cards" hidden></div>
+          <div class="neighbor" id="later-cards" hidden></div>
         </nav>
         <a id="source" class="source-link" lang="en" target="_blank" rel="noopener noreferrer" hidden>Read the original ↗</a>
         <section id="stream-tools" class="stream-tools" aria-label="Summary progress" hidden>

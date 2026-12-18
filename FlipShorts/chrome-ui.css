@@ -84,16 +84,14 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
 .card-tools button { min-height: 34px; font-size: 12px; }
 .card-json { min-width: 0; }
 .card-json-raw { height: 12rem; }
-.neighbors {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px;
-  margin-top: 6px;
-}
-.neighbors > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; min-height: 62px; }
-.neighbors button {
+.json-view-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.json-view-options .hint { flex: 1 1 160px; }
+.json-view-options .json-mode { min-height: 32px; margin: 0; font-size: 12px; }
+.json-mode[aria-pressed="true"] { background: var(--cp-accent-soft); border-color: var(--cp-accent); }
+.neighbor button {
   min-width: 0;
-  height: 62px;
+  width: 100%;
+  min-height: 55px;
   padding: 3px 4px;
   display: grid;
   grid-template-rows: 24px 1fr;
@@ -101,8 +99,8 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
   gap: 2px;
   background: var(--cp-surface);
 }
-.neighbors button:is(:hover, :focus-visible) { border-color: var(--cp-accent); }
-.neighbors bdi {
+.neighbor button:is(:hover, :focus-visible) { border-color: var(--cp-accent); }
+.neighbor bdi {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -203,7 +201,8 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
   padding: 8px;
   max-height: 18rem;
   overflow: auto;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   direction: ltr;
   unicode-bidi: isolate;
   background: var(--cp-surface-soft);

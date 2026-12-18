@@ -1,5 +1,6 @@
 import { answerLimit, responseSchema, validationRules } from './contract.js';
 import { formatCost, pricingPage, usageFields, usagePage } from './diagnostics.js';
+import { formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
 
 const $ = (id) => document.getElementById(id);
 const milliseconds = (value) => value == null ? 'Not reached' : `${Math.round(value).toLocaleString()} ms`;
@@ -32,6 +33,14 @@ function add(parent, tag, text, css) {
   if (css) element.className = css;
   parent.append(element);
   return element;
+}
+
+function showAnswer(item) {
+  const showingRaw = item.rawMode || item.formatted === undefined;
+  item.mode.hidden = item.formatted === undefined;
+  item.mode.setAttribute('aria-pressed', String(showingRaw));
+  item.answer.textContent = showingRaw ? item.captureText : item.formatted;
+  item.answerNote.textContent = item.formatHint || (showingRaw ? rawJsonNote : formattedJsonNote);
 }
 
 export function createDebugView(simulateFailure, beforeOpen) {
@@ -87,13 +96,26 @@ export function createDebugView(simulateFailure, beforeOpen) {
       rule.append(validationRules[key]);
     }
     const output = add(section, 'details', '', 'options');
-    add(output, 'summary', simulated ? 'Full fixture answer (plain text)' : 'Full model answer (plain text)');
+    add(output, 'summary', simulated ? 'Full fixture answer' : 'Full model answer');
     const captureStatus = add(output, 'p', '', 'hint debug-capture');
-    const raw = add(output, 'pre', '', 'debug-raw debug-answer');
-    raw.tabIndex = 0;
-    raw.setAttribute('aria-label', `Exact answer, attempt ${attempt}`);
-    reports.set(attempt, { timing, usage, price, rate, retry, raw, captureStatus, results, cost: null });
-    return reports.get(attempt);
+    const controls = add(output, 'div', '', 'json-view-options');
+    const answerNote = add(controls, 'p', '', 'hint debug-answer-note');
+    const mode = add(controls, 'button', 'Raw JSON', 'json-mode');
+    mode.type = 'button';
+    mode.setAttribute('aria-label', `Raw JSON for attempt ${attempt}`);
+    const answer = add(output, 'pre', '', 'debug-raw debug-answer');
+    answer.id = `debug-answer-${attempt}`;
+    answer.tabIndex = 0;
+    answer.setAttribute('aria-label', `Answer text, attempt ${attempt}`);
+    mode.setAttribute('aria-controls', answer.id);
+    const item = { timing, usage, price, rate, retry, answer, captureStatus, answerNote, mode, results, cost: null };
+    mode.addEventListener('click', () => {
+      item.rawMode = !item.rawMode;
+      showAnswer(item);
+      answer.scrollTo(0, 0);
+    });
+    reports.set(attempt, item);
+    return item;
   }
 
   function toggleView() {
@@ -207,10 +229,24 @@ export function createDebugView(simulateFailure, beforeOpen) {
       for (const [key, element] of Object.entries(item.results)) {
         showCheck(element, report.checks[key]);
       }
-      item.captureStatus.textContent = report.capture.truncated ? `Truncated at ${answerLimit.toLocaleString()} UTF-16 code units.`
-        : report.complete ? 'Complete capture. Exact non-thought answer, without reformatting.'
-          : `${report.elapsedMs == null ? 'Capture in progress' : 'Incomplete capture'}${report.capture.text ? '.' : ' — no answer text received.'}`;
-      item.raw.textContent = report.capture.text;
+      const { text, truncated } = report.capture;
+      const complete = report.complete && !truncated;
+      item.captureStatus.textContent = truncated ? `Capture truncated at ${answerLimit.toLocaleString()} UTF-16 code units.`
+        : complete ? 'Complete capture of the non-thought answer.'
+          : `${report.elapsedMs == null ? 'Capture in progress' : 'Incomplete capture'}${text ? '.' : ' — no answer text received.'}`;
+      if (text !== item.captureText || complete !== item.complete) {
+        item.formatted = complete ? formatJsonSource(text) : undefined;
+        item.captureText = text;
+        item.complete = complete;
+      }
+      item.formatHint = complete
+        ? item.formatted === undefined ? 'Formatting unavailable: the answer is not valid JSON. Showing original text.' : ''
+        : text ? 'Formatting unavailable until the full answer is captured. Showing original text so far.'
+          : 'Formatting unavailable: no answer text captured.';
+      if (!complete && text && (truncated || report.elapsedMs != null)) {
+        item.formatHint = 'Formatting unavailable: the capture is incomplete. Showing original captured text.';
+      }
+      showAnswer(item);
     },
     retryWait() {
       if (active) $('debug-status').textContent = 'Gemini returned HTTP 503 before streaming. Waiting briefly before one retry…';
@@ -223,7 +259,12 @@ export function createDebugView(simulateFailure, beforeOpen) {
         for (const node of Object.values(item.results)) {
           if (node.badge.dataset.status === 'pending') showCheck(node, 'Not completed — the connection closed before reporting this check.');
         }
-        if (item.captureStatus.textContent.startsWith('Capture in progress')) item.captureStatus.textContent = 'Incomplete capture — the connection closed early.';
+        if (item.captureStatus.textContent.startsWith('Capture in progress')) {
+          item.captureStatus.textContent = 'Incomplete capture — the connection closed early.';
+          item.formatHint = item.captureText ? 'Formatting unavailable: the capture is incomplete. Showing original captured text.'
+            : 'Formatting unavailable: no answer text captured.';
+          showAnswer(item);
+        }
         if (item.price.textContent.endsWith('Pending')) item.price.textContent = 'Attempt estimate: Unavailable';
       }
       $('debug-status').textContent = succeeded ? 'Verified — the completed edition passed all checks.'

@@ -12,7 +12,9 @@
 
 Cards appear as Gemini writes them. Read any ready card while later ones are in progress. The cards are marked as previews until the complete edition validates; generation never advances the current card for you. **Cancel summary** stops generation and discards the preview. If the structured response is invalid or hits its output token limit, FlipShorts retries once. Interrupted, blocked, authentication, and quota failures do not retry.
 
-On a formed card, choose **Replay** to reveal its text at a readable pace, or **View JSON** to see and replay that card’s exact Gemini source text. Replay is local, not the original stream timing; **Show full text** stops it immediately. The thumbnails under **Prev** and **Next** jump to up to two ready cards on either side.
+On a formed card, choose **Replay** to reveal its text at a readable pace. **View JSON** opens indented source; toggle **Raw JSON** to see the exact captured text. **Replay JSON** clears the panel and progressively reveals the selected representation without leaving the card or its JSON view. It runs locally, does not recreate Gemini’s network timing, and makes no new request. **Show full text** stops playback immediately. The thumbnail directly below **Prev** or **Next** jumps to that adjacent card, if ready.
+
+In debug, **Full model answer** indents complete, parseable answers even when validation fails. Formatting only changes whitespace between JSON tokens. Incomplete or malformed answers show the original captured text instead.
 
 If Gemini returns HTTP 503 before streaming, FlipShorts can retry the same request once after a short, cancelable wait. It honors `Retry-After` up to six seconds; if Gemini asks for longer, wait before starting another run. This retry shares the two-attempt limit with validation repair. It does not switch models or retry a stream that already started.
 

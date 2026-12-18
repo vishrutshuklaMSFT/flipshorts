@@ -4,6 +4,17 @@ import { DeckStream } from './FlipShorts/deck-stream.js';
 import { answerLimit, deckProblem, geminiModels, validDeck } from './FlipShorts/contract.js';
 import { estimateCost, formatCost, textRates, tokenUsage } from './FlipShorts/diagnostics.js';
 import { streamSummary } from './FlipShorts/gemini.js';
+import { formatJsonSource } from './FlipShorts/json-display.js';
+
+test('JSON display only reindents valid source and preserves lexemes even when the deck is invalid', () => {
+  const raw = ' \r\n' + String.raw`{"2": -0,"2":1e+900,"01":9007199254740993,"items":[{},[],{"escape":"\u003c \" { } \\"}],"ok":true}` + '\t';
+  assert.equal(formatJsonSource(raw), [
+    '{', '  "2": -0,', '  "2": 1e+900,', '  "01": 9007199254740993,', '  "items": [', '    {},', '    [],',
+    '    {', String.raw`      "escape": "\u003c \" { } \\"`, '    }', '  ],', '  "ok": true', '}'
+  ].join('\n'));
+  assert.equal(formatJsonSource(' {"items":[1,]} '), undefined);
+  assert.equal(formatJsonSource(' {"items":[1'), undefined);
+});
 
 const card = { heading: 'आरंभ "quote" {braces} 😀', copy: 'Café \\ path <b>text</b> {ok}', scene: 'stack', labels: ['One', 'Two'] };
 const deck = { title: 'The result', theme: 'field', languageTag: 'hi', cards: [card, { ...card, heading: 'Second' }] };
