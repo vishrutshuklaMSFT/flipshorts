@@ -145,14 +145,16 @@
         </summary>
         <div class="option-grid">
           <label class="language-label">Output language
-            <input id="language" type="text" list="language-picks" value="English" placeholder="Arabic, 日本語, pt-BR…" autocomplete="off" spellcheck="false" dir="auto" aria-describedby="language-help">
+            <select id="language-preset" aria-describedby="language-help"></select>
           </label>
-          <datalist id="language-picks"></datalist>
+          <label class="language-label" id="custom-language" hidden>Custom language
+            <input id="language" type="text" placeholder="Swahili, 日本語, pt-BR…" autocomplete="off" spellcheck="false" dir="auto" aria-describedby="language-help option-hint">
+          </label>
           <label>Visual style<select id="style"></select></label>
           <label>Tone<select id="tone"></select></label>
         </div>
         <label id="reasoning-option" class="reasoning-option" hidden><input id="include-reasoning" type="checkbox"> Include Gemini’s reasoning summary, when available</label>
-        <p id="language-help" class="hint">Type a language name or locale. This changes the cards, not the interface.</p>
+        <p id="language-help" class="hint">Choose a preset or select Custom language to enter a name or locale. This changes the cards, not the interface.</p>
         <p id="option-hint" class="hint"></p>
         <button id="apply-demo" type="button" hidden>Apply language &amp; tone</button>
         <button id="review-live" type="button" hidden>Prepare to regenerate</button>

@@ -19,6 +19,11 @@ const secondProse = [
   'The observatory asked an independent team to repeat the measurements. Clouds interrupted one scheduled check, so the authors emphasized that the exact period remains uncertain.',
   'The team plans to share the cleaned observation logs next month, along with notes that explain how they separated the signal from nearby lights in long exposures.'
 ];
+const frenchProse = [
+  'La municipalité a annoncé la réouverture de la bibliothèque après deux ans de travaux. Les habitants pourront emprunter des livres et participer aux ateliers organisés dans les nouvelles salles.',
+  'Le chantier a notamment permis de rénover la toiture et de créer un espace de lecture pour les enfants. La directrice souhaite accueillir davantage de classes et proposer des rencontres avec des écrivains.',
+  "Une cérémonie est prévue samedi prochain dans le jardin, si les conditions météorologiques le permettent. L'entrée sera libre et les bibliothécaires présenteront les nouveaux services aux visiteurs."
+];
 const deck = {
   title: 'قرار تحويل المستودع', languageTag: 'ar-EG', theme: 'blueprint',
   cards: [
@@ -37,6 +42,10 @@ const secondDeck = {
   title: '砂漠の望遠鏡が見つけた変光星', languageTag: 'ja', theme: 'field',
   cards: [{ heading: '観測結果はまだ検証中', copy: '天文学者が暗い変光星を見つけた。雲で再観測が中断し、周期はまだ確定していない。', scene: 'inference', labels: ['観測結果', '未確定の周期'] }]
 };
+const frenchDeck = {
+  title: 'La bibliothèque rouvre', languageTag: 'fr', theme: 'field',
+  cards: [{ heading: 'Deux ans de travaux', copy: 'La bibliothèque rouvre après deux ans de travaux.', scene: 'stack', labels: ['Travaux', 'Bibliothèque'] }]
+};
 const invalidFirst = JSON.stringify({ ...secondDeck.cards[0], heading: 'DISCARDED_DRAFT' });
 const invalidRaw = ' \n' + JSON.stringify({ ...secondDeck, cards: [
   JSON.parse(invalidFirst), { ...secondDeck.cards[0], scene: 'unknown scene' }
@@ -47,6 +56,13 @@ const replacementKey = 'fixture.authorization+replacement/only=';
 const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html;charset=utf-8');
   if (req.url.startsWith('/empty')) return res.end('<main><p>Not enough to read.</p></main>');
+  if (req.url.startsWith('/language-')) {
+    const suffix = req.url.slice('/language-'.length);
+    const french = suffix === 'french' || suffix === 'manual';
+    const title = french ? 'La bibliothèque rouvre' : `Language fixture ${suffix}`;
+    const language = suffix === 'french' || suffix === 'manual' ? ' lang="en"' : suffix === 'outside' ? ' lang="la"' : ' lang="und"';
+    return res.end(`<html${language}><title>${title}</title><article><h1>${title}</h1>${(french ? frenchProse : prose).map((p) => `<p>${p}</p>`).join('')}</article></html>`);
+  }
   if (req.url.startsWith('/observatory')) return res.end(`<title>Desert observatory</title><article><h1>Desert observatory</h1>${secondProse.map((p) => `<p>${p}</p>`).join('')}</article>`);
   res.end(`<title>Public planning story</title><nav><p>Menu clutter</p></nav><main><article>
     <h1>Local decision</h1><div itemprop="articleBody"><p>${prose[0]}</p>
@@ -127,7 +143,11 @@ async function debugAction(reader, page, offset, action = '#debug-switch') {
   await trustedClick(reader, action, page, offset);
   await until(() => evaluate(reader, `document.querySelector('#debug-menu').hidden`), 'debug menu closes on selection');
 }
-const setLanguage = (session, language) => evaluate(session, `((input)=>{input.value=${JSON.stringify(language)};input.dispatchEvent(new Event('input'))})(document.querySelector('#language'))`);
+const setLanguage = (session, language) => evaluate(session, `(() => {
+  const preset=document.querySelector('#language-preset'), input=document.querySelector('#language');
+  preset.value='custom';preset.dispatchEvent(new Event('change'));
+  input.value=${JSON.stringify(language)};input.dispatchEvent(new Event('input'));
+})()`);
 const overlayOffset = (page) => evaluate(page, `[...document.documentElement.children].filter(n=>n.style.zIndex==='2147483647').map(n=>[n.getBoundingClientRect().left,n.getBoundingClientRect().top])[0]`);
 const overlayBox = (page) => evaluate(page, `[...document.documentElement.children].find(n=>n.style.zIndex==='2147483647').getBoundingClientRect().toJSON()`);
 const center = (session, selector) => evaluate(session, `((b)=>[b.left+b.width/2,b.top+b.height/2])(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
@@ -221,7 +241,7 @@ try {
     const options = document.querySelector('#options');
     const follows = (a,b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     const rows = ['#options','#review'].map(s=>document.querySelector(s+' summary'));
-    return options.querySelector('#language').type === 'text' && Boolean(options.querySelector('#style')) &&
+    return options.querySelector('#language-preset').type === 'select-one' && Boolean(options.querySelector('#style')) &&
       Boolean(options.querySelector('#tone')) && follows(document.querySelector('${section}'), options) &&
       options.nextElementSibling.id === 'review' && rows.every(s=>s.getBoundingClientRect().right - s.querySelector('svg').getBoundingClientRect().right < 2);
   })()`);
@@ -230,6 +250,40 @@ try {
   await press(reader, 'Enter', 13);
   await until(async () => (await disclosureState())[0], 'adjustment keyboard expands');
   assert.deepEqual(await disclosureState(), [true, false]);
+  const getLanguagePicker = () => evaluate(reader, `(() => {
+    const select=document.querySelector('#language-preset');
+    return { value:select.value, options:[...select.options].map(option=>option.value),
+      customHidden:document.querySelector('#custom-language').hidden };
+  })()`);
+  const { options: presets } = await getLanguagePicker();
+  assert(presets.length >= 85);
+  for (const tag of ['en', 'kn', 'de', 'sw', 'pa-Arab', 'hi', 'vi', 'ar', 'zh-Hans', 'zh-Hant', 'pt-BR', 'custom']) assert(presets.includes(tag), tag);
+  assert.deepEqual(await getLanguagePicker(), { value: 'en', options: presets, customHidden: true });
+  const languageLabels = await evaluate(reader, `[...document.querySelector('#language-preset').options].slice(0,-1)
+    .map(o=>o.label.replace(' (default as detected)',''))`);
+  assert.deepEqual(languageLabels, [...languageLabels].sort((a,b) => a.localeCompare(b, 'en')));
+  assert.equal(await evaluate(reader, `document.querySelector('#language-preset').selectedOptions[0].label`), 'English (default as detected)');
+  await evaluate(reader, `document.querySelector('#language-preset').focus()`);
+  await press(reader, 'ArrowDown', 40);
+  const nextPreset = presets[presets.indexOf('en') + 1];
+  await until(async () => (await getLanguagePicker()).value === nextPreset, 'keyboard can select another preset without clearing English');
+  assert.deepEqual(await getLanguagePicker(), { value: nextPreset, options: presets, customHidden: true });
+  await press(reader, 'End', 35);
+  await until(async () => !(await getLanguagePicker()).customHidden, 'keyboard can reveal custom language');
+  await press(reader, 'Tab', 9);
+  assert.equal(await evaluate(reader, `document.activeElement.id==='language'`), true);
+  await cdp('Input.insertText', { text: 'pt-BR' }, reader);
+  await press(reader, 'Tab', 9);
+  assert.equal(await evaluate(reader, `document.querySelector('#language').value==='pt-BR' && document.querySelector('#language').getAttribute('aria-invalid')==='false'`), true);
+  await evaluate(reader, `document.querySelector('#language-preset').focus()`);
+  await press(reader, 'Home', 36);
+  await until(async () => (await getLanguagePicker()).value === presets[0], 'preset picker remains usable after choosing custom');
+  await press(reader, 'End', 35);
+  await until(async () => !(await getLanguagePicker()).customHidden, 'reopen custom input');
+  assert.equal(await evaluate(reader, `document.querySelector('#language').value==='pt-BR'`), true);
+  await evaluate(reader, `(() => {
+    const preset=document.querySelector('#language-preset');preset.value='en';preset.dispatchEvent(new Event('change'));
+  })()`);
   await evaluate(reader, `document.querySelector('#review summary').focus()`);
   await press(reader, ' ', 32, 'Space');
   await until(async () => (await disclosureState())[1], 'source review keyboard expands');
@@ -356,7 +410,13 @@ try {
 
   const offset = await overlayOffset(page);
   await trustedClick(reader, '#summarize', page, offset);
-  await until(() => evaluate(reader, `/Add a Gemini API key/.test(document.querySelector('#request-status').textContent)`), 'no-key error');
+  await until(() => evaluate(reader, `/Add a Gemini API key/.test(document.querySelector('#request-status').textContent)`), 'no-key error').catch(async (error) => {
+    const detail = await evaluate(reader, `({
+      language:document.querySelector('#language-preset').value, status:document.querySelector('#request-status').textContent,
+      active:document.activeElement?.id, busy:document.querySelector('#summarize').ariaBusy
+    })`);
+    throw new Error(`${error.message}: ${JSON.stringify(detail)}`);
+  });
   await evaluate(reader, `document.querySelector('#debug-toggle').focus()`);
   await press(reader, 'Enter', 13);
   await until(() => evaluate(reader, `document.activeElement.id==='debug-switch' &&
@@ -418,10 +478,15 @@ try {
         return [...ctx.getImageData(0,0,1,1).data].slice(0,3);
       };
       const style=getComputedStyle(node);
-      return [node.dataset.status,rgb(style.color),rgb(style.backgroundColor)];
+      return [node.dataset.status,rgb(style.color),rgb(style.backgroundColor),node.textContent];
     })`);
     for (const [, foreground, background] of badges) assert(contrast(foreground, background) >= 4.5, `${mode} badge contrast`);
-    assert.notDeepEqual(badges.find(([status]) => status === 'pass')[2], badges.find(([status]) => status === 'fail')[2]);
+    const [, pass, passBg, passLabel] = badges.find(([status]) => status === 'pass');
+    const [, fail, failBg, failLabel] = badges.find(([status]) => status === 'fail');
+    for (const [r, g, b] of [pass, passBg]) assert(g > r && g > b, `${mode} pass shows green`);
+    for (const [r, g, b] of [fail, failBg]) assert(r > g && r > b, `${mode} fail shows red`);
+    assert.equal(passLabel, '✓Pass');
+    assert.equal(failLabel, '×Fail');
   }
   await debugAction(reader, page, offset);
   assert.equal(await evaluate(reader, `!document.querySelector('#reader-body').hidden && document.querySelector('#edition').hidden &&
@@ -507,6 +572,10 @@ try {
       return new Response('provider diagnostic should not surface',{status:503,headers:{'Retry-After':'1'}});
     }
     if(mockStatus) return new Response(null,{status:mockStatus});
+    if(source.title===${JSON.stringify(frenchDeck.title)}) {
+      return new Response('data: '+JSON.stringify({candidates:[{content:{parts:[{text:${JSON.stringify(JSON.stringify(frenchDeck))}}]},finishReason:'STOP'}]})+'\\n\\n',
+        {headers:{'Content-Type':'text/event-stream'}});
+    }
     const data=source.title==='Local decision' ? ${JSON.stringify(deck)} : ${JSON.stringify(secondDeck)};
     const isFirst=source.title==='Local decision';
     const json=isFirst ? ${JSON.stringify(firstAnswer)} : JSON.stringify(data);
@@ -942,6 +1011,55 @@ try {
   }
   await cdp('Extensions.triggerAction', { id, targetId: emptyPage.targetId });
   await until(async () => !(await targets()).some((entry) => entry.targetId === emptyFrame.targetId), 'toolbar toggles overlay');
+  await evaluate(worker, `chrome.storage.session.set({geminiKey:${JSON.stringify(replacementKey)}})`);
+  async function openLanguagePage(name) {
+    const tab = await openTab(`${base}/language-${name}`);
+    await until(() => evaluate(tab.page, `Boolean(document.querySelector('article h1'))`), 'language fixture loaded');
+    await cdp('Target.activateTarget', { targetId: tab.targetId });
+    await cdp('Extensions.triggerAction', { id, targetId: tab.targetId });
+    const target = await until(async () => (await targets()).find((entry) => entry.type === 'iframe' && entry.url.startsWith(`${origin}/reader.html`)), 'language fixture reader');
+    return { ...tab, target, reader: await attach(target.targetId) };
+  }
+  async function closeLanguagePage(tab) {
+    await cdp('Target.closeTarget', { targetId: tab.targetId });
+    await until(async () => !(await targets()).some((entry) => entry.targetId === tab.target.targetId), 'language fixture closed');
+  }
+  const beforeLanguage = await evaluate(worker, 'mockCalls.length');
+  const french = await openLanguagePage('french');
+  await until(() => evaluate(french.reader, `!document.querySelector('#summarize').disabled`), 'French detection completes');
+  assert.deepEqual(await evaluate(french.reader, `(() => { const select=document.querySelector('#language-preset');return [select.value, select.selectedOptions[0].label, select.options.length]; })()`),
+    ['fr', 'French (default as detected)', presets.length]);
+  assert.equal(await evaluate(worker, 'mockCalls.length'), beforeLanguage);
+  await trustedClick(french.reader, '#summarize', french.page, await overlayOffset(french.page));
+  await until(() => evaluate(french.reader, `document.querySelector('#edition-type').textContent==='LIVE / GEMINI SUMMARY'`), 'French default generates only on explicit request');
+  assert.equal(await evaluate(worker, 'mockCalls.at(-1).source.outputLanguage'), 'fr');
+  await closeLanguagePage(french);
+  await evaluate(worker, `globalThis.localLanguageDetector=chrome.i18n.detectLanguage;
+    chrome.i18n.detectLanguage=async ()=>({isReliable:false,languages:[{language:'en',percentage:60}]})`);
+  const outsidePreset = await openLanguagePage('outside');
+  await until(() => evaluate(outsidePreset.reader, `!document.querySelector('#summarize').disabled`), 'declared fallback completes');
+  assert.deepEqual(await evaluate(outsidePreset.reader, `(() => { const select=document.querySelector('#language-preset');return [select.value, select.selectedOptions[0].label, select.options.length]; })()`),
+    ['la', 'Latin (default as detected)', presets.length + 1]);
+  await closeLanguagePage(outsidePreset);
+  const unknown = await openLanguagePage('unknown');
+  await until(() => evaluate(unknown.reader, `!document.querySelector('#summarize').disabled`), 'unknown fallback completes');
+  assert.equal(await evaluate(unknown.reader, `document.querySelector('#language-preset').selectedOptions[0].label==='English' &&
+    document.querySelector('#language-help').textContent.includes('English is the fallback')`), true);
+  await closeLanguagePage(unknown);
+  await evaluate(worker, `chrome.i18n.detectLanguage=()=>new Promise(resolve=>{globalThis.finishDetection=()=>resolve({isReliable:true,languages:[{language:'fr',percentage:99}]})})`);
+  const manual = await openLanguagePage('manual');
+  await until(() => evaluate(worker, `typeof finishDetection==='function'`), 'delayed detection is waiting');
+  await evaluate(manual.reader, `document.querySelector('#options').open=true;document.querySelector('#language-preset').focus()`);
+  await press(manual.reader, 'End', 35);
+  await press(manual.reader, 'Tab', 9);
+  await cdp('Input.insertText', { text: 'ur-PK' }, manual.reader);
+  await evaluate(worker, `finishDetection();chrome.i18n.detectLanguage=localLanguageDetector`);
+  await until(() => evaluate(manual.reader, `!document.querySelector('#summarize').disabled`), 'detection responds after manual selection');
+  assert.equal(await evaluate(manual.reader, `document.querySelector('#language-preset').value==='custom' &&
+    document.querySelector('#language').value==='ur-PK' &&
+    document.querySelector('#language-preset option[value=fr]').label==='French (default as detected)'`), true);
+  assert.equal(await evaluate(worker, 'mockCalls.length'), beforeLanguage + 1);
+  await closeLanguagePage(manual);
   const unsupported = await cdp('Target.createTarget', { url: 'about:blank', forTab: true });
   await cdp('Extensions.triggerAction', { id, targetId: unsupported.targetId });
   const restriction = await until(async () => (await targets()).find((entry) => entry.url === `${origin}/reader.html?notice=unsupported`), 'unsupported-page notice');
@@ -949,7 +1067,7 @@ try {
   await until(() => evaluate(restrictionTab, `/couldn’t open/.test(document.querySelector('#notice')?.textContent)`), 'unsupported notice visible');
   assert.equal(await noDemo(restrictionTab), true);
   assert.equal(await evaluate(restrictionTab, `document.querySelector('#edition').hidden && !/demo|sample/i.test(document.body.innerText)`), true);
-  console.log(`PASS: ${version.product} unpacked extension: formatted/raw JSON and replay, exact capture fallbacks, adjacent thumbnails, retry reset, reduced motion, RTL and private settings`);
+  console.log(`PASS: ${version.product} unpacked extension: language presets and detection, accessible red/green badges, JSON replay, retry, RTL and private settings`);
 
 } finally {
   await cdp('Browser.close').catch(() => chrome.kill());

@@ -1,6 +1,7 @@
 import { readArticle } from './extract.js';
 import { defaultModel, geminiModels } from './contract.js';
 import { streamSummary, SummaryError, UnavailableError } from './gemini.js';
+import { detectArticleLanguage } from './article-language.js';
 
 function sourcePage(raw) {
   try {
@@ -218,7 +219,9 @@ async function handle(message, sender) {
     const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: readArticle });
     if (!result?.result) return { error: 'FlipShorts could not read the article page.' };
     if (result.result.error) return result.result;
-    return { article: { ...result.result, source } };
+    const { title, text } = result.result;
+    const language = await detectArticleLanguage(result.result, (sample) => chrome.i18n.detectLanguage(sample));
+    return { article: { title, text, source }, language };
   }
   if (message.type === 'flipshorts:key-status') {
     const { geminiKey } = await chrome.storage.session.get('geminiKey');

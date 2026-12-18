@@ -50,3 +50,12 @@ html[data-theme="dark"] {
   --cp-sheen: rgba(255, 255, 255, 0.04);
   --cp-highlight: rgba(253, 142, 161, 0.12);
 }
+
+.debug-panel {
+  --cp-debug-pass: #166534;
+  --cp-debug-fail: #991b1b;
+}
+html[data-theme="dark"] .debug-panel {
+  --cp-debug-pass: #86efac;
+  --cp-debug-fail: #fca5a5;
+}

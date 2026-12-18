@@ -12,7 +12,7 @@ const checkStates = {
   Passed: ['✓', 'Pass', 'pass'],
   Failed: ['×', 'Fail', 'fail'],
   Skipped: ['–', 'Skipped', 'skipped'],
-  'Not verified': ['!', 'Unverified', 'fail'],
+  'Not verified': ['!', 'Unverified', 'unverified'],
   'Not completed': ['–', 'Incomplete', 'skipped'],
   Pending: ['…', 'Pending', 'pending']
 };

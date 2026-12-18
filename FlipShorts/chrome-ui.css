@@ -191,8 +191,9 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
   font-size: 11px;
   font-weight: 700;
 }
-.debug-badge[data-status="pass"] { --cp-status-tone: var(--cp-success); }
-.debug-badge[data-status="fail"] { --cp-status-tone: var(--cp-warning); }
+.debug-badge[data-status="pass"] { --cp-status-tone: var(--cp-debug-pass); color: var(--cp-status-tone); }
+.debug-badge[data-status="fail"] { --cp-status-tone: var(--cp-debug-fail); color: var(--cp-status-tone); }
+.debug-badge[data-status="unverified"] { --cp-status-tone: var(--cp-warning); }
 .debug-badge[data-status="pending"] { --cp-status-tone: var(--cp-link); }
 .debug-rulebook { padding-top: 8px; }
 .debug-rulebook p { margin-top: 6px; }

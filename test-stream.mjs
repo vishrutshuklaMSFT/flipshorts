@@ -6,6 +6,23 @@ import { estimateCost, formatCost, textRates, tokenUsage } from './FlipShorts/di
 import { streamSummary } from './FlipShorts/gemini.js';
 import { formatJsonSource } from './FlipShorts/json-display.js';
 import { recordCadence } from './FlipShorts/card-replay.js';
+import { detectArticleLanguage } from './FlipShorts/article-language.js';
+
+test('prefer reliable article text over the page template, then fall back to valid language metadata', async () => {
+  const good = (language, percentage = 90) => () => ({ isReliable: true, languages: [{ language, percentage }] });
+  const text = 'long text '.repeat(900);
+  const content = { text, articleLang: '', documentLang: 'en' };
+  const detected = await detectArticleLanguage(content, (sample) => {
+    assert.equal(sample.length, 6000);
+    return good('fr')();
+  });
+  assert.deepEqual(detected, { tag: 'fr', label: 'French' });
+  assert.equal((await detectArticleLanguage({ ...content, articleLang: 'pt-BR' }, good('pt'))).tag, 'pt-BR');
+  assert.equal((await detectArticleLanguage({ ...content, articleLang: 'zh-Hant' }, good('zh-CN'))).tag, 'zh-CN');
+  assert.equal((await detectArticleLanguage({ ...content, articleLang: 'la' }, good('en', 55))).tag, 'la');
+  assert.equal((await detectArticleLanguage(content, () => Promise.reject(new Error('unavailable')))).tag, 'en');
+  assert.equal(await detectArticleLanguage({ ...content, documentLang: 'und' }, good('und')), null);
+});
 
 test('cadence saves only relative offsets and falls back for batched or out-of-bounds capture', () => {
   const first = { heading: 'A', copy: '' };

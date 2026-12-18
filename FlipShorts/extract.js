@@ -59,5 +59,7 @@ export function readArticle() {
   const text = best.pieces.slice(Math.max(0, first - 1), last + 1).map((part) => part.text).join('\n\n');
   if (text.length > 70000) return { error: 'This article exceeds the 70,000-character limit. FlipShorts did not send or silently shorten it.' };
   const title = clean(best.root.querySelector('h1')?.innerText || document.querySelector('h1')?.innerText || document.title).slice(0, 240);
-  return { title: title || 'Untitled article', text };
+  const declared = best.root.closest('[lang]:not(html), [xml\\:lang]:not(html)');
+  const lang = (element) => (element?.getAttribute('lang') ?? element?.getAttribute('xml:lang') ?? '').slice(0, 48);
+  return { title: title || 'Untitled article', text, articleLang: lang(declared), documentLang: lang(document.documentElement) };
 }

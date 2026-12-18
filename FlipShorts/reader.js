@@ -4,6 +4,7 @@ import { animateScene, renderScene, renderVisual } from './visuals.js';
 import { createDebugView } from './debug-view.js';
 import { playCadence, playText, recordCadence } from './card-replay.js';
 import { formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
+import { languagePresets, sourceLanguage } from './article-language.js';
 
 const $ = (id) => document.getElementById(id);
 const set = (id, text) => { $(id).textContent = text; };
@@ -37,13 +38,31 @@ let replayControl;
 function addOptions(select, options) {
   for (const [value, label] of Object.entries(options)) select.add(new Option(label, value));
 }
-for (const name of Object.values(languages)) $('language-picks').append(new Option(name));
-$('language').maxLength = languageLimit;
+const languagePreset = $('language-preset');
+const customLanguage = $('language');
+const presets = (embedded ? languagePresets : Object.keys(languages)).map(sourceLanguage).filter(Boolean);
+let languageChosen = false;
+function setLanguageOptions(detected, detecting = false) {
+  const selected = languageChosen ? languagePreset.value : detected?.tag ?? (detecting ? '' : 'en');
+  const list = detected && !presets.some(({ tag }) => tag === detected.tag) ? [...presets, detected] : [...presets];
+  list.sort((a, b) => a.label.localeCompare(b.label, 'en'));
+  const options = list.map(({ tag, label }) => new Option(tag === detected?.tag ? `${label} (default as detected)` : label, tag));
+  if (detecting) {
+    const pending = new Option('Detecting source language…', '');
+    pending.disabled = true;
+    options.unshift(pending);
+  }
+  languagePreset.replaceChildren(...options, new Option('Custom language…', 'custom'));
+  languagePreset.value = selected;
+}
+setLanguageOptions(null, embedded);
+customLanguage.maxLength = languageLimit;
 addOptions($('style'), { auto: 'Auto style', ...themes });
 addOptions($('tone'), tones);
 
 function selected() {
-  return { language: outputLanguage($('language').value), tone: $('tone').value };
+  return { language: outputLanguage(languagePreset.value === 'custom' ? customLanguage.value : languagePreset.value),
+    tone: $('tone').value };
 }
 
 function current() {
@@ -92,7 +111,7 @@ function updateOptions() {
   const snapshot = current();
   const { language, tone } = selected();
   const changed = snapshot && (snapshot.language !== language || snapshot.tone !== tone);
-  $('language').setAttribute('aria-invalid', String(!language));
+  customLanguage.setAttribute('aria-invalid', String(languagePreset.value === 'custom' && !language));
   $('apply-demo').hidden = view !== 'demo' || Boolean(snapshot && !changed);
   $('review-live').hidden = view !== 'live';
   set('option-hint', !language ? languageError : changed && view !== 'setup'
@@ -382,7 +401,13 @@ async function send(type, data = {}) {
 async function prepare() {
   set('article-message', 'Finding readable article text in this tab…');
   try {
-    ({ article } = await send('flipshorts:article'));
+    const loaded = await send('flipshorts:article');
+    article = loaded.article;
+    setLanguageOptions(sourceLanguage(loaded.language?.tag));
+    if (!loaded.language) {
+      $('language-help').append(' Source language could not be detected; English is the fallback.');
+    }
+    updateOptions();
     set('article-title', article.title);
     set('article-host', new URL(article.source).hostname);
     $('current-article').hidden = false;
@@ -393,6 +418,8 @@ async function prepare() {
     set('article-preview', `${article.title}\n\n${article.text}`);
     $('summarize').disabled = false;
   } catch (error) {
+    setLanguageOptions();
+    updateOptions();
     set('article-message', error.message);
   }
 }
@@ -614,8 +641,12 @@ $('motion').addEventListener('click', () => { showMotion = !showMotion; updateMo
 reduce.addEventListener('change', updateMotion);
 $('style').addEventListener('change', updateStyle);
 $('tone').addEventListener('change', updateOptions);
-$('language').addEventListener('input', updateOptions);
-$('language').addEventListener('change', updateOptions);
+languagePreset.addEventListener('change', () => {
+  languageChosen = true;
+  $('custom-language').hidden = languagePreset.value !== 'custom';
+  updateOptions();
+});
+customLanguage.addEventListener('input', updateOptions);
 $('apply-demo').addEventListener('click', () => {
   if (!selected().language) {
     $('language').focus();
