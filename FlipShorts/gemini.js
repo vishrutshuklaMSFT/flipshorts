@@ -1,4 +1,4 @@
-import { defaultModel, geminiModels, languageError, outputLanguage, responseSchema, scenes, tones } from './contract.js';
+import { defaultModel, geminiModels, languageError, outputLanguage, requestCaptureLimit, responseSchema, scenes, tones } from './contract.js';
 import { DeckStream } from './deck-stream.js';
 import { estimateCost, textRates, tokenUsage } from './diagnostics.js';
 
@@ -131,14 +131,17 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
   activity();
   try {
     signal.throwIfAborted();
-    const response = await fetcher(url, {
+    const serialized = JSON.stringify(body);
+    const pendingResponse = fetcher(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { 'x-goog-api-key': key } : {}) },
       credentials: 'omit',
       redirect: 'error',
       signal,
-      body: JSON.stringify(body)
+      body: serialized
     });
+    emit({ type: 'request', body: serialized.length <= requestCaptureLimit ? serialized : null });
+    const response = await pendingResponse;
     report.responseMs = performance.now() - started;
     signal.throwIfAborted();
     if (response.status === 503) {

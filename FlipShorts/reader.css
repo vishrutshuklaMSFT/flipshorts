@@ -62,8 +62,19 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 .progress button:hover::before { background: var(--cp-border-strong); }
 .progress button[aria-current]::before { background: var(--cp-accent); }
 .card {
-  display: flex; flex-direction: column; border: 1px solid var(--cp-border); border-radius: 16px;
+  border-radius: 16px;
+  overflow: clip; overflow-clip-margin: 4px;
+}
+.card-turn { position: relative; transform-style: preserve-3d; transform: perspective(1200px) rotateY(0deg); }
+.card-turn[data-face="json"] { transform: perspective(1200px) rotateY(180deg); }
+.card-face {
+  display: flex; flex-direction: column; border: 1px solid var(--cp-border); border-radius: inherit;
   background: var(--cp-surface); padding: 16px; box-shadow: var(--cp-card-shadow); overflow-wrap: anywhere;
+  backface-visibility: hidden;
+}
+.card-turn { border-radius: inherit; }
+.card-back {
+  position: absolute; inset: 0; transform: rotateY(180deg); overflow: auto; overscroll-behavior: contain;
 }
 .card-kicker { color: var(--cp-accent); }
 .card h2 { font-size: 24px; line-height: 1.15; letter-spacing: -.035em; margin-top: 5px; }
@@ -167,12 +178,12 @@ figcaption b { color: var(--cp-accent); font-family: var(--cp-mono-font); }
 .settings-box input { margin-top: 4px; min-height: 40px; padding: 6px 10px; width: 100%; }
 .settings-box > a { display: inline-block; margin-top: 14px; }
 
-[data-style="comic"] .card { border: 2px solid var(--cp-accent); box-shadow: 3px 3px 0 var(--cp-highlight); }
+[data-style="comic"] .card-face { border: 2px solid var(--cp-accent); box-shadow: 3px 3px 0 var(--cp-highlight); }
 [data-style="comic"] .card-kicker { display: inline-block; background: var(--cp-accent); color: var(--cp-accent-fg); padding: 1px 6px; }
 [data-style="comic"] .diagram { background-color: var(--cp-accent-soft); background-size: 8px 8px; }
 [data-style="comic"] .figure { border-color: var(--cp-accent); }
 [data-style="comic"] .card h2 { font-weight: 820; }
-[data-style="blueprint"] .card { border-top: 3px solid var(--cp-accent); }
+[data-style="blueprint"] .card-face { border-top: 3px solid var(--cp-accent); }
 [data-style="blueprint"] .figure { order: -1; margin: 0 0 12px; border: 1px dashed var(--cp-border-strong); }
 [data-style="blueprint"] .diagram {
   background-color: var(--cp-accent-soft); background-image:
@@ -184,13 +195,13 @@ figcaption b { color: var(--cp-accent); font-family: var(--cp-mono-font); }
 @media (min-width: 580px) {
   .app { margin-block: 20px; border: 1px solid var(--cp-border); border-radius: 16px; box-shadow: var(--cp-card-shadow); }
   .masthead, .body { padding-inline: 24px; }
-  .card { padding: 20px; }
+  .card-face { padding: 20px; }
   #copy { min-height: 4.5em; }
   .diagram svg { height: 160px; }
 }
 @media (max-width: 345px) {
   .masthead, .body { padding-inline: 12px; }
-  .card { padding: 12px; }
+  .card-face { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

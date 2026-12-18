@@ -16,9 +16,11 @@ Cards appear as Gemini writes them. Read any ready card while later ones are in 
 
 On a formed card, **Replay streaming** reproduces the timing between draft updates and card formation as FlipShorts received them. It starts at the first observed text, not at the original request, and cannot reproduce Gemini's exact token timing. Batched updates can look fast. Choose **Replay slowly** for a steady reveal; **Replay streaming** uses that slower pace automatically if there is no usable timing capture.
 
-**View JSON** opens indented source; toggle **Raw JSON** to see the exact captured text. **Replay JSON** clears the display and reveals the selected representation at a steady pace without leaving the card or its JSON view. Neither replay sends a Gemini request. **Show full text** stops playback immediately. The thumbnail directly below **Prev** or **Next** jumps to that adjacent card, if ready.
+**View JSON** flips the card in place without resizing it. The back scrolls internally; toggle **Raw JSON** to see the exact captured text or choose **Back to card**. The flip is instant when motion is off. **Replay JSON** clears the display and reveals the selected representation at a steady pace without leaving the card or its JSON view. Neither replay sends a Gemini request. **Show full text** stops playback immediately. The thumbnail directly below **Prev** or **Next** jumps to that adjacent card, if ready.
 
 In debug, **Full model answer** indents complete, parseable answers even when validation fails. Formatting only changes whitespace between JSON tokens. Incomplete or malformed answers show the original captured text instead.
+
+Each debug attempt also has a collapsed **Prompt sent to Gemini** section. It shows the system instructions, including any repair instruction, and the requested language and article title. Expand **Extracted article text** to read the source, or select **Request JSON** to see the exact request body including the article and output schema. Keys and headers are not captured, and inspecting a request doesn't send it again.
 
 If Gemini returns HTTP 503 before streaming, FlipShorts can retry the same request once after a short, cancelable wait. It honors `Retry-After` up to six seconds; if Gemini asks for longer, wait before starting another run. This retry shares the two-attempt limit with validation repair. It does not switch models or retry a stream that already started.
 

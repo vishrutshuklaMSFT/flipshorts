@@ -1,4 +1,4 @@
-import { answerLimit, responseSchema, validationRules } from './contract.js';
+import { answerLimit, requestCaptureLimit, responseSchema, validationRules } from './contract.js';
 import { formatCost, pricingPage, usageFields, usagePage } from './diagnostics.js';
 import { formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
 
@@ -43,6 +43,75 @@ function showAnswer(item) {
   item.answerNote.textContent = item.formatHint || (showingRaw ? rawJsonNote : formattedJsonNote);
 }
 
+function createPromptView(section, attempt, simulated) {
+  const details = add(section, 'details', '', 'options debug-prompt');
+  add(details, 'summary', simulated ? 'Prompt used by local simulation' : 'Prompt sent to Gemini');
+  const status = add(details, 'p', 'Request body not dispatched yet.', 'hint debug-prompt-status');
+  const content = add(details, 'div', '', 'debug-prompt-content');
+  content.hidden = true;
+  const mode = add(content, 'button', 'Request JSON', 'json-mode');
+  mode.type = 'button';
+  mode.setAttribute('aria-pressed', 'false');
+  const note = add(content, 'p', simulated ? 'Request JSON includes the fictional fixture text. No API key or headers are shown.'
+    : 'Request JSON includes the full extracted article. The API key and headers are not shown.', 'hint');
+  note.id = `request-note-${attempt}`;
+  mode.setAttribute('aria-describedby', note.id);
+  const readable = add(content, 'section', '', 'debug-prompt-readable');
+  readable.id = `prompt-readable-${attempt}`;
+  add(readable, 'h3', 'Prompt', 'debug-prompt-heading');
+  const language = add(readable, 'p', '', 'hint debug-prompt-language');
+  const sourceTitle = add(readable, 'p', '', 'hint debug-prompt-title');
+  const system = add(readable, 'pre', '', 'debug-raw debug-prompt-system');
+  system.tabIndex = 0;
+  system.setAttribute('aria-label', 'System instructions');
+  const article = add(readable, 'details', '', 'debug-prompt-article');
+  add(article, 'summary', simulated ? 'Fixture source text' : 'Extracted article text');
+  const prose = add(article, 'pre', '', 'debug-raw debug-prompt-prose');
+  prose.tabIndex = 0;
+  const json = add(content, 'pre', '', 'debug-raw debug-request-json');
+  json.id = `request-json-${attempt}`;
+  json.hidden = true;
+  json.tabIndex = 0;
+  json.setAttribute('aria-label', 'Exact request JSON');
+  mode.setAttribute('aria-controls', `${readable.id} ${json.id}`);
+  let body, launched = false, source;
+  function showPrompt() {
+    if (!details.open || typeof body !== 'string' || source) return;
+    const request = JSON.parse(body);
+    source = JSON.parse(request.contents[0].parts[0].text);
+    language.textContent = `Output language: ${source.outputLanguage}`;
+    sourceTitle.textContent = `Article title: ${source.title}`;
+    system.textContent = request.systemInstruction.parts[0].text;
+  }
+  details.addEventListener('toggle', showPrompt);
+  article.addEventListener('toggle', () => { prose.textContent = article.open ? source?.text ?? '' : ''; });
+  mode.addEventListener('click', () => {
+    const showJson = json.hidden;
+    mode.setAttribute('aria-pressed', String(showJson));
+    readable.hidden = showJson;
+    json.hidden = !showJson;
+    json.textContent = showJson ? body : '';
+    json.scrollTo(0, 0);
+  });
+  return {
+    get launched() { return launched; },
+    capture(value) {
+      if (launched || (value !== null && (typeof value !== 'string' || value.length > requestCaptureLimit))) return;
+      launched = true;
+      body = value;
+      status.textContent = simulated ? 'Local simulation only. Nothing was sent to Gemini.'
+        : 'Passed to Chrome for dispatch. Provider receipt is not confirmed here.';
+      if (body === null) status.textContent += ' The body exceeds the debug capture limit.';
+      else content.hidden = false;
+      showPrompt();
+    },
+    finish() {
+      if (!launched) status.textContent = simulated ? 'The local fixture did not run. Nothing was sent to Gemini.'
+        : 'No request body was dispatched for this attempt.';
+    }
+  };
+}
+
 export function createDebugView(simulateFailure, beforeOpen) {
   const panel = $('debug-panel');
   const reader = $('reader-body');
@@ -74,6 +143,7 @@ export function createDebugView(simulateFailure, beforeOpen) {
     const rate = add(section, 'p', '', 'hint');
     const retry = add(section, 'p', '', 'debug-retry');
     retry.hidden = true;
+    const prompt = createPromptView(section, attempt, simulated);
     const validation = add(section, 'details', '', 'options');
     validation.open = true;
     add(validation, 'summary', 'Validation rules and results');
@@ -100,7 +170,7 @@ export function createDebugView(simulateFailure, beforeOpen) {
     const captureStatus = add(output, 'p', '', 'hint debug-capture');
     const controls = add(output, 'div', '', 'json-view-options');
     const answerNote = add(controls, 'p', '', 'hint debug-answer-note');
-    const mode = add(controls, 'button', 'Raw JSON', 'json-mode');
+    const mode = add(controls, 'button', 'Raw JSON', 'json-mode debug-answer-mode');
     mode.type = 'button';
     mode.setAttribute('aria-label', `Raw JSON for attempt ${attempt}`);
     const answer = add(output, 'pre', '', 'debug-raw debug-answer');
@@ -108,7 +178,7 @@ export function createDebugView(simulateFailure, beforeOpen) {
     answer.tabIndex = 0;
     answer.setAttribute('aria-label', `Answer text, attempt ${attempt}`);
     mode.setAttribute('aria-controls', answer.id);
-    const item = { timing, usage, price, rate, retry, answer, captureStatus, answerNote, mode, results, cost: null };
+    const item = { timing, usage, price, rate, retry, prompt, answer, captureStatus, answerNote, mode, results, cost: null };
     mode.addEventListener('click', () => {
       item.rawMode = !item.rawMode;
       showAnswer(item);
@@ -205,6 +275,12 @@ export function createDebugView(simulateFailure, beforeOpen) {
       $('cancel-debug').hidden = false;
       tally();
     },
+    beginAttempt(attempt) {
+      if (active && !reports.has(attempt)) createAttempt(attempt);
+    },
+    request(attempt, body) {
+      if (active) reports.get(attempt)?.prompt.capture(body);
+    },
     report(attempt, report) {
       if (!active || report.simulated !== simulated || typeof report.capture?.text !== 'string' ||
           report.capture.text.length > answerLimit || !report.checks) return;
@@ -224,7 +300,8 @@ export function createDebugView(simulateFailure, beforeOpen) {
         item.rate.textContent = `USD per 1M tokens: ${usd(input)} standard input, ${usd(cached)} cached input, ${usd(output)} answer and thinking.`;
       }
       item.retry.hidden = !report.retry && !report.retryNote;
-      item.retry.textContent = report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : ' sent to Gemini'}: ${report.retry}` : report.retryNote ?? '';
+      item.retry.textContent = report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : item.prompt.launched
+        ? ' included in request' : ' (not dispatched)'}: ${report.retry}` : report.retryNote ?? '';
       if (report.retryNote) $('debug-status').textContent = 'Retrying the same Gemini request after HTTP 503…';
       for (const [key, element] of Object.entries(item.results)) {
         showCheck(element, report.checks[key]);
@@ -256,6 +333,7 @@ export function createDebugView(simulateFailure, beforeOpen) {
       active = false;
       revealError = !panel.hidden && !succeeded;
       for (const item of reports.values()) {
+        item.prompt.finish();
         for (const node of Object.values(item.results)) {
           if (node.badge.dataset.status === 'pending') showCheck(node, 'Not completed — the connection closed before reporting this check.');
         }

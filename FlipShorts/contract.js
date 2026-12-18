@@ -60,6 +60,7 @@ export const responseSchema = {
   additionalProperties: false
 };
 export const answerLimit = 24000;
+export const requestCaptureLimit = 512000;
 export const nestingLimit = 16;
 export const draftLimits = { heading: 82, copy: 500 };
 const titleLimit = 110;

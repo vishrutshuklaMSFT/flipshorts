@@ -34,6 +34,7 @@ let rawJson = false;
 let displayedJson = '';
 let cancelReplay;
 let replayControl;
+let cardFlip;
 
 function addOptions(select, options) {
   for (const [value, label] of Object.entries(options)) select.add(new Option(label, value));
@@ -139,7 +140,7 @@ function renderProgress(deck) {
 
 function animateFormation() {
   if (!useMotion() || jsonFace || debug?.open) return;
-  $('card').animate([{ borderColor: 'var(--cp-accent)' }, { borderColor: 'var(--cp-border)' }], { duration: 360 });
+  $('card-front').animate([{ borderColor: 'var(--cp-accent)' }, { borderColor: 'var(--cp-border)' }], { duration: 360 });
   animateScene($('diagram'));
 }
 
@@ -148,15 +149,16 @@ function updateReplayControls() {
   const primary = $('replay-card');
   const slow = $('replay-slow');
   const note = $('replay-timing-note');
-  primary.disabled = replayControl === slow || (jsonFace && !displayedJson);
-  slow.hidden = jsonFace || !available;
+  primary.disabled = replayControl === slow;
+  slow.hidden = !available;
   slow.disabled = replayControl === primary;
-  primary.title = jsonFace ? 'Local paced playback, not the original stream timing'
-    : available ? 'Use the timing between draft updates and formation observed by FlipShorts'
+  primary.title = available ? 'Use the timing between draft updates and formation observed by FlipShorts'
       : 'Original timing unavailable. Reveals the card at a steady local pace.';
-  note.hidden = jsonFace || available;
-  set('replay-card', replayControl === primary ? 'Show full text' : jsonFace ? 'Replay JSON' : 'Replay streaming');
+  note.hidden = available;
+  set('replay-card', replayControl === primary ? 'Show full text' : 'Replay streaming');
   set('replay-slow', replayControl === slow ? 'Show full text' : 'Replay slowly');
+  $('replay-json').disabled = !displayedJson;
+  set('replay-json', replayControl === $('replay-json') ? 'Show full text' : 'Replay JSON');
 }
 
 function stopReplay(complete = false) {
@@ -176,26 +178,26 @@ function stopReplay(complete = false) {
 
 function resetCardFace() {
   stopReplay();
+  cardFlip?.cancel();
+  cardFlip = undefined;
   jsonFace = false;
   rawJson = false;
   displayedJson = '';
   set('card-raw', '');
-  $('card-json').hidden = true;
-  $('card-copy').hidden = false;
-  $('card-figure').hidden = false;
+  syncCardFace();
   $('card-tools').hidden = true;
-  $('flip-card').setAttribute('aria-expanded', 'false');
-  set('flip-card', 'View JSON');
+}
+
+function syncCardFace() {
+  $('card-turn').dataset.face = jsonFace ? 'json' : 'reading';
+  $('card-front').inert = jsonFace;
+  $('card-json').inert = !jsonFace;
+  $('flip-card').setAttribute('aria-expanded', String(jsonFace));
 }
 
 function updateCardFace(formed) {
   const raw = current()?.raw?.[index];
   $('card-tools').hidden = !formed || !embedded;
-  $('card-copy').hidden = jsonFace;
-  $('card-figure').hidden = jsonFace;
-  $('card-json').hidden = !jsonFace;
-  $('flip-card').setAttribute('aria-expanded', String(jsonFace));
-  set('flip-card', jsonFace ? 'Back to card' : 'View JSON');
   if (!jsonFace) {
     updateReplayControls();
     return;
@@ -225,7 +227,7 @@ function replayCard(control) {
     $('replay-heading').dir = getComputedStyle($('heading')).direction;
     $('replay-copy').dir = getComputedStyle($('copy')).direction;
     for (const id of ['replay-heading', 'replay-copy']) $(id).hidden = false;
-    for (const animation of $('card').getAnimations({ subtree: true })) animation.cancel();
+    for (const animation of $('card-front').getAnimations({ subtree: true })) animation.cancel();
     $('card').classList.add('replaying');
   }
   replayControl = control;
@@ -501,6 +503,7 @@ function updateStream(active, event) {
       active.previousPreview = previewSnapshot(active, index);
     }
     active.attempt = event.attempt;
+    debug.beginAttempt(event.attempt);
     resetCardFace();
     active.raw = [];
     active.cadences = [];
@@ -520,6 +523,8 @@ function updateStream(active, event) {
   if (event.type === 'retry-wait') {
     set('stream-status', 'Gemini is temporarily unavailable (HTTP 503). Waiting briefly before one retry…');
     debug.retryWait();
+  } else if (event.type === 'request') {
+    debug.request(event.attempt, event.body);
   } else if (event.type === 'diagnostic') {
     debug.report(event.attempt, event.report);
   } else if (event.type === 'error') {
@@ -624,13 +629,36 @@ $('next').addEventListener('click', () => step(index + 1));
 $('replay').addEventListener('click', () => { if (useMotion()) animateScene($('diagram')); });
 $('replay-card').addEventListener('click', (event) => replayCard(event.currentTarget));
 $('replay-slow').addEventListener('click', (event) => replayCard(event.currentTarget));
-$('flip-card').addEventListener('click', () => {
+$('replay-json').addEventListener('click', (event) => replayCard(event.currentTarget));
+function flipCard() {
+  const turn = $('card-turn');
+  const motion = useMotion();
+  const transform = (isBack) => `perspective(1200px) rotateY(${isBack ? 180 : 0}deg)`;
+  const from = motion && cardFlip?.playState === 'running' ? getComputedStyle(turn).transform : transform(jsonFace);
   stopReplay();
+  cardFlip?.cancel();
   jsonFace = !jsonFace;
-  if (!jsonFace) set('card-raw', '');
+  syncCardFace();
   updateCardFace(current()?.deck.cards[index]);
   if (jsonFace) $('card-raw').scrollTo(0, 0);
-});
+  (jsonFace ? $('flip-back') : $('flip-card')).focus({ preventScroll: true });
+  if (!motion) {
+    cardFlip = undefined;
+    if (!jsonFace) set('card-raw', '');
+    return;
+  }
+  const flip = turn.animate([{ transform: from }, { transform: transform(jsonFace) }],
+    { id: 'card-flip', duration: 360, easing: 'ease-in-out' });
+  cardFlip = flip;
+  flip.finished.then(clearFlip, clearFlip);
+  function clearFlip() {
+    if (cardFlip !== flip) return;
+    cardFlip = undefined;
+    if (!jsonFace) set('card-raw', '');
+  }
+}
+$('flip-card').addEventListener('click', flipCard);
+$('flip-back').addEventListener('click', flipCard);
 $('card-json-mode').addEventListener('click', () => {
   stopReplay();
   rawJson = !rawJson;

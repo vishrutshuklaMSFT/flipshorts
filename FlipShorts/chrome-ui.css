@@ -70,7 +70,7 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
 }
 #summarize:disabled { filter: saturate(.35); opacity: 1; border-style: dashed; }
 #summarize[aria-busy="true"] { cursor: progress; }
-.writing-card { border-style: dashed; }
+.writing-card .card-front { border-style: dashed; }
 .writing-card :is(h2, #copy), .next-draft { color: var(--cp-text-muted); }
 .writing-card #card-figure { visibility: hidden; }
 .replay-line { display: grid; }
@@ -83,8 +83,9 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
 .card-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .card-tools button { min-height: 34px; font-size: 12px; }
 .replay-timing-note { flex-basis: 100%; margin: 0; }
-.card-json { min-width: 0; }
-.card-json-raw { height: 12rem; }
+.card-back > .card-tools { margin-top: 0; }
+.card-back > :not(pre) { flex-shrink: 0; }
+.card-back .card-json-raw { flex: 1; min-height: 55px; max-height: none; }
 .json-view-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .json-view-options .hint { flex: 1 1 160px; }
 .json-view-options .json-mode { min-height: 32px; margin: 0; font-size: 12px; }
@@ -198,6 +199,8 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
 .debug-rulebook { padding-top: 8px; }
 .debug-rulebook p { margin-top: 6px; }
 .debug-capture { margin-block: 5px; }
+.debug-prompt-heading { margin-top: 8px; font-size: 14px; }
+.debug-prompt-article { margin-top: 8px; }
 .debug-raw {
   margin-block: 4px;
   padding: 8px;
