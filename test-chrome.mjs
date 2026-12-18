@@ -339,6 +339,28 @@ try {
   const offset = await overlayOffset(page);
   await trustedClick(reader, '#summarize', page, offset);
   await until(() => evaluate(reader, `/Add a Gemini API key/.test(document.querySelector('#request-status').textContent)`), 'no-key error');
+  await evaluate(reader, `document.querySelector('#debug-toggle').focus()`);
+  await press(reader, 'Enter', 13);
+  await until(() => evaluate(reader, `!document.querySelector('#debug-panel').hidden &&
+    /No validation ran/.test(document.querySelector('#debug-status').textContent)`), 'keyboard opens debug and shows early failure');
+  await trustedClick(reader, '#simulate-debug', page, offset);
+  await until(() => evaluate(reader, `/Simulated failure.*invalid summary after retrying/.test(document.querySelector('#debug-status').textContent)`), 'debug simulation fails both attempts without a key');
+  const simulationReport = await evaluate(reader, `Array.from(document.querySelectorAll('.debug-attempt'), el=>({
+    raw:el.querySelector('.debug-answer').textContent, retry:el.querySelector('.debug-retry').textContent,
+    checks:Array.from(el.querySelectorAll('.debug-result'),v=>v.textContent), cost:el.querySelector('.debug-cost').textContent
+  }))`);
+  assert.equal(simulationReport.length, 2);
+  for (const { raw, checks, cost } of simulationReport) {
+    assert.deepEqual(JSON.parse(raw).cards, []);
+    assert.match(checks[0], /^Passed/);
+    assert.match(checks[4], /^Failed.*cards length/);
+    assert.match(cost, /Not applicable \(simulation\)/);
+  }
+  assert.match(simulationReport[1].retry, /\(cards length\)/);
+  assert.equal(await evaluate(reader, `JSON.parse(document.querySelector('#debug-schema').textContent).properties.cards.maxItems`), 10);
+  await trustedClick(reader, '#debug-toggle', page, offset);
+  assert.equal(await evaluate(reader, `!document.querySelector('#reader-body').hidden && document.querySelector('#edition').hidden &&
+    /Simulated failure.*invalid summary after retrying/.test(document.querySelector('#request-status').textContent)`), true);
   const topPages = async () => (await targets()).filter((entry) => entry.type === 'page').map((entry) => entry.targetId).sort();
   const originalTabs = await topPages();
   await evaluate(reader, `globalThis.settingSignals=[];
@@ -421,11 +443,13 @@ try {
     const encoder=new TextEncoder();
     return new Response(new ReadableStream({start(controller){
       options.signal.addEventListener('abort',()=>{globalThis.aborted++;try{controller.error(options.signal.reason)}catch{}},{once:true});
-      const event=(parts,finishReason)=>controller.enqueue(encoder.encode('data: '+JSON.stringify({candidates:[{content:{parts},finishReason}]})+'\\n\\n'));
+      const event=(parts,finishReason)=>controller.enqueue(encoder.encode('data: '+JSON.stringify({candidates:[{content:{parts},finishReason}],
+        usageMetadata:finishReason==='STOP'?{promptTokenCount:100,cachedContentTokenCount:20,candidatesTokenCount:20,thoughtsTokenCount:10,totalTokenCount:130}:undefined})+'\\n\\n'));
       const send=(text, finish)=>event(text ? [{text}] : [],finish);
       if(mockMode==='bad-once'){
         mockMode='gate';
-        send(json.replace(data.cards[0].heading,'DISCARDED_DRAFT').replace(data.cards[0].scene,'unknown scene'),'STOP');
+        const invalid=json.replace(data.cards[0].heading,'DISCARDED_DRAFT').replace(data.cards[0].scene,'unknown scene');
+        send(' \\n'+invalid+'\\t','STOP');
         controller.close();
       } else {
         const first=data.cards[0];
@@ -459,6 +483,10 @@ try {
   assert.equal(await evaluate(reader, `document.querySelector('#reasoning-text').textContent`), 'Gemini supplied a brief summary.');
   await evaluate(worker, 'writeCopy()');
   await until(() => evaluate(reader, `document.querySelector('#copy').textContent === ${JSON.stringify(deck.cards[0].copy.slice(0, 8))}`), 'card copy streams before validation');
+  await trustedClick(reader, '#debug-toggle', page, offset);
+  await until(() => evaluate(reader, `document.querySelector('.debug-answer')?.textContent.includes(${JSON.stringify(deck.cards[0].copy.slice(0, 8))})`), 'debug sees exact partial answer without stopping the stream');
+  assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent.includes('Gemini supplied')`), false);
+  await trustedClick(reader, '#debug-toggle', page, offset);
   await evaluate(worker, 'formFirst()');
   await until(() => evaluate(reader, `document.querySelector('#counter').textContent === '1 card ready'`), 'first validated preview card before finish');
   assert.equal(await evaluate(reader, `document.querySelector('#next').disabled`), true);
@@ -484,6 +512,17 @@ try {
   assert.equal(await evaluate(reader, `document.documentElement.lang + ':' + getComputedStyle(document.querySelector('.pager')).direction`), 'en:ltr');
   assert.equal(await evaluate(reader, `document.documentElement.outerHTML.includes(${JSON.stringify(dummy)})`), false);
   assert.equal(await evaluate(reader, `document.querySelector('#progress').children.length`), 2);
+  await trustedClick(reader, '#debug-toggle', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').textContent`), JSON.stringify(deck));
+  assert.equal(await evaluate(reader, `document.querySelector('.debug-answer').children.length`), 0);
+  assert.equal(await evaluate(page, `Array.from({length:window.frames.length},(_,i)=>{
+    try { return Boolean(window.frames[i].document.querySelector('.debug-answer')); }
+    catch(error) { if(error.name==='SecurityError') return false; throw error; }
+  }).includes(true)`), false);
+  assert.equal(await evaluate(page, `document.documentElement.textContent.includes(${JSON.stringify(deck.cards[0].heading)})`), false);
+  assert.match(await evaluate(reader, `document.querySelector('#debug-total').textContent`), /Combined estimate: \$0\.000(?:174|348)/);
+  assert.match(await evaluate(reader, `document.querySelector('.debug-tokens').textContent`), /Cached input: 20.*Thinking: 10/);
+  await trustedClick(reader, '#debug-toggle', page, offset);
   assert.equal(await verifyReadingControls('#edition'), true);
   assert.equal(await noDemo(reader), true);
   await evaluate(reader, `document.querySelector('#review').open=true`);
@@ -545,6 +584,18 @@ try {
   }
   assert.equal(await noDemo(second), true);
   assert.equal(await evaluate(second, `document.querySelector('#reasoning').hidden && !document.body.innerText.includes('DISCARDED_DRAFT')`), true);
+  const invalidRaw = ' \n' + JSON.stringify(secondDeck).replace(secondDeck.cards[0].heading, 'DISCARDED_DRAFT').replace(secondDeck.cards[0].scene, 'unknown scene') + '\t';
+  assert.deepEqual(await evaluate(second, `Array.from(document.querySelectorAll('.debug-answer'), el=>el.textContent)`),
+    [invalidRaw, JSON.stringify(secondDeck)]);
+  assert.match(await evaluate(second, `document.querySelector('.debug-retry:not([hidden])').textContent`), /cards\[0\]\.scene: value not allowed/);
+  assert.match(await evaluate(second, `document.querySelector('#debug-total').textContent`), /Combined estimate: \$0\.000(?:348|696)/);
+  const beforeSimulation = await evaluate(worker, 'mockCalls.length');
+  await trustedClick(second, '#simulate-reader', observatory.page, secondOffset);
+  await until(() => evaluate(second, `/Simulated failure.*invalid summary after retrying/.test(document.querySelector('#request-status').textContent)`), 'reader simulation shows actionable error near reader');
+  assert.equal(await evaluate(worker, 'mockCalls.length'), beforeSimulation);
+  assert.equal(await evaluate(second, `document.querySelector('#deck-title').textContent`), secondDeck.title);
+  assert.equal(await evaluate(second, `document.querySelectorAll('.debug-attempt').length === 2 &&
+    !document.querySelector('#debug-attempts').textContent.includes('DISCARDED_DRAFT')`), true);
   await evaluate(second, `document.querySelector('#options').open=true;document.querySelector('#review-live').click()`);
   await evaluate(worker, `mockMode='gate';globalThis.beforeCancel=aborted`);
   await trustedClick(second, '#summarize', observatory.page, secondOffset);
@@ -552,6 +603,8 @@ try {
   await trustedClick(second, '#cancel-summary', observatory.page, secondOffset);
   await until(() => evaluate(worker, 'aborted > beforeCancel'), 'Cancel aborts worker fetch');
   assert.equal(await evaluate(second, `document.querySelector('#edition').hidden && /canceled/i.test(document.querySelector('#request-status').textContent) && !document.querySelector('#back').hidden`), true);
+  assert.equal(await evaluate(second, `/canceled/i.test(document.querySelector('#debug-status').textContent) &&
+    /Incomplete capture/.test(document.querySelector('.debug-capture').textContent)`), true);
   await trustedClick(second, '#back', observatory.page, secondOffset);
   await until(() => evaluate(second, `!document.querySelector('#edition').hidden && document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'previous verified edition survives cancel');
   const secondTabs = await topPages();
@@ -604,7 +657,7 @@ try {
   await until(() => evaluate(restrictionTab, `/couldn’t open/.test(document.querySelector('#notice')?.textContent)`), 'unsupported notice visible');
   assert.equal(await noDemo(restrictionTab), true);
   assert.equal(await evaluate(restrictionTab, `document.querySelector('#edition').hidden && !/demo|sample/i.test(document.body.innerText)`), true);
-  console.log(`PASS: ${version.product} unpacked extension: independent disclosures, gradient and contrast, surface-only transparency, fixed-height gutters and internal scroll, movement, real key UI, mocked live Gemini workflow`);
+  console.log(`PASS: ${version.product} unpacked extension: reader and debug simulation, exact streaming diagnostics, retry cost and cancellation, RTL, permissions, movement, transparency and private inline settings`);
 
 } finally {
   await cdp('Browser.close').catch(() => chrome.kill());

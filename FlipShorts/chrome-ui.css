@@ -96,6 +96,40 @@ details[open]:has(> .disclosure-heading) { border-color: var(--cp-border-strong)
 .reasoning p:last-child { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; margin-top: 6px; }
 .reasoning-option { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
 .reasoning-option input { accent-color: var(--cp-accent); }
+#debug-toggle[aria-pressed="true"] {
+  color: var(--cp-accent);
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent);
+}
+.debug-panel h1 { margin-block: 4px 8px; }
+.debug-panel h2 { font-size: 17px; }
+.debug-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px 6px; }
+button.debug-secondary { margin-top: 8px; font-size: 12px; min-height: 32px; }
+.debug-attempt {
+  margin-block: 10px;
+  padding: 10px;
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  border-radius: .625rem;
+  overflow-wrap: anywhere;
+}
+.debug-result, .debug-retry { margin-block: 4px; font-size: 13px; font-weight: 650; }
+.debug-check { margin-block: 8px; }
+.debug-capture { margin-block: 5px; }
+.debug-raw {
+  margin-block: 4px;
+  padding: 8px;
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre;
+  direction: ltr;
+  unicode-bidi: isolate;
+  background: var(--cp-surface-soft);
+  color: var(--cp-text);
+  border: 1px solid var(--cp-border);
+  border-radius: .625rem;
+  font: 12px/1.5 Consolas, "Courier New", Courier, monospace;
+}
 .transparency-panel {
   position: absolute;
   inset-inline-end: 12px;

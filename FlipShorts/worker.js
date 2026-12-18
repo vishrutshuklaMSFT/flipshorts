@@ -275,23 +275,32 @@ chrome.runtime.onConnect.addListener((port) => {
     const tabId = await launchedTab(url, sender);
     if (tabId === null) throw new SummaryError('Open FlipShorts from the Chrome toolbar on the article tab.');
     const source = sourcePage((await chrome.tabs.get(tabId)).url);
-    if (!source || source !== message.article?.source) throw new SummaryError(changedPage);
+    const simulate = message.simulate === true;
+    if (!source || (!simulate && source !== message.article?.source)) throw new SummaryError(changedPage);
     if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
     if (activeStreams.has(tabId)) throw new SummaryError('A summary is already running on this tab.');
     const active = { source, abort: cancel };
     activeStreams.set(tabId, active);
     try {
-      const { geminiKey } = await chrome.storage.session.get('geminiKey');
-      const model = await configuredModel();
+      const { geminiKey } = simulate ? {} : await chrome.storage.session.get('geminiKey');
+      const model = simulate ? undefined : await configuredModel();
       const result = await streamSummary({
         article: message.article, language: message.language, tone: message.tone,
-        key: geminiKey, model, includeReasoning: message.includeReasoning === true
+        key: geminiKey, model, includeReasoning: !simulate && message.includeReasoning === true, simulate
       }, {
         signal: controller.signal,
         emit(event) {
-          if (controller.signal.aborted) return;
+          if (disconnected || (controller.signal.aborted && event.type !== 'diagnostic')) return;
           attempt = event.attempt;
-          if (event.type === 'draft' || event.type === 'reasoning') {
+          if (event.type === 'diagnostic') {
+            if (event.report.elapsedMs !== undefined) {
+              pending.delete('diagnostic');
+              post(event);
+            } else {
+              pending.set('diagnostic', event);
+              scheduled ??= setTimeout(flush, 40);
+            }
+          } else if (event.type === 'draft' || event.type === 'reasoning') {
             pending.set(event.type === 'reasoning' ? 'reasoning' : event.field, event);
             scheduled ??= setTimeout(flush, 40);
           } else {

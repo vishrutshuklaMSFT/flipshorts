@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DeckStream } from './FlipShorts/deck-stream.js';
-import { deckProblem, geminiModels, validDeck } from './FlipShorts/contract.js';
+import { answerLimit, deckProblem, geminiModels, validDeck } from './FlipShorts/contract.js';
+import { estimateCost, formatCost, textRates, tokenUsage } from './FlipShorts/diagnostics.js';
 import { streamSummary } from './FlipShorts/gemini.js';
 
 const card = { heading: 'आरंभ "quote" {braces} 😀', copy: 'Café \\ path <b>text</b> {ok}', scene: 'stack', labels: ['One', 'Two'] };
@@ -160,4 +161,72 @@ test('interruption, HTTP errors, safety, and cancellation never repair-retry', a
   }), /canceled/i);
   assert.equal(calls, 1);
   await assert.rejects(streamSummary({ ...request, key: '' }, { fetcher: () => assert.fail() }), /Add a Gemini API key/);
+});
+
+test('debug captures exact answer after parser failure, reports real checks and sends the same retry diagnostic', async () => {
+  const malformed = ' \n{"cards":[{"heading":"<b>unsafe</b>",!}],\n"tail":"still captured"} ';
+  const valid = ` \n${json}\t`;
+  const reports = [], requests = [];
+  await streamSummary({ ...request, includeReasoning: true }, {
+    emit: (event) => { if (event.type === 'diagnostic' && event.report.elapsedMs !== undefined) reports.push(event.report); },
+    fetcher: async (_url, { body }) => {
+      requests.push(JSON.parse(body));
+      const text = requests.length === 1 ? malformed : valid;
+      return response(line(envelope([{ text: text.slice(0, 37) }])) + line({
+        ...envelope([{ thought: true, text: 'Not in answer', thoughtSignature: 'Never collect' },
+          { text: text.slice(37) }], 'STOP'),
+        usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 40, candidatesTokenCount: 10, thoughtsTokenCount: 5, totalTokenCount: 115 }
+      }), [1, 17]);
+    }
+  });
+  assert.deepEqual(reports.map((report) => report.capture), [malformed, valid].map((text) => ({ text, truncated: false })));
+  assert.match(reports[0].checks.parse, /^Failed/);
+  assert.match(reports[0].checks.schema, /^Skipped/);
+  assert.match(reports[0].checks.local, /^Skipped/);
+  assert.match(reports[1].checks.terminal, /^Passed/);
+  assert.equal(reports[1].checks.schema, 'Passed');
+  assert.equal(reports[1].checks.local, 'Passed');
+  assert(requests[1].systemInstruction.parts[0].text.endsWith(reports[1].retry));
+  assert(!reports[1].retry.includes('unsafe'));
+  assert(reports[1].elapsedMs >= reports[1].responseMs);
+  assert.equal(reports[1].cost, 56700);
+});
+
+test('diagnostics mark bounded, interrupted and locally simulated responses without inventing costs', async () => {
+  const reports = [];
+  const emit = (event) => { if (event.type === 'diagnostic' && event.report.elapsedMs !== undefined) reports.push(event.report); };
+  const oversized = json + ' '.repeat(answerLimit);
+  await assert.rejects(streamSummary(request, { emit, fetcher: async () => response(answer(oversized)) }), /after retrying/);
+  assert.equal(reports.length, 2);
+  assert.deepEqual(reports[0].capture, { text: oversized.slice(0, answerLimit), truncated: true });
+  assert.match(reports[0].checks.parse, /^Skipped/);
+  reports.length = 0;
+  await assert.rejects(streamSummary(request, { emit, fetcher: async () => response(line(envelope([{ text: '{' }]))) }), /connection ended/);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].complete, false);
+  assert.equal(reports[0].capture.text, '{');
+  assert.equal(reports[0].cost, null);
+  reports.length = 0;
+  await assert.rejects(streamSummary({ simulate: true }, { emit, fetcher: () => assert.fail('Local fixture must not call fetch') }), /after retrying/);
+  assert.equal(reports.length, 2);
+  assert.equal(reports[0].checks.schema, 'Passed');
+  assert.equal(reports[1].checks.schema, 'Passed');
+  assert.match(reports[1].checks.local, /^Failed.*cards length/);
+  assert.match(reports[1].retry, /\(cards length\)/);
+  assert(reports.every(({ simulated, cost, usage }) => simulated && cost === null && !usage));
+});
+
+test('pricing honors exact verified text rates, thought and cache counts, and missing usage', () => {
+  const intro = new Date('2026-12-31T23:59:59Z'), standard = new Date('2027-01-01T00:00:00Z');
+  const usage = tokenUsage({ promptTokenCount: 100, cachedContentTokenCount: 20, candidatesTokenCount: 20, thoughtsTokenCount: 10, totalTokenCount: 130, ignored: 'private' });
+  for (const model of ['gemini-3.6-flash', 'gemini-3.8-flash']) {
+    assert.equal(formatCost(estimateCost(usage, textRates(model, intro))), '$0.000174');
+    assert.equal(formatCost(estimateCost(usage, textRates(model, standard))), '$0.000348');
+  }
+  assert.equal(estimateCost(usage, textRates('similar-unknown-model', intro)), null);
+  const rate = textRates('gemini-3.5-flash-lite', intro);
+  assert.equal(estimateCost({ ...usage, totalTokenCount: 131 }, rate), null);
+  assert.equal(estimateCost({ promptTokenCount: 100 }, rate), null);
+  assert.equal(estimateCost({ ...usage, toolUsePromptTokenCount: 5 }, rate), null);
+  assert.equal(tokenUsage({ ...usage, cachedContentTokenCount: '20' }), null);
 });

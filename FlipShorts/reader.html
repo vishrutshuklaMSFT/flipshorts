@@ -29,6 +29,9 @@
         <button id="motion" class="icon" type="button" title="Toggle motion" aria-label="Motion" aria-pressed="false">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg>
         </button>
+        <button id="debug-toggle" class="icon" type="button" title="Debug mode" aria-label="Debug mode" aria-pressed="false" aria-controls="debug-panel" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="m9 7-2-3m8 3 2-3M3 9l4 2m10 0 4-2M3 14h4m10 0h4M3 20l5-3m8 0 5 3m-9-9v9"/></svg>
+        </button>
         <button id="transparency" class="icon" type="button" title="Panel transparency" aria-label="Panel transparency" aria-expanded="false" aria-controls="transparency-panel" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3c-2.2 3.2-6.5 7.9-6.5 11.6a6.5 6.5 0 1 0 13 0C18.5 10.9 14.2 6.2 12 3zM6 15h12m-10 3h8"/></svg>
         </button>
@@ -142,11 +145,30 @@
         <button id="summarize" type="button" class="primary" disabled>Summarize this article with Gemini</button>
         <button id="back" type="button" hidden>Back to cards</button>
       </div>
-      <p id="request-status" class="request-status" role="status" hidden></p>
+      <p id="request-status" class="request-status" role="status" tabindex="-1" hidden></p>
+      <button id="simulate-reader" class="debug-secondary" type="button" hidden>Simulate validation failure</button>
       <footer id="footer" class="footer">
         <span id="footer-note">A FLIPSHORTS READING EDITION</span>
       </footer>
     </div>
+    <section class="body debug-panel" id="debug-panel" aria-labelledby="debug-heading" tabindex="0" hidden>
+      <p class="eyebrow">FLIPSHORTS / DIAGNOSTICS</p>
+      <h1 id="debug-heading" tabindex="-1">Debug mode</h1>
+      <p class="hint">Shows the latest run only. Output stays in this reader’s memory and may contain information from the article.</p>
+      <div class="debug-actions">
+        <button id="simulate-debug" type="button">Simulate validation failure</button>
+        <button id="cancel-debug" type="button" hidden>Cancel summary</button>
+      </div>
+      <p class="hint">Simulation is local. It uses no key, Google request, or quota.</p>
+      <p id="debug-status" class="request-status" role="status">No run yet.</p>
+      <p id="debug-total" class="hint"></p>
+      <div id="debug-attempts"></div>
+      <details class="options">
+        <summary>Gemini response JSON Schema</summary>
+        <pre class="debug-raw" id="debug-schema" tabindex="0"></pre>
+      </details>
+      <p class="hint">USD Standard paid-tier list-price estimates, not actual billing or free-tier charges. Estimates are unavailable if final usage is missing or cannot be reconciled. Rates checked Dec 18, 2026. <a id="debug-pricing" target="_blank" rel="noopener noreferrer">Google pricing</a> · <a id="debug-usage" target="_blank" rel="noopener noreferrer">Token counts</a></p>
+    </section>
   </main>
 </body>
 </html>

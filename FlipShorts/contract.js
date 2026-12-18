@@ -59,28 +59,76 @@ export const responseSchema = {
   required: ['title', 'languageTag', 'theme', 'cards'],
   additionalProperties: false
 };
-const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value) &&
-  Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+export const answerLimit = 24000;
+export const nestingLimit = 16;
 export const draftLimits = { heading: 82, copy: 500 };
+const titleLimit = 110;
+const labelLimit = 40;
+const minCards = 1;
+export const maxCards = responseSchema.properties.cards.maxItems;
 export const invalidCardText = /[\x00-\x1f\x7f\u202a-\u202e]/u;
+export const validationRules = {
+  terminal: 'The SSE stream must finish normally with STOP. MAX_TOKENS allows one retry. An interrupted stream, provider error, block or cancellation cannot be verified.',
+  parse: `The complete answer must parse as JSON. The answer capture/parse limit is ${answerLimit.toLocaleString('en-US')} UTF-16 code units.`,
+  incremental: `The streaming tokenizer checks JSON syntax, rejects duplicate object keys, limits nesting to ${nestingLimit}, and validates each closed card before it becomes a preview.`,
+  schema: 'At the end of the stream, FlipShorts checks the exact JSON Schema below, also sent to Gemini for structured output.',
+  local: `At least ${minCards} card. Title ≤ ${titleLimit}, heading ≤ ${draftLimits.heading}, copy ≤ ${draftLimits.copy}, and each label ≤ ${labelLimit} UTF-16 code units. These fields must be nonblank, well-formed plain text without ASCII control characters or bidi embedding/override characters. languageTag must be a canonicalizable BCP 47 tag. For known language names and recognized short-base locales, the tag must match the language and any explicit script (inferred if omitted by the model). This does not check translation accuracy.`
+};
 const bounded = (value, max) => typeof value === 'string' && value.trim().length > 0 &&
   value.length <= max && value.isWellFormed() && !invalidCardText.test(value);
 
-export function cardProblem(card) {
-  if (!exact(card, Object.keys(cardFields))) return 'card fields';
-  if (!bounded(card.heading, draftLimits.heading)) return 'heading';
-  if (!bounded(card.copy, draftLimits.copy)) return 'copy';
-  if (!Object.hasOwn(scenes, card.scene)) return 'scene';
-  if (!Array.isArray(card.labels) || card.labels.length < 2 || card.labels.length > 3 ||
-      !card.labels.every((label) => bounded(label, 40))) return 'labels';
+// Only the schema keywords used by this extension are needed. Paths contain schema keys, never model-provided keys.
+export function schemaProblem(value, schema = responseSchema, path = '$') {
+  if (schema.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return `${path}: expected object`;
+    for (const key of schema.required) {
+      if (!Object.hasOwn(value, key)) return `${path}.${key}: required field`;
+    }
+    if (schema.additionalProperties === false && Object.keys(value).some((key) => !Object.hasOwn(schema.properties, key))) {
+      return `${path}: unexpected field`;
+    }
+    for (const [key, rule] of Object.entries(schema.properties)) {
+      const problem = schemaProblem(value[key], rule, `${path}.${key}`);
+      if (problem) return problem;
+    }
+  } else if (schema.type === 'array') {
+    if (!Array.isArray(value)) return `${path}: expected array`;
+    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)) return `${path}: item count`;
+    for (const [index, item] of value.entries()) {
+      const problem = schemaProblem(item, schema.items, `${path}[${index}]`);
+      if (problem) return problem;
+    }
+  } else if (schema.type === 'string') {
+    if (typeof value !== 'string') return `${path}: expected string`;
+    if (schema.enum && !schema.enum.includes(value)) return `${path}: value not allowed`;
+  }
   return null;
+}
+
+export function cardProblem(card, path = '$') {
+  const schemaError = schemaProblem(card, responseSchema.properties.cards.items, path);
+  if (schemaError) return schemaError;
+  const localError = localCardProblem(card);
+  return localError && `${path}.${localError}`;
 }
 
 export const validCard = (card) => cardProblem(card) === null;
 
 export function deckProblem(value, requestedLanguage = '') {
-  if (!exact(value, responseSchema.required)) return 'deck fields';
-  if (!bounded(value.title, 110)) return 'title';
+  return schemaProblem(value) ?? localDeckProblem(value, requestedLanguage);
+}
+
+function localCardProblem(card) {
+  if (!bounded(card.heading, draftLimits.heading)) return 'heading';
+  if (!bounded(card.copy, draftLimits.copy)) return 'copy';
+  for (let index = 0; index < card.labels.length; index++) {
+    if (!bounded(card.labels[index], labelLimit)) return `labels[${index}]`;
+  }
+  return null;
+}
+
+export function localDeckProblem(value, requestedLanguage) {
+  if (!bounded(value.title, titleLimit)) return 'title';
   const reported = canonicalLanguageTag(value.languageTag);
   const named = Object.keys(languages).find((tag) => languages[tag].toLowerCase() === requestedLanguage.toLowerCase());
   const requested = named || (/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(requestedLanguage) && canonicalLanguageTag(requestedLanguage));
@@ -90,10 +138,9 @@ export function deckProblem(value, requestedLanguage = '') {
     const actual = new Intl.Locale(reported);
     if (expected.language !== actual.language || (expected.script && expected.script !== actual.maximize().script)) return 'languageTag mismatch';
   }
-  if (!Object.hasOwn(themes, value.theme)) return 'theme';
-  if (!Array.isArray(value.cards) || value.cards.length < 1 || value.cards.length > 10) return 'cards length';
+  if (value.cards.length < minCards) return 'cards length';
   for (const [index, card] of value.cards.entries()) {
-    const problem = cardProblem(card);
+    const problem = localCardProblem(card);
     if (problem) return `cards[${index}].${problem}`;
   }
   return null;

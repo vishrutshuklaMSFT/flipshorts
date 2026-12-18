@@ -1,10 +1,9 @@
-import { cardProblem, deckProblem, draftLimits, invalidCardText } from './contract.js';
+import { answerLimit, cardProblem, draftLimits, invalidCardText, localDeckProblem, maxCards, nestingLimit, schemaProblem } from './contract.js';
 
-const maxAnswer = 24000;
 const space = /[ \t\r\n]/;
 const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 const escapes = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
-const isCard = (path) => path.length >= 2 && path[0] === 'cards' && Number.isInteger(path[1]) && path[1] < 10;
+const isCard = (path) => path.length >= 2 && path[0] === 'cards' && Number.isInteger(path[1]) && path[1] < maxCards;
 
 // Tokenize each character once. Track container paths separately from string/escape state;
 // only direct heading/copy string values in the root cards array can produce drafts.
@@ -16,6 +15,8 @@ export class DeckStream {
   #root = false;
   #problem;
   #pending;
+  #truncated = false;
+  #formed = 0;
 
   constructor(emit) { this.emit = emit; }
 
@@ -77,7 +78,7 @@ export class DeckStream {
     if (context) context.state = 'after';
     else this.#root = true;
     if (ch === '{' || ch === '[') {
-      if (this.#stack.length >= 16) return this.#fail('JSON nesting');
+      if (this.#stack.length >= nestingLimit) return this.#fail('JSON nesting limit');
       this.#stack.push({ type: ch === '{' ? 'object' : 'array', path, state: 'first', start: this.#offset, keys: new Set(), index: 0 });
     } else if (ch === '"') {
       const field = isCard(path) && path.length === 3 && Object.hasOwn(draftLimits, path[2]) ? path[2] : null;
@@ -98,16 +99,21 @@ export class DeckStream {
       if (error instanceof SyntaxError) return this.#fail();
       throw error;
     }
-    const problem = cardProblem(card);
-    if (problem) return this.#fail(`cards[${path[1]}].${problem}`);
+    const problem = cardProblem(card, `$.cards[${path[1]}]`);
+    if (problem) return this.#fail(problem);
     this.#flush();
+    this.#formed++;
     this.emit({ type: 'card', index: path[1], card });
   }
 
   push(text) {
+    const room = answerLimit - this.#text.length;
+    this.#text += text.slice(0, room);
+    if (text.length > room) {
+      this.#truncated = true;
+      return this.#fail('answer length');
+    }
     if (this.#problem) return;
-    if (this.#text.length + text.length > maxAnswer) return this.#fail('answer length');
-    this.#text += text;
     for (; this.#offset < this.#text.length && !this.#problem; this.#offset++) {
       const ch = this.#text[this.#offset];
       const token = this.#token;
@@ -158,16 +164,33 @@ export class DeckStream {
     this.#flush();
   }
 
-  finish(language) {
-    if (this.#problem) return { problem: this.#problem };
-    if (!this.#root || this.#stack.length || this.#token) return { problem: 'incomplete JSON' };
-    try {
-      const deck = JSON.parse(this.#text);
-      const problem = deckProblem(deck, language);
-      return problem ? { problem } : { deck };
-    } catch (error) {
-      if (error instanceof SyntaxError) return { problem: 'JSON syntax' };
-      throw error;
+  get capture() {
+    return { text: this.#text, truncated: this.#truncated };
+  }
+
+  finish(language, checks = {}) {
+    const streamProblem = this.#problem ?? (!this.#root || this.#stack.length || this.#token ? 'incomplete JSON' : null);
+    checks.incremental = streamProblem ? `Failed — ${streamProblem}; ${this.#formed} cards validated before it.`
+      : `Passed — ${this.#formed} cards validated during streaming.`;
+    if (this.#truncated) {
+      checks.parse = 'Skipped — answer exceeded the capture and parse limit.';
+      return { problem: 'answer length' };
     }
+    let deck;
+    try {
+      deck = JSON.parse(this.#text);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      checks.parse = 'Failed — invalid or incomplete JSON.';
+      return { problem: streamProblem ?? 'JSON syntax' };
+    }
+    checks.parse = 'Passed';
+    const schemaError = schemaProblem(deck);
+    checks.schema = schemaError ? `Failed — ${schemaError}` : 'Passed';
+    if (schemaError) return { problem: schemaError };
+    const localError = localDeckProblem(deck, language);
+    checks.local = localError ? `Failed — ${localError}` : 'Passed';
+    const problem = localError ?? streamProblem;
+    return problem ? { problem } : { deck };
   }
 }

@@ -1,5 +1,6 @@
 import { defaultModel, geminiModels, languageError, outputLanguage, responseSchema, scenes, tones } from './contract.js';
 import { DeckStream } from './deck-stream.js';
+import { estimateCost, textRates, tokenUsage } from './diagnostics.js';
 
 export class SummaryError extends Error {}
 
@@ -72,7 +73,7 @@ async function* readEvents(body, signal, activity) {
   }
 }
 
-async function readAttempt(url, body, key, outerSignal, emit, fetcher, language, withThoughts) {
+async function readAttempt(url, body, key, outerSignal, emit, fetcher, language, withThoughts, report) {
   const timeout = new AbortController();
   const signal = AbortSignal.any([outerSignal, timeout.signal, AbortSignal.timeout(attemptTimeout)]);
   let idle;
@@ -80,24 +81,35 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
     clearTimeout(idle);
     idle = setTimeout(() => timeout.abort(new DOMException('Stream idle timeout', 'TimeoutError')), startTimeout);
   };
+  const started = performance.now();
+  const parser = new DeckStream((event) => {
+    const milestone = event.type === 'draft' ? 'firstDraftMs' : 'firstCardMs';
+    report[milestone] ??= performance.now() - started;
+    emit(event);
+  });
+  const checks = report.checks;
+  function publish() {
+    emit({ type: 'diagnostic', report: { ...report, capture: parser.capture, checks: { ...checks } } });
+  }
   activity();
   try {
     signal.throwIfAborted();
     const response = await fetcher(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-goog-api-key': key },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { 'x-goog-api-key': key } : {}) },
       credentials: 'omit',
       redirect: 'error',
       signal,
       body: JSON.stringify(body)
     });
+    report.responseMs = performance.now() - started;
+    publish();
     if (!response.ok) throw new SummaryError(httpFailure(response.status));
     if (!response.body || !/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
       throw new SummaryError('Gemini did not return a readable stream. Check the selected model and try again.');
     }
-    const parser = new DeckStream(emit);
     let reasoning = '';
-    let finish;
+    let finish, terminalUsage = false;
     for await (const data of readEvents(response.body, signal, activity)) {
       signal.throwIfAborted();
       if (data === '[DONE]') {
@@ -111,6 +123,7 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
         throw connectionFailure();
       }
       if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) throw connectionFailure();
+      if (envelope.usageMetadata) report.usage = tokenUsage(envelope.usageMetadata);
       if (envelope.error) throw new SummaryError(httpFailure(Number.isInteger(envelope.error.code) ? envelope.error.code : 502));
       if (envelope.promptFeedback?.blockReason && envelope.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') {
         throw new SummaryError('Gemini blocked this article. No preview was kept.');
@@ -135,27 +148,57 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
         } else if (!part.thought) parser.push(part.text);
       }
       if (reason === 'STOP' || reason === 'MAX_TOKENS') finish = reason;
+      if (finish && envelope.usageMetadata) terminalUsage = true;
+      publish();
     }
     signal.throwIfAborted();
-    if (finish === 'MAX_TOKENS') return { problem: 'output token limit' };
+    report.usageFinal = terminalUsage;
+    if (finish === 'MAX_TOKENS') {
+      checks.terminal = 'Failed — MAX_TOKENS (Gemini ended generation at its output limit).';
+      return { problem: 'output token limit' };
+    }
     if (finish !== 'STOP') throw connectionFailure();
-    return parser.finish(language);
+    checks.terminal = 'Passed — STOP and clean stream end.';
+    report.complete = true;
+    return parser.finish(language, checks);
   } catch (error) {
-    if (outerSignal.aborted) throw new SummaryError('Summary canceled. No preview was kept.');
-    if (signal.aborted) throw new SummaryError('Gemini took too long to finish. Try a shorter article or a different model.');
-    if (error instanceof SummaryError) throw error;
-    throw connectionFailure();
+    const failure = outerSignal.aborted ? new SummaryError('Summary canceled. No preview was kept.')
+      : signal.aborted ? new SummaryError('Gemini took too long to finish. Try a shorter article or a different model.')
+        : error instanceof SummaryError ? error : connectionFailure();
+    checks.terminal = `Not verified — ${failure.message}`;
+    throw failure;
   } finally {
     clearTimeout(idle);
     timeout.abort();
+    report.elapsedMs = performance.now() - started;
+    report.cost = report.usageFinal ? estimateCost(report.usage, report.rates) : null;
+    for (const field of ['parse', 'incremental', 'schema', 'local']) {
+      checks[field] ??= 'Skipped — a previous check prevented this check from running.';
+    }
+    publish();
   }
 }
 
-export async function streamSummary({ article, language, tone, key, model = defaultModel, includeReasoning = false },
+function validationFailureFixture(_url, request) {
+  const { contents } = JSON.parse(request.body);
+  const { outputLanguage } = JSON.parse(contents[0].parts[0].text);
+  const text = `{\n  "title": "Simulated validation failure", "languageTag": ${JSON.stringify(outputLanguage)}, "theme": "field",\n  "cards": []\n}`;
+  const event = (parts, finishReason) => `data: ${JSON.stringify({ candidates: [{ content: { parts }, finishReason }] })}\n\n`;
+  return Promise.resolve(new Response(event([{ text: text.slice(0, 43) }]) + event([{ text: text.slice(43) }], 'STOP'),
+    { headers: { 'Content-Type': 'text/event-stream' } }));
+}
+
+export async function streamSummary({ article, language, tone, key, model = defaultModel, includeReasoning = false, simulate = false },
   { emit = () => {}, signal = new AbortController().signal, fetcher = fetch } = {}) {
+  if (simulate) {
+    article = { title: 'Local test fixture', text: 'Fictional article for a local validation test. '.repeat(8) };
+    language = 'en';
+    tone = 'auto';
+    fetcher = validationFailureFixture;
+  }
   const requestedLanguage = outputLanguage(language);
   if (!requestedLanguage) throw new SummaryError(languageError);
-  if (!key) throw new SummaryError('Add a Gemini API key in FlipShorts Settings to summarize.');
+  if (!simulate && !key) throw new SummaryError('Add a Gemini API key in FlipShorts Settings to summarize.');
   if (!Object.hasOwn(geminiModels, model) || !Object.hasOwn(tones, tone) ||
       typeof article?.title !== 'string' || article.title.length > 240 || typeof article.text !== 'string' ||
       article.text.length < 300 || article.text.length > 70000) {
@@ -179,11 +222,13 @@ export async function streamSummary({ article, language, tone, key, model = defa
   for (const attempt of [1, 2]) {
     if (signal.aborted) throw new SummaryError('Summary canceled. No preview was kept.');
     const repair = problem ? `\nThe previous draft did not validate (${problem}). Generate a new complete JSON answer using the same schema and original article. Shorten wording if needed.` : '';
+    const report = { checks: {}, model: simulate ? null : model, simulated: simulate, retry: repair.trim() || null,
+      rates: simulate ? null : textRates(model), cost: null, complete: false, usageFinal: false };
     emit({ type: 'attempt', attempt, truncated: problem === 'output token limit' });
     const result = await readAttempt(url, {
       systemInstruction: { parts: [{ text: instructions + repair }] },
       contents, generationConfig
-    }, key, signal, (event) => emit({ ...event, attempt }), fetcher, requestedLanguage, withThoughts);
+    }, simulate ? undefined : key, signal, (event) => emit({ ...event, attempt }), fetcher, requestedLanguage, withThoughts, report);
     if (result.deck) return { deck: result.deck, attempt };
     problem = result.problem;
   }

@@ -1,0 +1,144 @@
+import { answerLimit, responseSchema, validationRules } from './contract.js';
+import { formatCost, pricingPage, usageFields, usagePage } from './diagnostics.js';
+
+const $ = (id) => document.getElementById(id);
+const milliseconds = (value) => value == null ? 'Not reached' : `${Math.round(value).toLocaleString()} ms`;
+const checkNames = {
+  terminal: 'Stream completion', parse: 'Full JSON parse', incremental: 'Streaming and preview checks',
+  schema: 'Provider schema', local: 'Additional deck and language rules'
+};
+
+function add(parent, tag, text, css) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (css) element.className = css;
+  parent.append(element);
+  return element;
+}
+
+export function createDebugView() {
+  const panel = $('debug-panel');
+  const reader = $('reader-body');
+  const reports = new Map();
+  let simulated, active, started, readerScroll = 0, debugScroll = 0, revealError = false;
+  $('debug-schema').textContent = JSON.stringify(responseSchema, null, 2);
+  $('debug-pricing').href = pricingPage;
+  $('debug-usage').href = usagePage;
+
+  function tally() {
+    const costs = [...reports.values()].map(({ cost }) => cost);
+    const cost = simulated ? 'Not applicable (simulation)' : active ? 'Pending' : costs.length && costs.every(Number.isFinite)
+      ? formatCost(costs.reduce((total, value) => total + value, 0)) : 'Unavailable';
+    $('debug-total').textContent = active ? 'Total elapsed: In progress'
+      : `Total elapsed: ${milliseconds(performance.now() - started)} · Combined estimate: ${cost}`;
+  }
+
+  function createAttempt(attempt) {
+    const section = add($('debug-attempts'), 'section', '', 'debug-attempt');
+    section.dataset.attempt = attempt;
+    add(section, 'h2', `Attempt ${attempt}${simulated ? ' · Simulated' : ''}`);
+    const timing = add(section, 'p', '', 'hint debug-timing');
+    const usage = add(section, 'p', '', 'hint debug-tokens');
+    const price = add(section, 'p', '', 'hint debug-cost');
+    const rate = add(section, 'p', '', 'hint');
+    const retry = add(section, 'p', '', 'debug-retry');
+    retry.hidden = true;
+    const validation = add(section, 'details', '', 'options');
+    validation.open = true;
+    add(validation, 'summary', 'Validation rules and results');
+    const results = Object.fromEntries(Object.entries(checkNames).map(([key, label]) => {
+      const item = add(validation, 'div', '', 'debug-check');
+      add(item, 'strong', label);
+      add(item, 'p', validationRules[key], 'hint');
+      return [key, add(item, 'p', 'Pending', 'debug-result')];
+    }));
+    const output = add(section, 'details', '', 'options');
+    add(output, 'summary', simulated ? 'Full fixture answer (plain text)' : 'Full model answer (plain text)');
+    const captureStatus = add(output, 'p', '', 'hint debug-capture');
+    const raw = add(output, 'pre', '', 'debug-raw debug-answer');
+    raw.tabIndex = 0;
+    raw.setAttribute('aria-label', `Exact answer, attempt ${attempt}`);
+    reports.set(attempt, { timing, usage, price, rate, retry, raw, captureStatus, results, cost: null });
+    return reports.get(attempt);
+  }
+
+  return {
+    get open() { return !panel.hidden; },
+    toggle() {
+      if (panel.hidden) readerScroll = reader.scrollTop;
+      else debugScroll = panel.scrollTop;
+      panel.hidden = !panel.hidden;
+      reader.hidden = !panel.hidden;
+      $('debug-toggle').setAttribute('aria-pressed', String(!panel.hidden));
+      if (panel.hidden) {
+        reader.scrollTop = readerScroll;
+        if (revealError && !$('request-status').hidden) $('request-status').focus();
+        else $('debug-toggle').focus({ preventScroll: true });
+        revealError = false;
+      } else {
+        panel.scrollTop = debugScroll;
+        $('debug-heading').focus({ preventScroll: true });
+      }
+    },
+    start(isSimulated) {
+      simulated = isSimulated;
+      active = true;
+      started = performance.now();
+      debugScroll = 0;
+      revealError = false;
+      reports.clear();
+      $('debug-attempts').replaceChildren();
+      $('debug-status').textContent = simulated ? 'Running local simulation…' : 'Request in progress…';
+      $('simulate-debug').disabled = true;
+      $('simulate-reader').disabled = true;
+      $('cancel-debug').hidden = false;
+      tally();
+    },
+    report(attempt, report) {
+      if (!active || report.simulated !== simulated || typeof report.capture?.text !== 'string' ||
+          report.capture.text.length > answerLimit || !report.checks) return;
+      const item = reports.get(attempt) ?? createAttempt(attempt);
+      item.cost = report.cost;
+      item.timing.textContent = `${report.model ?? 'Local fixture'} · Elapsed: ${report.elapsedMs == null ? 'In progress' : milliseconds(report.elapsedMs)} · Response headers: ${milliseconds(report.responseMs)} · First draft: ${milliseconds(report.firstDraftMs)} · First card: ${milliseconds(report.firstCardMs)}`;
+      const counts = Object.entries(usageFields).flatMap(([key, label]) => Number.isInteger(report.usage?.[key])
+        ? [`${label}: ${report.usage[key].toLocaleString()}`] : []);
+      item.usage.textContent = simulated ? 'Gemini token usage: Not applicable (simulation)'
+        : counts.length ? `Gemini tokens${report.usageFinal ? '' : ' (not final)'} · ${counts.join(' · ')}` : 'Gemini token usage: Not reported';
+      item.price.textContent = `Attempt estimate: ${simulated ? 'Not applicable (simulation)' : report.elapsedMs == null ? 'Pending'
+        : Number.isFinite(report.cost) ? formatCost(report.cost) : 'Unavailable'}`;
+      item.rate.hidden = !report.rates;
+      if (report.rates) {
+        const usd = (value) => `$${(value / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+        const { input, cached, output } = report.rates;
+        item.rate.textContent = `USD per 1M tokens: ${usd(input)} standard input, ${usd(cached)} cached input, ${usd(output)} answer and thinking.`;
+      }
+      item.retry.hidden = !report.retry;
+      item.retry.textContent = report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : ' sent to Gemini'}: ${report.retry}` : '';
+      for (const [key, element] of Object.entries(item.results)) {
+        element.textContent = report.checks[key] ?? 'Pending';
+      }
+      item.captureStatus.textContent = report.capture.truncated ? `Truncated at ${answerLimit.toLocaleString()} UTF-16 code units.`
+        : report.complete ? 'Complete capture. Exact non-thought answer, without reformatting.'
+          : `${report.elapsedMs == null ? 'Capture in progress' : 'Incomplete capture'}${report.capture.text ? '.' : ' — no answer text received.'}`;
+      item.raw.textContent = report.capture.text;
+    },
+    finish(message, succeeded) {
+      if (!active) return;
+      active = false;
+      revealError = !panel.hidden && !succeeded;
+      for (const item of reports.values()) {
+        for (const node of Object.values(item.results)) {
+          if (node.textContent === 'Pending') node.textContent = 'Not completed — the connection closed before reporting this check.';
+        }
+        if (item.captureStatus.textContent.startsWith('Capture in progress')) item.captureStatus.textContent = 'Incomplete capture — the connection closed early.';
+        if (item.price.textContent.endsWith('Pending')) item.price.textContent = 'Attempt estimate: Unavailable';
+      }
+      $('debug-status').textContent = succeeded ? 'Verified — the completed edition passed all checks.'
+        : `${simulated ? 'Simulated failure — ' : ''}${message}${reports.size ? '' : ' No validation ran.'}`;
+      $('simulate-debug').disabled = false;
+      $('simulate-reader').disabled = false;
+      $('cancel-debug').hidden = true;
+      tally();
+    }
+  };
+}
