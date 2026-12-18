@@ -499,6 +499,10 @@ try {
     const source=JSON.parse(JSON.parse(options.body).contents[0].parts[0].text);
     const expectedKey=source.title==='Local decision' ? ${JSON.stringify(dummy)} : ${JSON.stringify(replacementKey)};
     mockCalls.push({url, source, body:options.body, fakeHeader:options.headers['x-goog-api-key']===expectedKey});
+    if(mockMode==='503-once'){
+      mockMode='gate';
+      return new Response('provider diagnostic should not surface',{status:503,headers:{'Retry-After':'1'}});
+    }
     if(mockStatus) return new Response(null,{status:mockStatus});
     const data=source.title==='Local decision' ? ${JSON.stringify(deck)} : ${JSON.stringify(secondDeck)};
     const isFirst=source.title==='Local decision';
@@ -528,6 +532,7 @@ try {
         globalThis.formFirst=()=>send(json.slice(copy,b));
         globalThis.writeRest=()=>send(json.slice(b));
         globalThis.endAnswer=()=>{send('', 'STOP');controller.close()};
+        globalThis.failStream=()=>{controller.enqueue(encoder.encode('data: '+JSON.stringify({error:{code:503,status:'UNAVAILABLE',message:'provider diagnostic should not surface'}})+'\\n\\n'));controller.close()};
       }
     }}),{headers:{'Content-Type':'text/event-stream'}});
   }; true`);
@@ -719,6 +724,44 @@ try {
     /Incomplete capture/.test(document.querySelector('.debug-capture').textContent)`), true);
   await trustedClick(second, '#back', observatory.page, secondOffset);
   await until(() => evaluate(second, `!document.querySelector('#edition').hidden && document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'previous verified edition survives cancel');
+  await evaluate(second, `document.querySelector('#options').open=true;document.querySelector('#review-live').click()`);
+  await evaluate(worker, `mockMode='bad-once';globalThis.beforeRepair=mockCalls.length`);
+  await trustedClick(second, '#summarize', observatory.page, secondOffset);
+  await until(() => evaluate(second, `document.querySelector('#counter').textContent==='1 card ready' &&
+    document.querySelector('#heading').textContent==='DISCARDED_DRAFT'`), 'first attempt streams a valid card before a later invalid card');
+  await evaluate(worker, `mockStatus=503;rejectAnswer()`);
+  await until(() => evaluate(second, `document.querySelector('#edition-type').textContent.includes('INCOMPLETE PREVIEW') &&
+    document.querySelector('#heading').textContent==='DISCARDED_DRAFT' &&
+    /second attempt.*Showing 1 card from attempt 1/.test(document.querySelector('#request-status').textContent)`), 'failed repair retains and labels cards from attempt 1');
+  assert.equal(await evaluate(worker, 'mockCalls.length - beforeRepair'), 2);
+  assert.equal(await evaluate(second, `document.querySelector('#stream-tools').hidden && document.querySelector('#source').hidden &&
+    document.querySelector('#summarize').textContent==='Retry summary with Gemini' &&
+    /from attempt 1/.test(document.querySelector('#debug-status').textContent)`), true);
+  await evaluate(worker, `mockStatus=0;mockMode='503-once';globalThis.before503=mockCalls.length`);
+  await trustedClick(second, '#summarize', observatory.page, secondOffset);
+  await until(() => evaluate(second, `/Waiting briefly before one retry/.test(document.querySelector('#stream-status').textContent) &&
+    /HTTP 503.*Waiting briefly/.test(document.querySelector('#debug-status').textContent)`), 'pre-stream 503 reports cancelable wait in both views');
+  assert.equal(await evaluate(second, `!document.body.innerText.includes('DISCARDED_DRAFT')`), true);
+  await until(() => evaluate(second, `document.querySelector('#heading').textContent === ${JSON.stringify(secondDeck.cards[0].heading.slice(0, 4))}`), 'same request streams on second attempt');
+  await evaluate(worker, 'writeCopy();formFirst();writeRest();endAnswer()');
+  await until(() => evaluate(second, `document.querySelector('#edition-type').textContent==='LIVE / GEMINI SUMMARY' &&
+    document.querySelector('#deck-title').textContent === ${JSON.stringify(secondDeck.title)}`), 'fresh successful run replaces the incomplete preview');
+  const retryCalls = await evaluate(worker, `mockCalls.slice(before503)`);
+  assert.equal(retryCalls.length, 2);
+  assert.deepEqual(retryCalls[0], retryCalls[1]);
+  assert.match(await evaluate(second, `document.querySelector('.debug-retry:not([hidden])').textContent`), /same request.*HTTP 503.*Retry-After/);
+  assert.equal(await evaluate(second, `document.querySelector('#debug-attempts').textContent.includes('provider diagnostic should not surface')`), false);
+  await evaluate(second, `document.querySelector('#options').open=true;document.querySelector('#review-live').click()`);
+  await evaluate(worker, `globalThis.beforeFailure=mockCalls.length`);
+  await trustedClick(second, '#summarize', observatory.page, secondOffset);
+  await until(() => evaluate(second, `document.querySelector('#heading').textContent.length>0 && !document.querySelector('#stream-tools').hidden`), 'second editable run starts streaming');
+  await evaluate(worker, 'writeCopy();formFirst()');
+  await until(() => evaluate(second, `document.querySelector('#counter').textContent==='1 card ready'`), 'stream forms a card before provider error');
+  await evaluate(worker, 'failStream()');
+  await until(() => evaluate(second, `document.querySelector('#edition-type').textContent.includes('INCOMPLETE PREVIEW') &&
+    document.querySelector('#heading').textContent===${JSON.stringify(secondDeck.cards[0].heading)} &&
+    /stream stopped during attempt 1.*Showing 1 card from attempt 1/.test(document.querySelector('#request-status').textContent)`), 'SSE UNAVAILABLE keeps formed cards without retrying');
+  assert.equal(await evaluate(worker, 'mockCalls.length - beforeFailure'), 1);
   const secondTabs = await topPages();
   await trustedClick(second, '#gear', observatory.page, secondOffset);
   await until(() => settings(second, `doc?.querySelector('#model')?.value === 'gemini-3.8-flash'`), 'current model retained across article tabs');
@@ -727,8 +770,8 @@ try {
   await until(() => evaluate(second, `!document.querySelector('#key-alert').hidden && /No Gemini key configured/.test(document.querySelector('#key-message').textContent)`), 'alert returns after clearing the key');
   assert.deepEqual(await topPages(), secondTabs);
   assert.equal(await evaluate(worker, `chrome.storage.session.get('geminiKey').then(v=>Object.hasOwn(v,'geminiKey'))`), false);
-  await trustedClick(second, '#close', observatory.page, secondOffset);
-  await until(async () => !(await targets()).some((entry) => entry.targetId === secondFrame.targetId), 'close second overlay');
+  await cdp('Page.navigate', { url: `${base}/empty` }, observatory.page);
+  await until(async () => !(await targets()).some((entry) => entry.targetId === secondFrame.targetId), 'source navigation discards the retained incomplete reader');
   const emptyPage = await openTab(`${base}/empty`);
   const empty = emptyPage.page;
   await until(() => evaluate(empty, `document.body?.textContent.includes('Not enough')`), 'empty page');

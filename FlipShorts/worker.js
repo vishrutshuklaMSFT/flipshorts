@@ -1,6 +1,6 @@
 import { readArticle } from './extract.js';
 import { defaultModel, geminiModels } from './contract.js';
-import { streamSummary, SummaryError } from './gemini.js';
+import { streamSummary, SummaryError, UnavailableError } from './gemini.js';
 
 function sourcePage(raw) {
   try {
@@ -317,6 +317,12 @@ chrome.runtime.onConnect.addListener((port) => {
       if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
       flush();
       post({ type: 'final', attempt, deck: result.deck });
+    } catch (error) {
+      if (error instanceof UnavailableError && error.previewAttempt && !controller.signal.aborted &&
+          (await launchedTab(url, sender) !== tabId || sourcePage((await chrome.tabs.get(tabId)).url) !== source)) {
+        throw new SummaryError(changedPage);
+      }
+      throw error;
     } finally {
       if (activeStreams.get(tabId) === active) activeStreams.delete(tabId);
     }
@@ -329,7 +335,8 @@ chrome.runtime.onConnect.addListener((port) => {
       handleStream(message).catch((error) => {
         pending.clear();
         flush();
-        post({ type: 'error', attempt, message: cancellation ?? (error instanceof SummaryError
+        post({ type: 'error', attempt, previewAttempt: !controller.signal.aborted && error instanceof UnavailableError ? error.previewAttempt : undefined,
+          message: cancellation ?? (error instanceof SummaryError
           ? error.message : 'FlipShorts could not finish this summary. Reopen the reader and try again.') });
       });
     }

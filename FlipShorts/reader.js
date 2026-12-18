@@ -19,6 +19,7 @@ const locale = {
 const pad = (number) => String(number).padStart(2, '0');
 let article;
 let live;
+let incomplete;
 let demo;
 let index = 0;
 let view = embedded ? 'setup' : 'demo';
@@ -42,7 +43,7 @@ function selected() {
 }
 
 function current() {
-  return view === 'demo' ? demo : view === 'stream' ? request : live;
+  return view === 'demo' ? demo : view === 'stream' ? request : view === 'incomplete' ? incomplete : live;
 }
 
 function useMotion() {
@@ -256,12 +257,12 @@ function updatePager(deck) {
   const streaming = view === 'stream';
   $('cue').replaceChildren();
   const eyebrow = document.createElement('span');
-  eyebrow.textContent = next ? strings.next : streaming ? 'IN PROGRESS' : strings.end;
+  eyebrow.textContent = next ? strings.next : streaming ? 'IN PROGRESS' : view === 'incomplete' ? 'PREVIEW ENDS HERE' : strings.end;
   eyebrow.lang = view === 'demo' ? lang : 'en';
   const cueText = document.createElement('bdi');
   cueText.dir = 'auto';
   cueText.lang = next || view === 'demo' ? lang : 'en';
-  cueText.textContent = next?.heading ?? (streaming ? 'More cards may follow.' : strings.done);
+  cueText.textContent = next?.heading ?? (streaming ? 'More cards may follow.' : view === 'incomplete' ? 'The summary could not be completed.' : strings.done);
   $('cue').append(eyebrow, cueText);
   set('counter', streaming ? `${total} ${total === 1 ? 'card' : 'cards'} ready` : `${pad(index + 1)} / ${pad(total)}`);
   $('prev').disabled = index === 0;
@@ -271,7 +272,7 @@ function updatePager(deck) {
     if (i === index) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   }
-  $('source').hidden = streaming || Boolean(next);
+  $('source').hidden = streaming || view === 'incomplete' || Boolean(next);
   renderNeighbors(deck, lang);
 }
 
@@ -290,7 +291,8 @@ function refresh() {
   $('setup').hidden = !setup;
   $('edition').hidden = setup || !snapshot;
   $('sample-empty').hidden = view !== 'demo' || Boolean(snapshot);
-  $('live-actions').hidden = !setup;
+  $('live-actions').hidden = !setup && view !== 'incomplete';
+  set('summarize', view === 'incomplete' ? 'Retry summary with Gemini' : 'Summarize this article with Gemini');
   $('stream-tools').hidden = view !== 'stream';
   $('reasoning').hidden = !(view === 'stream' || view === 'live') || !snapshot?.reasoning;
   $('reasoning-option').hidden = !embedded;
@@ -301,7 +303,8 @@ function refresh() {
   if (!setup && snapshot) {
     set('deck-title', snapshot.deck.title);
     set('edition-type', view === 'demo' ? 'OFFLINE SAMPLE / NO GEMINI' : view === 'stream'
-      ? snapshot.simulate ? 'LOCAL SIMULATION / NO GEMINI' : 'PREVIEW / NOT YET VERIFIED' : 'LIVE / GEMINI SUMMARY');
+      ? snapshot.simulate ? 'LOCAL SIMULATION / NO GEMINI' : 'PREVIEW / NOT YET VERIFIED'
+      : view === 'incomplete' ? 'INCOMPLETE PREVIEW / NOT A VALIDATED DECK' : 'LIVE / GEMINI SUMMARY');
     set('byline', view === 'demo' ? `${languages[snapshot.deck.languageTag]} sample · TechCrunch · Amanda Silberling · Dec 9, 2026`
       : snapshot.simulate ? 'Fictional local test fixture. No article text sent.' : `Based on extracted text from ${new URL(article.source).hostname}`);
     set('reasoning-text', snapshot.reasoning ?? '');
@@ -376,8 +379,19 @@ function updateDraftTray() {
   set('next-draft-copy', draft.copy);
 }
 
-function finishRequest(active, message, deck) {
+function previewSnapshot(active, position) {
+  return {
+    attempt: active.attempt, position, raw: active.raw,
+    deck: { ...active.deck }, language: active.language, tone: active.tone
+  };
+}
+
+function finishRequest(active, message, deck, previewAttempt) {
   if (request !== active) return;
+  const preview = !active.simulate && previewAttempt
+    ? previewAttempt === active.attempt && active.deck.cards.length ? previewSnapshot(active, index)
+      : active.previousPreview?.attempt === previewAttempt ? active.previousPreview : null
+    : null;
   if (!deck) resetCardFace();
   request = undefined;
   active.port.disconnect();
@@ -391,6 +405,11 @@ function finishRequest(active, message, deck) {
     live = { deck, raw: active.raw, language: active.language, tone: active.tone, reasoning: active.reasoning };
     view = 'live';
     index = Math.min(index, deck.cards.length - 1);
+  } else if (preview) {
+    incomplete = preview;
+    view = 'incomplete';
+    index = Math.min(preview.position, preview.deck.cards.length - 1);
+    message += ` Showing ${preview.deck.cards.length} ${preview.deck.cards.length === 1 ? 'card' : 'cards'} from attempt ${preview.attempt} as an incomplete preview. This is not a validated deck.`;
   } else if (active.previousIndex !== undefined && live) {
     view = 'live';
     index = active.previousIndex;
@@ -416,6 +435,9 @@ function updateStream(active, event) {
   if (request !== active || !event || event.id !== active.id) return;
   if (event.type === 'attempt') {
     if (event.attempt !== active.attempt + 1 || event.attempt > 2) return;
+    if (event.previousPreview === active.attempt && active.deck.cards.length && !active.simulate) {
+      active.previousPreview = previewSnapshot(active, index);
+    }
     active.attempt = event.attempt;
     resetCardFace();
     active.raw = [];
@@ -424,16 +446,20 @@ function updateStream(active, event) {
     active.reasoning = '';
     $('reasoning').open = false;
     index = 0;
-    set('stream-status', event.attempt === 1 ? 'Waiting for Gemini…' : event.truncated
+    set('stream-status', event.attempt === 1 ? 'Waiting for Gemini…' : event.transient
+      ? 'Retrying the same request after HTTP 503…' : event.truncated
       ? 'Gemini reached its output limit. Retrying once…' : 'The first preview didn’t validate. Retrying once…');
     refresh();
     return;
   }
   if (event.attempt !== active.attempt) return;
-  if (event.type === 'diagnostic') {
+  if (event.type === 'retry-wait') {
+    set('stream-status', 'Gemini is temporarily unavailable (HTTP 503). Waiting briefly before one retry…');
+    debug.retryWait();
+  } else if (event.type === 'diagnostic') {
     debug.report(event.attempt, event.report);
   } else if (event.type === 'error') {
-    finishRequest(active, event.message);
+    finishRequest(active, event.message, undefined, event.previewAttempt);
   } else if (event.type === 'final') {
     if (active.simulate || !active.attempt || deckProblem(event.deck, active.language)) {
       finishRequest(active, 'The final Gemini edition could not be verified. Try summarizing again.');
@@ -466,7 +492,7 @@ function updateStream(active, event) {
 }
 
 function runSummary(event, simulate = false) {
-  if (!event.isTrusted || request || (!simulate && (view !== 'setup' || !article))) return;
+  if (!event.isTrusted || request || (!simulate && (!['setup', 'incomplete'].includes(view) || !article))) return;
   const preference = simulate ? { language: 'en', tone: 'auto' } : selected();
   if (!preference.language) {
     status(languageError);
@@ -485,6 +511,7 @@ function runSummary(event, simulate = false) {
     return;
   }
   resetCardFace();
+  incomplete = undefined;
   const active = {
     ...preference, port, id: crypto.randomUUID(), attempt: 0, simulate,
     previousIndex: simulate && view === 'live' ? index : undefined,
@@ -599,6 +626,7 @@ function enableSettings() {
 }
 $('back').addEventListener('click', () => {
   resetCardFace();
+  incomplete = undefined;
   view = 'live';
   index = Math.min(index, live.deck.cards.length - 1);
   status();

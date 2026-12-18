@@ -14,6 +14,10 @@ Cards appear as Gemini writes them. Read any ready card while later ones are in 
 
 On a formed card, choose **Replay** to reveal its text at a readable pace, or **View JSON** to see and replay that card’s exact Gemini source text. Replay is local, not the original stream timing; **Show full text** stops it immediately. The thumbnails under **Prev** and **Next** jump to up to two ready cards on either side.
 
+If Gemini returns HTTP 503 before streaming, FlipShorts can retry the same request once after a short, cancelable wait. It honors `Retry-After` up to six seconds; if Gemini asks for longer, wait before starting another run. This retry shares the two-attempt limit with validation repair. It does not switch models or retry a stream that already started.
+
+If Gemini becomes unavailable during streaming or returns 503 on a validation repair, individually validated cards may remain as an **Incomplete preview**. This is not a validated deck and may omit important information. **Retry summary with Gemini** starts a fresh run and clears the incomplete preview.
+
 In **Adjust language, visual and tone**, you can request **Include Gemini’s reasoning summary, when available**. This optional model-provided summary is separate from the article cards and may not be returned. It is not private chain of thought.
 
 ## Debug and simulate

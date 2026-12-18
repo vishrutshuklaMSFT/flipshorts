@@ -49,6 +49,28 @@ test('incremental tokenizer handles every JSON split: escaped quotes, braces, un
   assert(events.some((e) => e.type === 'draft' && e.text === 'आरंभ "quote" {braces} 😀'));
 });
 
+test('provider unavailability identifies only a recoverable formed preview, never retries an open stream', async () => {
+  const formed = `{"title":"Valid","theme":"field","languageTag":"hi","cards":[${JSON.stringify(card)}`;
+  const busy = () => new Response(null, { status: 503 });
+  const unavailable = line({ error: { status: 'UNAVAILABLE', message: 'sensitive provider message' } });
+  for (const [responses, expectedPreview] of [
+    [[() => response(line(envelope([{ text: formed }])) + unavailable)], 1],
+    [[() => response(answer(formed)), busy], 1],
+    [[() => response(answer(JSON.stringify({ ...deck, languageTag: 'en' }))), busy], undefined],
+    [[() => response(answer(JSON.stringify({ ...deck, languageTag: 'en', theme: 'unknown' }))), busy], undefined]
+  ]) {
+    let calls = 0;
+    await assert.rejects(streamSummary(request, {
+      fetcher: async () => {
+        assert(responses[calls], 'Unexpected retry');
+        return responses[calls++]();
+      }
+    }), (error) => error.previewAttempt === expectedPreview &&
+      error.message.includes('HTTP 503') && !error.message.includes('sensitive provider message'));
+    assert.equal(calls, responses.length);
+  }
+});
+
 test('only actual bounded card text can stream; malformed and invalid cards cannot form', () => {
   for (const invalid of [
     json.replace('"title":', '"extra":{"heading":"not a card"},"title":'),
@@ -143,6 +165,8 @@ test('interruption, HTTP errors, safety, and cancellation never repair-retry', a
   for (const [factory, error] of [
     [() => new Response(null, { status: 403 }), /denied/],
     [() => new Response(null, { status: 429 }), /quota/],
+    [() => new Response(null, { status: 502 }), /HTTP 502/],
+    [() => response(line(envelope([{ text: '{' }])) + line({ error: { code: 503, message: 'not public' } })), /HTTP 503/],
     [() => response(line({ promptFeedback: { blockReason: 'SAFETY' } })), /blocked/],
     [() => response(answer(json, 'SAFETY')), /blocked/],
     [() => response(answer(json, undefined).replace(',"finishReason":"STOP"', '')), /connection ended/],
@@ -162,6 +186,72 @@ test('interruption, HTTP errors, safety, and cancellation never repair-retry', a
   }), /canceled/i);
   assert.equal(calls, 1);
   await assert.rejects(streamSummary({ ...request, key: '' }, { fetcher: () => assert.fail() }), /Add a Gemini API key/);
+});
+
+test('only pre-stream HTTP 503 can repeat the unchanged request, using one shared attempt budget', async () => {
+  const busy = (retryAfter) => new Response('untrusted 503 body', { status: 503, headers: retryAfter ? { 'Retry-After': retryAfter } : {} });
+  const bad = () => response(answer(json.replace('"stack"', '"invalid scene"')));
+  const ok = () => response(answer());
+  async function run(responses, expectedError, inspect) {
+    const events = [], calls = [];
+    const result = streamSummary(request, {
+      emit: (event) => events.push(event),
+      fetcher: async (url, { body }) => {
+        calls.push({ url, body });
+        const next = responses[calls.length - 1];
+        assert(next, 'Unexpected extra attempt');
+        return next();
+      }
+    });
+    if (expectedError) await assert.rejects(result, expectedError);
+    else assert.deepEqual(await result, { deck, attempt: 2 });
+    assert.equal(calls.length, responses.length);
+    assert.deepEqual(events.filter(({ type }) => type === 'attempt').map(({ attempt }) => attempt), calls.map((_, i) => i + 1));
+    assert(!JSON.stringify(events).includes('untrusted 503 body'));
+    inspect?.(calls, events);
+  }
+  await Promise.all([
+    run([() => busy('1'), ok], null, (calls, events) => {
+      assert.deepEqual(calls[0], calls[1]);
+      const delay = events.find(({ type }) => type === 'retry-wait').delay;
+      assert(delay >= 1000 && delay <= 1200);
+      const first = events.find(({ type, attempt }) => type === 'diagnostic' && attempt === 1).report;
+      assert.match(first.checks.terminal, /HTTP 503.*before streaming/);
+      assert.equal(first.cost, null);
+      const second = events.find(({ type, attempt }) => type === 'diagnostic' && attempt === 2).report;
+      assert.match(second.retryNote, /Repeated the same request.*Retry-After/);
+      assert.equal(second.retry, null);
+    }),
+    run([busy, busy], /HTTP 503.*second attempt/, (_, events) => {
+      const delay = events.find(({ type }) => type === 'retry-wait').delay;
+      assert(delay >= 800 && delay <= 1200);
+    }),
+    run([busy, bad], /invalid summary on the retry after HTTP 503/),
+    run([bad, busy], /HTTP 503.*second attempt/, (calls, events) => {
+      assert.match(calls[1].body, /previous draft did not validate/);
+      assert(!events.some(({ type }) => type === 'retry-wait'));
+    }),
+    run([() => busy('7')], /longer wait.*Wait before retry|longer wait.*Wait before trying/),
+    run([() => busy(new Date(Date.now() + 60000).toUTCString())], /longer wait/),
+    run([() => busy('1800000000000000000000000000000000000000000')], /longer wait/)
+  ]);
+});
+
+test('backoff is canceled without sending the second attempt', async () => {
+  const controller = new AbortController();
+  let calls = 0, paused = false;
+  await assert.rejects(streamSummary(request, {
+    signal: controller.signal,
+    emit: (event) => {
+      if (event.type === 'retry-wait') {
+        paused = true;
+        setTimeout(() => controller.abort(), 15);
+      }
+    },
+    fetcher: async () => { calls++; return new Response(null, { status: 503 }); }
+  }), /canceled/i);
+  assert.equal(paused, true);
+  assert.equal(calls, 1);
 });
 
 test('debug captures exact answer after parser failure, reports real checks and sends the same retry diagnostic', async () => {

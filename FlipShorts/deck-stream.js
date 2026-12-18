@@ -1,4 +1,4 @@
-import { answerLimit, cardProblem, draftLimits, invalidCardText, localDeckProblem, maxCards, nestingLimit, schemaProblem } from './contract.js';
+import { answerLimit, cardProblem, deckLanguageProblem, draftLimits, invalidCardText, localDeckProblem, maxCards, nestingLimit, schemaProblem } from './contract.js';
 
 const space = /[ \t\r\n]/;
 const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -17,6 +17,7 @@ export class DeckStream {
   #pending;
   #truncated = false;
   #formed = 0;
+  #languageTag;
 
   constructor(emit) { this.emit = emit; }
 
@@ -52,6 +53,8 @@ export class DeckStream {
         context.keys.add(token.value);
         context.key = token.value;
         context.state = 'colon';
+      } else if (token.languageTag) {
+        this.#languageTag = token.value;
       }
       this.#token = undefined;
     } else if (ch.charCodeAt(0) < 32) {
@@ -77,12 +80,14 @@ export class DeckStream {
     const path = context ? [...context.path, context.type === 'array' ? context.index++ : context.key] : [];
     if (context) context.state = 'after';
     else this.#root = true;
+    const languageTag = path.length === 1 && path[0] === 'languageTag';
+    if (languageTag) this.#languageTag = null;
     if (ch === '{' || ch === '[') {
       if (this.#stack.length >= nestingLimit) return this.#fail('JSON nesting limit');
       this.#stack.push({ type: ch === '{' ? 'object' : 'array', path, state: 'first', start: this.#offset, keys: new Set(), index: 0 });
     } else if (ch === '"') {
       const field = isCard(path) && path.length === 3 && Object.hasOwn(draftLimits, path[2]) ? path[2] : null;
-      this.#token = { value: '', field, index: path[1] };
+      this.#token = { value: '', field, index: path[1], languageTag };
     } else if (/[-\dntf]/.test(ch)) {
       this.#token = { primitive: ch };
     } else this.#fail();
@@ -167,6 +172,19 @@ export class DeckStream {
 
   get capture() {
     return { text: this.#text, truncated: this.#truncated };
+  }
+
+  canKeepPreview(language) {
+    if (!this.#formed) return false;
+    if (!this.#truncated) {
+      try {
+        const value = JSON.parse(this.#text);
+        return typeof value === 'object' && value !== null && !deckLanguageProblem(value.languageTag, language);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    return this.#languageTag !== null && (this.#languageTag === undefined || !deckLanguageProblem(this.#languageTag, language));
   }
 
   finish(language, checks = {}) {

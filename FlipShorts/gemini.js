@@ -4,11 +4,21 @@ import { estimateCost, textRates, tokenUsage } from './diagnostics.js';
 
 export class SummaryError extends Error {}
 
+export class UnavailableError extends SummaryError {
+  constructor(message, previewAttempt) {
+    super(message);
+    this.previewAttempt = previewAttempt;
+  }
+}
+
 const startTimeout = 25000;
 const attemptTimeout = 90000;
 const maxStreamBytes = 512 * 1024;
 const maxEvent = 65536;
 const maxReasoning = 2000;
+const maxRetryWait = 6000;
+const unavailable = 'Gemini is temporarily unavailable (HTTP 503)';
+const canceled = 'Summary canceled. No preview was kept.';
 const thinkingLevels = {
   'gemini-3.5-flash-lite': 'MINIMAL',
   'gemini-3.6-flash': 'LOW',
@@ -25,6 +35,32 @@ function httpFailure(status) {
 
 function connectionFailure() {
   return new SummaryError('The Gemini connection ended before verification. Try summarizing again.');
+}
+
+function retryAfterMs(header) {
+  if (!header) return null;
+  if (/^\d+$/.test(header)) return Number(header) * 1000;
+  if (!/^[a-z]{3}, .* GMT$/i.test(header)) return null;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null;
+}
+
+function waitForRetry(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new SummaryError(canceled));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    function abort() {
+      clearTimeout(timer);
+      reject(new SummaryError(canceled));
+    }
+    signal.addEventListener('abort', abort, { once: true });
+  });
 }
 
 async function* readEvents(body, signal, activity) {
@@ -103,6 +139,11 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
       body: JSON.stringify(body)
     });
     report.responseMs = performance.now() - started;
+    signal.throwIfAborted();
+    if (response.status === 503) {
+      checks.terminal = `Not verified — ${unavailable} before streaming.`;
+      return { unavailable: true, retryAfter: retryAfterMs(response.headers.get('Retry-After')) };
+    }
     publish();
     if (!response.ok) throw new SummaryError(httpFailure(response.status));
     if (!response.body || !/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
@@ -124,7 +165,13 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
       }
       if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) throw connectionFailure();
       if (envelope.usageMetadata) report.usage = tokenUsage(envelope.usageMetadata);
-      if (envelope.error) throw new SummaryError(httpFailure(Number.isInteger(envelope.error.code) ? envelope.error.code : 502));
+      if (envelope.error) {
+        if (envelope.error.code === 503 || envelope.error.status === 'UNAVAILABLE') {
+          checks.terminal = `Not verified — ${unavailable} during streaming.`;
+          return { unavailable: true, midstream: true, keepPreview: parser.canKeepPreview(language) };
+        }
+        throw new SummaryError(httpFailure(Number.isInteger(envelope.error.code) ? envelope.error.code : 502));
+      }
       if (envelope.promptFeedback?.blockReason && envelope.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') {
         throw new SummaryError('Gemini blocked this article. No preview was kept.');
       }
@@ -155,14 +202,14 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
     report.usageFinal = terminalUsage;
     if (finish === 'MAX_TOKENS') {
       checks.terminal = 'Failed — MAX_TOKENS (Gemini ended generation at its output limit).';
-      return { problem: 'output token limit' };
+      return { problem: 'output token limit', keepPreview: parser.canKeepPreview(language) };
     }
     if (finish !== 'STOP') throw connectionFailure();
     checks.terminal = 'Passed — STOP and clean stream end.';
     report.complete = true;
-    return parser.finish(language, checks);
+    return { ...parser.finish(language, checks), keepPreview: parser.canKeepPreview(language) };
   } catch (error) {
-    const failure = outerSignal.aborted ? new SummaryError('Summary canceled. No preview was kept.')
+    const failure = outerSignal.aborted ? new SummaryError(canceled)
       : signal.aborted ? new SummaryError('Gemini took too long to finish. Try a shorter article or a different model.')
         : error instanceof SummaryError ? error : connectionFailure();
     checks.terminal = `Not verified — ${failure.message}`;
@@ -218,19 +265,47 @@ export async function streamSummary({ article, language, tone, key, model = defa
   const withThoughts = includeReasoning === true && Object.hasOwn(thinkingLevels, model);
   if (withThoughts) generationConfig.thinkingConfig = { includeThoughts: true, thinkingLevel: thinkingLevels[model] };
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
-  let problem;
+  let problem, retryNote, previousPreview;
   for (const attempt of [1, 2]) {
-    if (signal.aborted) throw new SummaryError('Summary canceled. No preview was kept.');
+    if (signal.aborted) throw new SummaryError(canceled);
     const repair = problem ? `\nThe previous draft did not validate (${problem}). Generate a new complete JSON answer using the same schema and original article. Shorten wording if needed.` : '';
-    const report = { checks: {}, model: simulate ? null : model, simulated: simulate, retry: repair.trim() || null,
+    const report = { checks: {}, model: simulate ? null : model, simulated: simulate, retry: repair.trim() || null, retryNote,
       rates: simulate ? null : textRates(model), cost: null, complete: false, usageFinal: false };
-    emit({ type: 'attempt', attempt, truncated: problem === 'output token limit' });
+    emit({ type: 'attempt', attempt, truncated: problem === 'output token limit', transient: Boolean(retryNote), previousPreview });
     const result = await readAttempt(url, {
       systemInstruction: { parts: [{ text: instructions + repair }] },
       contents, generationConfig
     }, simulate ? undefined : key, signal, (event) => emit({ ...event, attempt }), fetcher, requestedLanguage, withThoughts, report);
     if (result.deck) return { deck: result.deck, attempt };
+    if (result.unavailable) {
+      if (result.midstream) {
+        throw new UnavailableError(`${unavailable}. The stream stopped during attempt ${attempt}. Wait a little before trying again.`,
+          result.keepPreview ? attempt : previousPreview);
+      }
+      if (result.retryAfter > maxRetryWait) {
+        throw new UnavailableError(`${unavailable}. Gemini asked for a longer wait${attempt === 2 ? ' on the second attempt' : ' than FlipShorts allows for an automatic retry'}. Wait before trying again.`, previousPreview);
+      }
+      if (attempt === 2) {
+        throw new UnavailableError(`${unavailable} before streaming on the second attempt. Wait a little before trying again.`, previousPreview);
+      }
+      const delay = result.retryAfter === null ? 800 + Math.floor(Math.random() * 401)
+        : Math.min(maxRetryWait, Math.max(result.retryAfter, 800) + Math.floor(Math.random() * 201));
+      retryNote = `Repeated the same request after ${delay.toLocaleString('en-US')} ms of scheduled backoff because attempt 1 returned HTTP 503 before streaming.${result.retryAfter === null ? '' : ' The delay honored Gemini’s Retry-After.'}`;
+      emit({ type: 'retry-wait', attempt, delay });
+      await waitForRetry(delay, signal);
+      continue;
+    }
     problem = result.problem;
+    if (attempt === 1 && result.keepPreview && !problem.startsWith('languageTag')) previousPreview = attempt;
+  }
+  if (retryNote) {
+    if (problem === 'output token limit') {
+      throw new SummaryError('Gemini reached its output limit on the retry after HTTP 503. Try a shorter article or a different model.');
+    }
+    if (problem.startsWith('languageTag')) {
+      throw new SummaryError('Gemini returned the wrong or an invalid language on the retry after HTTP 503. Try the language’s locale code or choose another model.');
+    }
+    throw new SummaryError('Gemini returned an invalid summary on the retry after HTTP 503. Try again or choose another model in settings.');
   }
   if (problem === 'output token limit') throw new SummaryError('Gemini ran out of output tokens twice. Try a shorter article or a different model.');
   if (problem.startsWith('languageTag')) throw new SummaryError('Gemini could not verify the requested language after retrying. Try its locale code or choose another model.');

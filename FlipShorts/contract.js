@@ -129,7 +129,18 @@ function localCardProblem(card) {
 
 export function localDeckProblem(value, requestedLanguage) {
   if (!bounded(value.title, titleLimit)) return 'title';
-  const reported = canonicalLanguageTag(value.languageTag);
+  const languageProblem = deckLanguageProblem(value.languageTag, requestedLanguage);
+  if (languageProblem) return languageProblem;
+  if (value.cards.length < minCards) return 'cards length';
+  for (const [index, card] of value.cards.entries()) {
+    const problem = localCardProblem(card);
+    if (problem) return `cards[${index}].${problem}`;
+  }
+  return null;
+}
+
+export function deckLanguageProblem(tag, requestedLanguage) {
+  const reported = canonicalLanguageTag(tag);
   const named = Object.keys(languages).find((tag) => languages[tag].toLowerCase() === requestedLanguage.toLowerCase());
   const requested = named || (/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(requestedLanguage) && canonicalLanguageTag(requestedLanguage));
   if (!reported) return 'languageTag';
@@ -137,11 +148,6 @@ export function localDeckProblem(value, requestedLanguage) {
     const expected = new Intl.Locale(requested);
     const actual = new Intl.Locale(reported);
     if (expected.language !== actual.language || (expected.script && expected.script !== actual.maximize().script)) return 'languageTag mismatch';
-  }
-  if (value.cards.length < minCards) return 'cards length';
-  for (const [index, card] of value.cards.entries()) {
-    const problem = localCardProblem(card);
-    if (problem) return `cards[${index}].${problem}`;
   }
   return null;
 }

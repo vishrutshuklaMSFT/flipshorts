@@ -201,8 +201,9 @@ export function createDebugView(simulateFailure, beforeOpen) {
         const { input, cached, output } = report.rates;
         item.rate.textContent = `USD per 1M tokens: ${usd(input)} standard input, ${usd(cached)} cached input, ${usd(output)} answer and thinking.`;
       }
-      item.retry.hidden = !report.retry;
-      item.retry.textContent = report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : ' sent to Gemini'}: ${report.retry}` : '';
+      item.retry.hidden = !report.retry && !report.retryNote;
+      item.retry.textContent = report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : ' sent to Gemini'}: ${report.retry}` : report.retryNote ?? '';
+      if (report.retryNote) $('debug-status').textContent = 'Retrying the same Gemini request after HTTP 503…';
       for (const [key, element] of Object.entries(item.results)) {
         showCheck(element, report.checks[key]);
       }
@@ -210,6 +211,9 @@ export function createDebugView(simulateFailure, beforeOpen) {
         : report.complete ? 'Complete capture. Exact non-thought answer, without reformatting.'
           : `${report.elapsedMs == null ? 'Capture in progress' : 'Incomplete capture'}${report.capture.text ? '.' : ' — no answer text received.'}`;
       item.raw.textContent = report.capture.text;
+    },
+    retryWait() {
+      if (active) $('debug-status').textContent = 'Gemini returned HTTP 503 before streaming. Waiting briefly before one retry…';
     },
     finish(message, succeeded) {
       if (!active) return;
