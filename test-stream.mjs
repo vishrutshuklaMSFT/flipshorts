@@ -37,6 +37,7 @@ test('incremental tokenizer handles every JSON split: escaped quotes, braces, un
     assert.deepEqual(parser.finish('hi'), { deck });
     const formed = events.filter((event) => event.type === 'card');
     assert.deepEqual(formed.map((event) => event.card), deck.cards);
+    assert.deepEqual(formed.map((event) => event.raw), deck.cards.map((card) => JSON.stringify(card).replace('😀', '\\ud83d\\ude00')));
     for (const draft of events.filter((event) => event.type === 'draft')) {
       assert(draft.text.isWellFormed() && deck.cards[draft.index][draft.field].startsWith(draft.text));
     }

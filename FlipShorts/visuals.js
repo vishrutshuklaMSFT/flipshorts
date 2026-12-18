@@ -89,14 +89,18 @@ function stack() {
 const templates = { waveform, pipeline, permission, attribution, inference, network, balance, stack };
 const waveScenes = ['capture', 'transcript', 'overlap'];
 
-export function renderVisual(container, card, caption, language) {
-  const family = waveScenes.includes(card.scene) ? 'waveform' : card.scene;
+export function renderScene(container, scene) {
+  const family = waveScenes.includes(scene) ? 'waveform' : scene;
   if (container.dataset.family !== family) {
     const svg = go('svg', { viewBox: '0 0 310 150', 'aria-hidden': 'true', focusable: 'false' }, templates[family]());
     container.replaceChildren(svg);
   }
   container.dataset.family = family;
-  container.dataset.scene = card.scene;
+  container.dataset.scene = scene;
+}
+
+export function renderVisual(container, card, caption, language) {
+  renderScene(container, card.scene);
   caption.replaceChildren(...card.labels.map((text, i) => {
     const item = document.createElement('span');
     const label = document.createElement('b');

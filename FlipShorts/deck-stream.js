@@ -92,9 +92,10 @@ export class DeckStream {
     this.#stack.pop();
     const { path } = context;
     if (path.length !== 2 || !isCard(path)) return;
+    const raw = this.#text.slice(context.start, this.#offset + 1);
     let card;
     try {
-      card = JSON.parse(this.#text.slice(context.start, this.#offset + 1));
+      card = JSON.parse(raw);
     } catch (error) {
       if (error instanceof SyntaxError) return this.#fail();
       throw error;
@@ -103,7 +104,7 @@ export class DeckStream {
     if (problem) return this.#fail(problem);
     this.#flush();
     this.#formed++;
-    this.emit({ type: 'card', index: path[1], card });
+    this.emit({ type: 'card', index: path[1], card, raw });
   }
 
   push(text) {

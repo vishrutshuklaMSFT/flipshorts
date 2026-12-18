@@ -12,6 +12,8 @@
 
 Cards appear as Gemini writes them. Read any ready card while later ones are in progress. The cards are marked as previews until the complete edition validates; generation never advances the current card for you. **Cancel summary** stops generation and discards the preview. If the structured response is invalid or hits its output token limit, FlipShorts retries once. Interrupted, blocked, authentication, and quota failures do not retry.
 
+On a formed card, choose **Replay** to reveal its text at a readable pace, or **View JSON** to see and replay that card’s exact Gemini source text. Replay is local, not the original stream timing; **Show full text** stops it immediately. The thumbnails under **Prev** and **Next** jump to up to two ready cards on either side.
+
 In **Adjust language, visual and tone**, you can request **Include Gemini’s reasoning summary, when available**. This optional model-provided summary is separate from the article cards and may not be returned. It is not private chain of thought.
 
 ## Debug and simulate

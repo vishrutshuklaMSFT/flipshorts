@@ -7,6 +7,24 @@ const checkNames = {
   terminal: 'Stream completion', parse: 'Full JSON parse', incremental: 'Streaming and preview checks',
   schema: 'Provider schema', local: 'Additional deck and language rules'
 };
+const checkStates = {
+  Passed: ['✓', 'Pass', 'pass'],
+  Failed: ['×', 'Fail', 'fail'],
+  Skipped: ['–', 'Skipped', 'skipped'],
+  'Not verified': ['!', 'Unverified', 'fail'],
+  'Not completed': ['–', 'Incomplete', 'skipped'],
+  Pending: ['…', 'Pending', 'pending']
+};
+
+function showCheck(item, outcome = 'Pending') {
+  const [label, detail] = outcome.split(' — ', 2);
+  const [icon, name, status] = checkStates[label] ?? checkStates.Pending;
+  item.badge.dataset.status = status;
+  item.icon.textContent = icon;
+  item.label.textContent = name;
+  item.detail.textContent = detail ?? '';
+  item.detail.hidden = !detail;
+}
 
 function add(parent, tag, text, css) {
   const element = document.createElement(tag);
@@ -52,10 +70,22 @@ export function createDebugView(simulateFailure, beforeOpen) {
     add(validation, 'summary', 'Validation rules and results');
     const results = Object.fromEntries(Object.entries(checkNames).map(([key, label]) => {
       const item = add(validation, 'div', '', 'debug-check');
-      add(item, 'strong', label);
-      add(item, 'p', validationRules[key], 'hint');
-      return [key, add(item, 'p', 'Pending', 'debug-result')];
+      const header = add(item, 'div', '', 'debug-check-header');
+      add(header, 'strong', label);
+      const badge = add(header, 'span', '', 'debug-badge');
+      const icon = add(badge, 'span', '');
+      icon.setAttribute('aria-hidden', 'true');
+      const result = { badge, icon, label: add(badge, 'span', ''), detail: add(item, 'p', '', 'debug-result') };
+      showCheck(result);
+      return [key, result];
     }));
+    const rulebook = add(validation, 'details', '', 'debug-rulebook');
+    add(rulebook, 'summary', 'What these checks validate');
+    for (const [key, label] of Object.entries(checkNames)) {
+      const rule = add(rulebook, 'p', '', 'hint');
+      add(rule, 'strong', `${label}: `);
+      rule.append(validationRules[key]);
+    }
     const output = add(section, 'details', '', 'options');
     add(output, 'summary', simulated ? 'Full fixture answer (plain text)' : 'Full model answer (plain text)');
     const captureStatus = add(output, 'p', '', 'hint debug-capture');
@@ -174,7 +204,7 @@ export function createDebugView(simulateFailure, beforeOpen) {
       item.retry.hidden = !report.retry;
       item.retry.textContent = report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : ' sent to Gemini'}: ${report.retry}` : '';
       for (const [key, element] of Object.entries(item.results)) {
-        element.textContent = report.checks[key] ?? 'Pending';
+        showCheck(element, report.checks[key]);
       }
       item.captureStatus.textContent = report.capture.truncated ? `Truncated at ${answerLimit.toLocaleString()} UTF-16 code units.`
         : report.complete ? 'Complete capture. Exact non-thought answer, without reformatting.'
@@ -187,7 +217,7 @@ export function createDebugView(simulateFailure, beforeOpen) {
       revealError = !panel.hidden && !succeeded;
       for (const item of reports.values()) {
         for (const node of Object.values(item.results)) {
-          if (node.textContent === 'Pending') node.textContent = 'Not completed — the connection closed before reporting this check.';
+          if (node.badge.dataset.status === 'pending') showCheck(node, 'Not completed — the connection closed before reporting this check.');
         }
         if (item.captureStatus.textContent.startsWith('Capture in progress')) item.captureStatus.textContent = 'Incomplete capture — the connection closed early.';
         if (item.price.textContent.endsWith('Pending')) item.price.textContent = 'Attempt estimate: Unavailable';

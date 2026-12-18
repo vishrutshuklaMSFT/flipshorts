@@ -1,7 +1,8 @@
-import { canonicalLanguageTag, deckProblem, draftLimits, invalidCardText, languageError, languageLimit, languages, outputLanguage, themes, tones, validCard } from './contract.js';
+import { answerLimit, canonicalLanguageTag, deckProblem, draftLimits, invalidCardText, languageError, languageLimit, languages, maxCards, outputLanguage, themes, tones, validCard } from './contract.js';
 import { demoDeck, demoLanguage, demoSource } from './demo.js';
-import { animateScene, renderVisual } from './visuals.js';
+import { animateScene, renderScene, renderVisual } from './visuals.js';
 import { createDebugView } from './debug-view.js';
+import { playText } from './card-replay.js';
 
 const $ = (id) => document.getElementById(id);
 const set = (id, text) => { $(id).textContent = text; };
@@ -25,6 +26,8 @@ let request;
 let showMotion = true;
 let hasKey;
 let keyCheck = 0;
+let jsonFace = false;
+let cancelReplay;
 
 function addOptions(select, options) {
   for (const [value, label] of Object.entries(options)) select.add(new Option(label, value));
@@ -53,6 +56,7 @@ function updateMotion() {
   $('motion').title = reduce.matches ? 'Reduced motion is enabled on this device' : 'Toggle motion';
   $('replay').hidden = !useMotion();
   if (!useMotion()) {
+    stopReplay();
     for (const animation of $('app').getAnimations({ subtree: true })) animation.cancel();
   }
 }
@@ -109,13 +113,124 @@ function renderProgress(deck) {
   }
 }
 
+function animateFormation() {
+  if (!useMotion() || jsonFace || debug?.open) return;
+  $('card').animate([{ borderColor: 'var(--cp-accent)' }, { borderColor: 'var(--cp-border)' }], { duration: 360 });
+  animateScene($('diagram'));
+}
+
+function stopReplay(complete = false) {
+  if (!cancelReplay) return;
+  cancelReplay();
+  cancelReplay = undefined;
+  $('card').classList.remove('replaying');
+  for (const id of ['replay-heading', 'replay-copy']) {
+    $(id).hidden = true;
+    set(id, '');
+  }
+  if (jsonFace) set('card-raw', current()?.raw?.[index] ?? '');
+  set('replay-card', jsonFace ? 'Replay JSON' : 'Replay');
+  if (complete) animateFormation();
+}
+
+function resetCardFace() {
+  stopReplay();
+  jsonFace = false;
+  set('card-raw', '');
+  $('card-json').hidden = true;
+  $('card-copy').hidden = false;
+  $('card-figure').hidden = false;
+  $('card-tools').hidden = true;
+  $('flip-card').setAttribute('aria-expanded', 'false');
+  set('flip-card', 'View JSON');
+  set('replay-card', 'Replay');
+  for (const id of ['earlier-cards', 'later-cards']) $(id).replaceChildren();
+  $('card-neighbors').hidden = true;
+}
+
+function updateCardFace(formed) {
+  const raw = current()?.raw?.[index];
+  $('card-tools').hidden = !formed || !embedded;
+  $('card-copy').hidden = jsonFace;
+  $('card-figure').hidden = jsonFace;
+  $('card-json').hidden = !jsonFace;
+  $('card-raw').hidden = !raw;
+  $('replay-card').disabled = jsonFace && !raw;
+  $('flip-card').setAttribute('aria-expanded', String(jsonFace));
+  set('flip-card', jsonFace ? 'Back to card' : 'View JSON');
+  set('replay-card', cancelReplay ? 'Show full text' : jsonFace ? 'Replay JSON' : 'Replay');
+  if (jsonFace && !cancelReplay) set('card-raw', raw ?? '');
+  set('card-json-note', raw ? 'Exact Gemini output for this card, without reformatting.' : 'Exact source JSON wasn’t captured for this card.');
+}
+
+function replayCard() {
+  if (cancelReplay) return stopReplay();
+  const snapshot = current();
+  const card = snapshot?.deck.cards[index];
+  const raw = snapshot?.raw?.[index];
+  if (!card || (jsonFace && !raw)) return;
+  if (jsonFace) {
+    set('card-raw', '');
+    $('card-raw').scrollTop = 0;
+  } else {
+    $('replay-heading').dir = getComputedStyle($('heading')).direction;
+    $('replay-copy').dir = getComputedStyle($('copy')).direction;
+    for (const id of ['replay-heading', 'replay-copy']) $(id).hidden = false;
+    for (const animation of $('card').getAnimations({ subtree: true })) animation.cancel();
+    $('card').classList.add('replaying');
+  }
+  set('replay-card', 'Show full text');
+  cancelReplay = playText(jsonFace ? [raw] : [card.heading, card.copy], jsonFace ? 95 : 43, ([heading, copy]) => {
+    if (jsonFace) set('card-raw', heading);
+    else {
+      set('replay-heading', heading);
+      set('replay-copy', copy);
+    }
+  }, () => stopReplay(true));
+}
+
+function renderNeighbors(deck, lang) {
+  if (!embedded) return;
+  $('card-neighbors').hidden = false;
+  for (const [id, targets] of [['earlier-cards', [index - 2, index - 1]], ['later-cards', [index + 1, index + 2]]]) {
+    const group = $(id);
+    for (const button of [...group.children]) {
+      if (!targets.includes(Number(button.dataset.index))) button.remove();
+    }
+    targets.forEach((target, slot) => {
+      const card = deck.cards[target];
+      if (!card) return;
+      let button = group.querySelector(`[data-index="${target}"]`);
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.index = target;
+        const thumbnail = document.createElement('span');
+        thumbnail.className = 'neighbor-scene';
+        thumbnail.setAttribute('aria-hidden', 'true');
+        const title = document.createElement('bdi');
+        title.dir = 'auto';
+        button.append(thumbnail, title);
+        button.addEventListener('click', () => step(target, true));
+        group.append(button);
+      }
+      button.style.gridColumn = slot + 1;
+      button.title = card.heading;
+      button.setAttribute('aria-label', `Card ${target + 1}: \u2068${card.heading}\u2069`);
+      button.lastElementChild.lang = lang;
+      button.lastElementChild.textContent = card.heading;
+      renderScene(button.firstElementChild, card.scene);
+    });
+  }
+}
+
 function showCard(direction = 1, focus = false, animate = false) {
   const { deck } = current();
   const lang = canonicalLanguageTag(deck.languageTag) ?? 'und';
   const strings = view === 'demo' ? locale[lang] : locale.en;
   const formed = deck.cards[index];
   const card = formed ?? request.draft;
-  for (const id of ['deck-title', 'heading', 'copy']) $(id).lang = lang;
+  for (const id of ['deck-title', 'heading', 'copy', 'replay-heading', 'replay-copy']) $(id).lang = lang;
   $('kicker').lang = view === 'demo' ? lang : 'en';
   $('card').classList.toggle('writing-card', !formed);
   set('kicker', formed ? `${strings.beat} / ${pad(index + 1)}` : 'Writing card…');
@@ -123,8 +238,9 @@ function showCard(direction = 1, focus = false, animate = false) {
   set('copy', card.copy);
   if (formed) renderVisual($('diagram'), card, $('caption'), lang);
   else $('caption').replaceChildren();
+  updateCardFace(formed);
   updatePager(deck);
-  if (formed && animate && useMotion()) {
+  if (formed && animate && useMotion() && !jsonFace) {
     animateScene($('diagram'), direction);
     for (const animation of $('copy').getAnimations()) animation.cancel();
     $('copy').animate([{ transform: `translateX(${8 * direction}px)` }, { transform: 'translateX(0)' }], { duration: 280, easing: 'ease-out' });
@@ -156,11 +272,13 @@ function updatePager(deck) {
     else button.removeAttribute('aria-current');
   }
   $('source').hidden = streaming || Boolean(next);
+  renderNeighbors(deck, lang);
 }
 
 function step(target, focus = false) {
   if (view === 'setup' || !current() || target === index || target < 0 || target >= current().deck.cards.length) return;
   const direction = Math.sign(target - index);
+  resetCardFace();
   index = target;
   showCard(direction, focus || document.activeElement?.disabled, true);
   if (document.activeElement?.disabled) $('heading').focus({ preventScroll: true });
@@ -242,6 +360,7 @@ async function prepare() {
 }
 
 function reviewLive() {
+  resetCardFace();
   view = 'setup';
   status();
   refresh();
@@ -252,13 +371,14 @@ function reviewLive() {
 function updateDraftTray() {
   const { deck, draft } = request;
   $('next-draft').hidden = !deck.cards.length;
-  set('next-draft-label', deck.cards.length === 10 ? 'Verifying the preview…' : `Writing card ${deck.cards.length + 1}…`);
+  set('next-draft-label', deck.cards.length === maxCards ? 'Verifying the preview…' : `Writing card ${deck.cards.length + 1}…`);
   set('next-draft-heading', draft.heading);
   set('next-draft-copy', draft.copy);
 }
 
 function finishRequest(active, message, deck) {
   if (request !== active) return;
+  if (!deck) resetCardFace();
   request = undefined;
   active.port.disconnect();
   $('summarize').disabled = !article;
@@ -268,7 +388,7 @@ function finishRequest(active, message, deck) {
   $('reasoning').open = false;
   for (const id of ['heading', 'copy', 'next-draft-heading', 'next-draft-copy', 'reasoning-text']) set(id, '');
   if (deck) {
-    live = { deck, language: active.language, tone: active.tone, reasoning: active.reasoning };
+    live = { deck, raw: active.raw, language: active.language, tone: active.tone, reasoning: active.reasoning };
     view = 'live';
     index = Math.min(index, deck.cards.length - 1);
   } else if (active.previousIndex !== undefined && live) {
@@ -297,6 +417,8 @@ function updateStream(active, event) {
   if (event.type === 'attempt') {
     if (event.attempt !== active.attempt + 1 || event.attempt > 2) return;
     active.attempt = event.attempt;
+    resetCardFace();
+    active.raw = [];
     active.deck.cards = [];
     active.draft = { heading: '', copy: '' };
     active.reasoning = '';
@@ -320,7 +442,7 @@ function updateStream(active, event) {
     active.reasoning = event.text;
     $('reasoning').hidden = !event.text.trim();
     set('reasoning-text', active.reasoning);
-  } else if (event.index === active.deck.cards.length && event.index < 10) {
+  } else if (event.index === active.deck.cards.length && event.index < maxCards) {
     if (event.type === 'draft' && Object.hasOwn(draftLimits, event.field) && typeof event.text === 'string' &&
         event.text.length <= draftLimits[event.field] && !invalidCardText.test(event.text)) {
       active.draft[event.field] = event.text;
@@ -330,15 +452,13 @@ function updateStream(active, event) {
     } else if (event.type === 'card' && validCard(event.card)) {
       const first = !active.deck.cards.length;
       active.deck.cards.push(event.card);
+      if (typeof event.raw === 'string' && event.raw.length <= answerLimit) active.raw[event.index] = event.raw;
       active.draft = { heading: '', copy: '' };
       set('stream-status', 'Cards are available to preview while Gemini finishes.');
       renderProgress(active.deck);
       if (first) {
         showCard();
-        if (useMotion()) {
-          $('card').animate([{ borderColor: 'var(--cp-accent)' }, { borderColor: 'var(--cp-border)' }], { duration: 360 });
-          animateScene($('diagram'));
-        }
+        animateFormation();
       } else updatePager(active.deck);
       updateDraftTray();
     }
@@ -364,11 +484,12 @@ function runSummary(event, simulate = false) {
     status(message);
     return;
   }
+  resetCardFace();
   const active = {
     ...preference, port, id: crypto.randomUUID(), attempt: 0, simulate,
     previousIndex: simulate && view === 'live' ? index : undefined,
     includeReasoning: !simulate && $('include-reasoning').checked, reasoning: '',
-    draft: { heading: '', copy: '' },
+    draft: { heading: '', copy: '' }, raw: [],
     deck: { title: simulate ? 'Simulate validation failure' : article.title,
       languageTag: canonicalLanguageTag(preference.language) ?? 'und', theme: 'field', cards: [] }
   };
@@ -404,6 +525,13 @@ $('cancel-debug').addEventListener('click', cancelSummary);
 $('prev').addEventListener('click', () => step(index - 1));
 $('next').addEventListener('click', () => step(index + 1));
 $('replay').addEventListener('click', () => { if (useMotion()) animateScene($('diagram')); });
+$('replay-card').addEventListener('click', replayCard);
+$('flip-card').addEventListener('click', () => {
+  stopReplay();
+  jsonFace = !jsonFace;
+  if (!jsonFace) set('card-raw', '');
+  updateCardFace(current()?.deck.cards[index]);
+});
 $('motion').addEventListener('click', () => { showMotion = !showMotion; updateMotion(); });
 reduce.addEventListener('change', updateMotion);
 $('style').addEventListener('change', updateStyle);
@@ -470,6 +598,7 @@ function enableSettings() {
   });
 }
 $('back').addEventListener('click', () => {
+  resetCardFace();
   view = 'live';
   index = Math.min(index, live.deck.cards.length - 1);
   status();
@@ -552,7 +681,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
-      event.shiftKey || debug?.open || view === 'setup' || event.target.closest('input, select, textarea, summary, [contenteditable]')) return;
+      event.shiftKey || debug?.open || view === 'setup' || event.target.closest('input, select, textarea, summary, pre, [contenteditable]')) return;
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault();
     step(index + (event.key === 'ArrowRight' ? 1 : -1), true);
