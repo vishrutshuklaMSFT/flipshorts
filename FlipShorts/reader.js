@@ -2,7 +2,7 @@ import { answerLimit, canonicalLanguageTag, deckProblem, draftLimits, invalidCar
 import { demoDeck, demoLanguage, demoSource } from './demo.js';
 import { animateScene, renderScene, renderVisual } from './visuals.js';
 import { createDebugView } from './debug-view.js';
-import { playText } from './card-replay.js';
+import { playCadence, playText, recordCadence } from './card-replay.js';
 import { formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,6 +32,7 @@ let jsonFace = false;
 let rawJson = false;
 let displayedJson = '';
 let cancelReplay;
+let replayControl;
 
 function addOptions(select, options) {
   for (const [value, label] of Object.entries(options)) select.add(new Option(label, value));
@@ -123,17 +124,34 @@ function animateFormation() {
   animateScene($('diagram'));
 }
 
+function updateReplayControls() {
+  const available = Boolean(current()?.cadences?.[index]);
+  const primary = $('replay-card');
+  const slow = $('replay-slow');
+  const note = $('replay-timing-note');
+  primary.disabled = replayControl === slow || (jsonFace && !displayedJson);
+  slow.hidden = jsonFace || !available;
+  slow.disabled = replayControl === primary;
+  primary.title = jsonFace ? 'Local paced playback, not the original stream timing'
+    : available ? 'Use the timing between draft updates and formation observed by FlipShorts'
+      : 'Original timing unavailable. Reveals the card at a steady local pace.';
+  note.hidden = jsonFace || available;
+  set('replay-card', replayControl === primary ? 'Show full text' : jsonFace ? 'Replay JSON' : 'Replay streaming');
+  set('replay-slow', replayControl === slow ? 'Show full text' : 'Replay slowly');
+}
+
 function stopReplay(complete = false) {
   if (!cancelReplay) return;
   cancelReplay();
   cancelReplay = undefined;
+  replayControl = undefined;
   $('card').classList.remove('replaying');
   for (const id of ['replay-heading', 'replay-copy']) {
     $(id).hidden = true;
     set(id, '');
   }
   if (jsonFace) set('card-raw', displayedJson);
-  set('replay-card', jsonFace ? 'Replay JSON' : 'Replay');
+  updateReplayControls();
   if (complete) animateFormation();
 }
 
@@ -149,7 +167,6 @@ function resetCardFace() {
   $('card-tools').hidden = true;
   $('flip-card').setAttribute('aria-expanded', 'false');
   set('flip-card', 'View JSON');
-  set('replay-card', 'Replay');
 }
 
 function updateCardFace(formed) {
@@ -158,11 +175,12 @@ function updateCardFace(formed) {
   $('card-copy').hidden = jsonFace;
   $('card-figure').hidden = jsonFace;
   $('card-json').hidden = !jsonFace;
-  $('replay-card').disabled = jsonFace && !raw;
   $('flip-card').setAttribute('aria-expanded', String(jsonFace));
   set('flip-card', jsonFace ? 'Back to card' : 'View JSON');
-  set('replay-card', cancelReplay ? 'Show full text' : jsonFace ? 'Replay JSON' : 'Replay');
-  if (!jsonFace) return;
+  if (!jsonFace) {
+    updateReplayControls();
+    return;
+  }
   const formatted = raw ? formatJsonSource(raw) : undefined;
   const showingRaw = rawJson || formatted === undefined;
   displayedJson = (showingRaw ? raw : formatted) ?? '';
@@ -173,9 +191,10 @@ function updateCardFace(formed) {
   set('card-json-note', !raw ? 'Exact source JSON wasn’t captured for this card.'
     : formatted === undefined ? 'Formatting unavailable. Showing original source text.'
       : showingRaw ? rawJsonNote : formattedJsonNote);
+  updateReplayControls();
 }
 
-function replayCard() {
+function replayCard(control) {
   if (cancelReplay) return stopReplay();
   const snapshot = current();
   const card = snapshot?.deck.cards[index];
@@ -190,8 +209,9 @@ function replayCard() {
     for (const animation of $('card').getAnimations({ subtree: true })) animation.cancel();
     $('card').classList.add('replaying');
   }
-  set('replay-card', 'Show full text');
-  cancelReplay = playText(jsonFace ? [displayedJson] : [card.heading, card.copy], jsonFace ? 95 : 43, ([heading, copy]) => {
+  replayControl = control;
+  updateReplayControls();
+  const draw = ([heading, copy]) => {
     if (jsonFace) {
       const output = $('card-raw');
       const following = output.scrollHeight - output.clientHeight - output.scrollTop < 4;
@@ -201,7 +221,11 @@ function replayCard() {
       set('replay-heading', heading);
       set('replay-copy', copy);
     }
-  }, () => stopReplay(true));
+  };
+  const finish = () => stopReplay(true);
+  const cadence = !jsonFace && control === $('replay-card') && snapshot.cadences?.[index];
+  cancelReplay = cadence ? playCadence(card, cadence, draw, finish)
+    : playText(jsonFace ? [displayedJson] : [card.heading, card.copy], jsonFace ? 95 : 43, draw, finish);
 }
 
 function renderNeighbors(deck, lang) {
@@ -392,7 +416,7 @@ function updateDraftTray() {
 
 function previewSnapshot(active, position) {
   return {
-    attempt: active.attempt, position, raw: active.raw,
+    attempt: active.attempt, position, raw: active.raw, cadences: active.cadences,
     deck: { ...active.deck }, language: active.language, tone: active.tone
   };
 }
@@ -413,7 +437,7 @@ function finishRequest(active, message, deck, previewAttempt) {
   $('reasoning').open = false;
   for (const id of ['heading', 'copy', 'next-draft-heading', 'next-draft-copy', 'reasoning-text']) set(id, '');
   if (deck) {
-    live = { deck, raw: active.raw, language: active.language, tone: active.tone, reasoning: active.reasoning };
+    live = { deck, raw: active.raw, cadences: active.cadences, language: active.language, tone: active.tone, reasoning: active.reasoning };
     view = 'live';
     index = Math.min(index, deck.cards.length - 1);
   } else if (preview) {
@@ -452,6 +476,8 @@ function updateStream(active, event) {
     active.attempt = event.attempt;
     resetCardFace();
     active.raw = [];
+    active.cadences = [];
+    active.cadence = undefined;
     active.deck.cards = [];
     active.draft = { heading: '', copy: '' };
     active.reasoning = '';
@@ -483,6 +509,10 @@ function updateStream(active, event) {
     if (event.type === 'draft' && Object.hasOwn(draftLimits, event.field) && typeof event.text === 'string' &&
         event.text.length <= draftLimits[event.field] && !invalidCardText.test(event.text)) {
       active.draft[event.field] = event.text;
+      if (!active.simulate) {
+        const now = performance.now();
+        (active.cadence ??= recordCadence(now)).observe(active.draft, now);
+      }
       if (!active.deck.cards.length) set(event.field, event.text);
       set('stream-status', 'Writing a preview. Cards are verified at the end.');
       updateDraftTray();
@@ -490,6 +520,8 @@ function updateStream(active, event) {
       const first = !active.deck.cards.length;
       active.deck.cards.push(event.card);
       if (typeof event.raw === 'string' && event.raw.length <= answerLimit) active.raw[event.index] = event.raw;
+      active.cadences[event.index] = active.cadence?.finish(active.draft, event.card, performance.now());
+      active.cadence = undefined;
       active.draft = { heading: '', copy: '' };
       set('stream-status', 'Cards are available to preview while Gemini finishes.');
       renderProgress(active.deck);
@@ -527,7 +559,7 @@ function runSummary(event, simulate = false) {
     ...preference, port, id: crypto.randomUUID(), attempt: 0, simulate,
     previousIndex: simulate && view === 'live' ? index : undefined,
     includeReasoning: !simulate && $('include-reasoning').checked, reasoning: '',
-    draft: { heading: '', copy: '' }, raw: [],
+    draft: { heading: '', copy: '' }, raw: [], cadences: [],
     deck: { title: simulate ? 'Simulate validation failure' : article.title,
       languageTag: canonicalLanguageTag(preference.language) ?? 'und', theme: 'field', cards: [] }
   };
@@ -563,7 +595,8 @@ $('cancel-debug').addEventListener('click', cancelSummary);
 $('prev').addEventListener('click', () => step(index - 1));
 $('next').addEventListener('click', () => step(index + 1));
 $('replay').addEventListener('click', () => { if (useMotion()) animateScene($('diagram')); });
-$('replay-card').addEventListener('click', replayCard);
+$('replay-card').addEventListener('click', (event) => replayCard(event.currentTarget));
+$('replay-slow').addEventListener('click', (event) => replayCard(event.currentTarget));
 $('flip-card').addEventListener('click', () => {
   stopReplay();
   jsonFace = !jsonFace;

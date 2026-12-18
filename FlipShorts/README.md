@@ -12,7 +12,9 @@
 
 Cards appear as Gemini writes them. Read any ready card while later ones are in progress. The cards are marked as previews until the complete edition validates; generation never advances the current card for you. **Cancel summary** stops generation and discards the preview. If the structured response is invalid or hits its output token limit, FlipShorts retries once. Interrupted, blocked, authentication, and quota failures do not retry.
 
-On a formed card, choose **Replay** to reveal its text at a readable pace. **View JSON** opens indented source; toggle **Raw JSON** to see the exact captured text. **Replay JSON** clears the panel and progressively reveals the selected representation without leaving the card or its JSON view. It runs locally, does not recreate Gemini’s network timing, and makes no new request. **Show full text** stops playback immediately. The thumbnail directly below **Prev** or **Next** jumps to that adjacent card, if ready.
+On a formed card, **Replay streaming** reproduces the timing between draft updates and card formation as FlipShorts received them. It starts at the first observed text, not at the original request, and cannot reproduce Gemini's exact token timing. Batched updates can look fast. Choose **Replay slowly** for a steady reveal; **Replay streaming** uses that slower pace automatically if there is no usable timing capture.
+
+**View JSON** opens indented source; toggle **Raw JSON** to see the exact captured text. **Replay JSON** clears the display and reveals the selected representation at a steady pace without leaving the card or its JSON view. Neither replay sends a Gemini request. **Show full text** stops playback immediately. The thumbnail directly below **Prev** or **Next** jumps to that adjacent card, if ready.
 
 In debug, **Full model answer** indents complete, parseable answers even when validation fails. Formatting only changes whitespace between JSON tokens. Incomplete or malformed answers show the original captured text instead.
 

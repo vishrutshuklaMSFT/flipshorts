@@ -553,12 +553,27 @@ try {
   await setLanguage(reader, 'ar-EG');
   await evaluate(reader, `document.querySelector('#include-reasoning').checked=true`);
   assert.equal(await evaluate(reader, `document.querySelector('#article-preview').textContent`), extracted);
+  await evaluate(reader, `(() => {
+    const r=id=>document.getElementById(id);
+    globalThis.cadenceTimes = { live: {}, playback: {} };
+    const sample = (times, heading, copy, formed) => {
+      if (heading.length === 4 && !copy) times.heading ??= performance.now();
+      if (copy.length === 8) times.copy ??= performance.now();
+      if (times.copy && formed) times.formed ??= performance.now();
+    };
+    new MutationObserver(() => {
+      sample(cadenceTimes.live, r('heading').textContent, r('copy').textContent, r('counter').textContent==='1 card ready');
+      sample(cadenceTimes.playback, r('replay-heading').textContent, r('replay-copy').textContent,
+        r('replay-heading').hidden && r('replay-card').textContent==='Replay streaming');
+    }).observe(r('edition'), {subtree:true, childList:true, attributes:true, attributeFilter:['hidden']});
+  })()`);
   await trustedClick(reader, '#summarize', page, offset);
   await until(() => evaluate(reader, `document.querySelector('#heading').textContent === ${JSON.stringify(deck.cards[0].heading.slice(0, 4))}`), 'draft text appears while SSE is open');
   assert.equal(await evaluate(reader, `document.querySelector('#kicker').textContent === 'Writing card…' &&
     document.querySelector('#next').disabled && !document.querySelector('#reasoning').hidden &&
     !document.querySelector('#reasoning').open && document.querySelector('#edition-type').textContent.includes('NOT YET VERIFIED')`), true);
   assert.equal(await evaluate(reader, `document.querySelector('#reasoning-text').textContent`), 'Gemini supplied a brief summary.');
+  await sleep(260);
   await evaluate(worker, 'writeCopy()');
   await until(() => evaluate(reader, `document.querySelector('#copy').textContent === ${JSON.stringify(deck.cards[0].copy.slice(0, 8))}`), 'card copy streams before validation');
   await trustedClick(reader, '#debug-toggle', page, offset);
@@ -570,6 +585,7 @@ try {
     document.querySelector('.debug-attempt .json-mode').hidden &&
     document.querySelector('.debug-answer-note').textContent.includes('Formatting unavailable')`), true);
   await debugAction(reader, page, offset);
+  await sleep(260);
   await evaluate(worker, 'formFirst()');
   await until(() => evaluate(reader, `document.querySelector('#counter').textContent === '1 card ready'`), 'first validated preview card before finish');
   assert.equal(await evaluate(reader, `document.querySelector('#next').disabled`), true);
@@ -597,10 +613,22 @@ try {
   assert.equal(await evaluate(reader, `document.querySelector('#card-raw').textContent`), firstFormatted);
   assert.equal(await evaluate(reader, `document.querySelector('#replay-card').textContent`), 'Replay JSON');
   await trustedClick(reader, '#flip-card', page, offset);
+  assert.equal(await evaluate(reader, `document.querySelector('#replay-card').textContent==='Replay streaming' &&
+    !document.querySelector('#replay-slow').hidden && document.querySelector('#replay-timing-note').hidden`), true);
   await trustedClick(reader, '#replay-card', page, offset);
+  await until(() => evaluate(reader, `Boolean(cadenceTimes.playback.formed)`), 'observed timing replay goes from first text to card formation');
+  const timeline = await evaluate(reader, 'cadenceTimes');
+  for (const point of ['copy', 'formed']) {
+    const original = timeline.live[point] - timeline.live.heading;
+    const replayed = timeline.playback[point] - timeline.playback.heading;
+    assert(original >= 225 && Math.abs(replayed - original) < 110, `${point}: original ${original}ms, replayed ${replayed}ms`);
+  }
+  assert.equal(await evaluate(worker, 'mockCalls.length'), 1);
+  await trustedClick(reader, '#replay-slow', page, offset);
   await until(() => evaluate(reader, `document.querySelector('#replay-heading').textContent.length>0 &&
-    document.querySelector('#replay-heading').textContent.length<document.querySelector('#heading').textContent.length`), 'first card replays while stream is open');
-  await trustedClick(reader, '#replay-card', page, offset);
+    document.querySelector('#replay-heading').textContent.length<document.querySelector('#heading').textContent.length &&
+    document.querySelector('#replay-slow').textContent==='Show full text'`), 'slower option remains available while stream is open');
+  await trustedClick(reader, '#replay-slow', page, offset);
   assert.equal(await evaluate(reader, `document.querySelector('#replay-heading').hidden`), true);
   await evaluate(reader, `globalThis.firstText=document.querySelector('#copy').textContent; globalThis.firstBox=document.querySelector('#card').getBoundingClientRect().toJSON()`);
   await evaluate(worker, 'writeRest()');
@@ -618,6 +646,12 @@ try {
   assert.equal(await evaluate(reader, `document.querySelector('#heading').textContent`), deck.cards[2].heading);
   assert.deepEqual(await evaluate(reader, `Array.from(document.querySelectorAll('.neighbor button'),b=>[Number(b.dataset.index),Boolean(b.querySelector('svg'))])`),
     [[1, true], [3, true]]);
+  assert.equal(await evaluate(reader, `document.querySelector('#replay-slow').hidden &&
+    !document.querySelector('#replay-timing-note').hidden`), true);
+  await trustedClick(reader, '#replay-card', page, offset);
+  await until(() => evaluate(reader, `document.querySelector('#replay-heading').textContent.length>0 &&
+    document.querySelector('#replay-heading').textContent.length<document.querySelector('#heading').textContent.length`), 'batched card falls back to readable playback');
+  await trustedClick(reader, '#replay-card', page, offset);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 330, height: 470, deviceScaleFactor: 1, mobile: false }, page);
   await until(() => evaluate(reader, `innerWidth < 330 && (() => {
     const r=document.querySelector('#card-neighbors').getBoundingClientRect();

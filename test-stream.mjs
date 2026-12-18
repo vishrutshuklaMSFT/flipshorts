@@ -5,6 +5,27 @@ import { answerLimit, deckProblem, geminiModels, validDeck } from './FlipShorts/
 import { estimateCost, formatCost, textRates, tokenUsage } from './FlipShorts/diagnostics.js';
 import { streamSummary } from './FlipShorts/gemini.js';
 import { formatJsonSource } from './FlipShorts/json-display.js';
+import { recordCadence } from './FlipShorts/card-replay.js';
+
+test('cadence saves only relative offsets and falls back for batched or out-of-bounds capture', () => {
+  const first = { heading: 'A', copy: '' };
+  const draft = { heading: 'A story', copy: 'A few' };
+  const full = { ...draft, copy: 'A few words' };
+  const timeline = recordCadence(100);
+  timeline.observe(first, 100);
+  timeline.observe(first, 120);
+  timeline.observe(draft, 490);
+  assert.deepEqual(timeline.finish(draft, full, 810), { events: [[0, 1, 0], [390, 7, 5]], duration: 710 });
+  assert.equal(timeline.finish(draft, { ...full, copy: 'Changed' }, 810), undefined);
+  const batched = recordCadence(0);
+  batched.observe(draft, 0);
+  assert.equal(batched.finish(draft, full, 12), undefined);
+  assert.equal(batched.finish(draft, full, 20001), undefined);
+  const capped = recordCadence(0);
+  const long = 'x'.repeat(129);
+  for (let i = 0; i < long.length; i++) capped.observe({ heading: '', copy: long.slice(0, i + 1) }, i);
+  assert.equal(capped.finish({ heading: '', copy: long }, { heading: '', copy: long }, 150), undefined);
+});
 
 test('JSON display only reindents valid source and preserves lexemes even when the deck is invalid', () => {
   const raw = ' \r\n' + String.raw`{"2": -0,"2":1e+900,"01":9007199254740993,"items":[{},[],{"escape":"\u003c \" { } \\"}],"ok":true}` + '\t';

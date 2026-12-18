@@ -106,8 +106,10 @@
             <p class="hint">Replay JSON reveals this text gradually on this card. It stays in JSON view and makes no Gemini request.</p>
           </section>
           <div class="card-tools" id="card-tools" hidden>
-            <button id="replay-card" type="button" title="Local paced playback, not the original stream timing">Replay</button>
+            <button id="replay-card" type="button">Replay streaming</button>
+            <button id="replay-slow" type="button" title="Reveal the card at a steady local pace" hidden>Replay slowly</button>
             <button id="flip-card" type="button" aria-expanded="false" aria-controls="card-json">View JSON</button>
+            <p class="hint replay-timing-note" id="replay-timing-note" hidden>Original timing unavailable; replay uses a steady pace.</p>
           </div>
         </div>
         <p id="cue" class="cue"></p>
