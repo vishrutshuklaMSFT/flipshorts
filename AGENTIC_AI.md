@@ -1,6 +1,6 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.8.11**. Prompts, tool names, limits and messages are copied from the source code. Examples marked *made up* are illustrations, not real runs.
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.8.12**. Prompts, tool names, limits and messages are copied from the source code. Examples marked *made up* are illustrations, not real runs.
 
 - [In short](#in-short)
 - [Why agentic AI was added](#why-agentic-ai-was-added)
@@ -698,6 +698,7 @@ Dates come from the release files.
 | 1.8.9 | Dec 22, 2026 | Comments found by shape instead of by site |
 | 1.8.10 | Dec 22, 2026 | One switch for Gemini's notes, typed messages, labelled Debug steps and **Copy full run** |
 | 1.8.11 | Dec 22, 2026 | Gemini works out the theme and searches, and may search once more |
+| 1.8.12 | Dec 23, 2026 | Corrected text about when the article is sent to Google. Nothing else changed. |
 
 ## Example runs
 

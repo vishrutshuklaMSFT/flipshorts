@@ -452,7 +452,7 @@ async function prepare() {
     set('article-title', article.title);
     set('article-host', new URL(article.source).hostname);
     $('current-article').hidden = false;
-    showMessage($('article-message'), 'info', 'Article text is ready to review. Nothing has been sent.');
+    showMessage($('article-message'), 'info', 'Article text is ready to review. Reviewing it sends nothing.');
     $('consent').hidden = false;
     $('review').hidden = false;
     set('preview-count', `${article.text.length.toLocaleString()} article characters, plus title`);
