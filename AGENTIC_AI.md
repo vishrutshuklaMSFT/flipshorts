@@ -56,6 +56,8 @@ flowchart TD
   single --> checks["FlipShorts checks"]
   loop --> checks
   checks --> cards["Cards you read"]
+  cards ~~~ space[" "]
+  style space fill:none,stroke:none
 ```
 
 Gemini never calls TinyFish or touches the page itself. FlipShorts' own code reads the page and makes every request.
@@ -65,6 +67,7 @@ Gemini never calls TinyFish or touches the page itself. FlipShorts' own code rea
 This is **Catch me up since...** after you select **Search with TinyFish**. A run takes four Gemini turns, or five if Gemini searches again.
 
 ```mermaid
+%%{init: {"sequence": {"mirrorActors": false}}}%%
 sequenceDiagram
   actor You
   participant F as FlipShorts
