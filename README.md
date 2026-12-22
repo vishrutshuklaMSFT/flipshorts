@@ -135,4 +135,4 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
 
-FlipShorts was built with GitHub Copilot. The offline sample paraphrases a credited TechCrunch article. The wordmark is drawn from Wix Madefor Display, used under the SIL Open Font License (see [`WORDMARK-LICENSE.txt`](FlipShorts/WORDMARK-LICENSE.txt)).
+FlipShorts was built with GitHub Copilot. The offline sample paraphrases a credited TechCrunch article. The wordmark is drawn from Wix Madefor Display and the tagline uses Sofia Sans, both under the SIL Open Font License (see [`WORDMARK-LICENSE.txt`](FlipShorts/WORDMARK-LICENSE.txt)).
