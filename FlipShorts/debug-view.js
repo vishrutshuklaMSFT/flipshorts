@@ -1,9 +1,12 @@
-import { answerLimit, requestCaptureLimit, responseSchema, validationRules } from './contract.js';
+import { answerLimit, requestCaptureLimit, requestSchema, validationRules } from './contract.js';
 import { formatCost, pricingPage, usageFields, usagePage } from './diagnostics.js';
-import { formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
+import { copyText } from './clipboard.js';
+import { codeBlock, formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
+import { add, seconds, showMessage } from './messages.js';
+import { addUsage, legend, notesOff, pill, runText, stepKinds } from './steps.js';
 
 const $ = (id) => document.getElementById(id);
-const milliseconds = (value) => value == null ? 'Not reached' : `${Math.round(value).toLocaleString()} ms`;
+const elapsed = (value) => value == null ? 'Not reached' : seconds(value);
 const checkNames = {
   terminal: 'Stream completion', parse: 'Full JSON parse', incremental: 'Streaming and preview checks',
   schema: 'Provider schema', local: 'Additional deck and language rules'
@@ -27,25 +30,31 @@ function showCheck(item, outcome = 'Pending') {
   item.detail.hidden = !detail;
 }
 
-function add(parent, tag, text, css) {
-  const element = document.createElement(tag);
-  element.textContent = text;
-  if (css) element.className = css;
-  parent.append(element);
-  return element;
+function addStep(parent, kind, actor, title, className = '') {
+  const details = add(parent, 'details', '', `options step ${className}`.trim());
+  const summary = add(details, 'summary');
+  const label = pill(summary, kind);
+  const line = add(summary, 'span', '', 'step-line');
+  add(line, 'span', `${actor} · `, 'step-actor');
+  add(line, 'strong', title);
+  details.dataset.kind = kind;
+  return { details, setKind(value) {
+    details.dataset.kind = label.dataset.kind = value;
+    label.textContent = stepKinds[value][0];
+  } };
 }
 
 function showAnswer(item) {
   const showingRaw = item.rawMode || item.formatted === undefined;
   item.mode.hidden = item.formatted === undefined;
   item.mode.setAttribute('aria-pressed', String(showingRaw));
-  item.answer.textContent = showingRaw ? item.captureText : item.formatted;
+  item.answer.show((showingRaw ? item.captureText : item.formatted) ?? '', item.complete);
   item.answerNote.textContent = item.formatHint || (showingRaw ? rawJsonNote : formattedJsonNote);
 }
 
 function createPromptView(section, attempt, simulated) {
-  const details = add(section, 'details', '', 'options debug-prompt');
-  add(details, 'summary', simulated ? 'Prompt used by local simulation' : 'Prompt sent to Gemini');
+  const { details } = addStep(section, simulated ? 'plugin' : 'model', simulated ? 'FlipShorts' : 'Gemini',
+    simulated ? 'Prompt used by local simulation' : 'Prompt sent to Gemini', 'debug-prompt');
   const status = add(details, 'p', 'Request body not dispatched yet.', 'hint debug-prompt-status');
   const content = add(details, 'div', '', 'debug-prompt-content');
   content.hidden = true;
@@ -68,11 +77,11 @@ function createPromptView(section, attempt, simulated) {
   add(article, 'summary', simulated ? 'Fixture source text' : 'Extracted article text');
   const prose = add(article, 'pre', '', 'debug-raw debug-prompt-prose');
   prose.tabIndex = 0;
-  const json = add(content, 'pre', '', 'debug-raw debug-request-json');
+  const block = codeBlock(content, `attempt ${attempt} request JSON`, 'debug-request-json');
+  const json = block.box;
   json.id = `request-json-${attempt}`;
   json.hidden = true;
-  json.tabIndex = 0;
-  json.setAttribute('aria-label', 'Formatted request JSON');
+  block.pre.setAttribute('aria-label', 'Formatted request JSON');
   mode.setAttribute('aria-controls', `${readable.id} ${json.id}`);
   let body, launched = false, source;
   function showPrompt() {
@@ -90,11 +99,13 @@ function createPromptView(section, attempt, simulated) {
     mode.setAttribute('aria-pressed', String(showJson));
     readable.hidden = showJson;
     json.hidden = !showJson;
-    json.textContent = showJson ? formatJsonSource(body) ?? body : '';
-    json.scrollTo(0, 0);
+    block.show(showJson ? formatJsonSource(body) ?? body : '');
+    block.pre.scrollTo(0, 0);
   });
   return {
+    details,
     get launched() { return launched; },
+    get text() { return typeof body === 'string' ? formatJsonSource(body) ?? body : 'The request body exceeds the debug capture limit.'; },
     capture(value) {
       if (launched || (value !== null && (typeof value !== 'string' || value.length > requestCaptureLimit))) return;
       launched = true;
@@ -112,41 +123,51 @@ function createPromptView(section, attempt, simulated) {
   };
 }
 
-export function createDebugView(simulateFailure, beforeOpen) {
+// Shorts keeps its own run here. The other tabs hand over theirs through `other`, which is empty while Shorts is selected.
+export function createDebugView({ simulateFailure, beforeOpen, article, other }) {
   const panel = $('debug-panel');
+  const bar = $('debug-bar');
   const reader = $('reader-body');
   const trigger = $('debug-toggle');
-  const menu = $('debug-menu');
-  const switchView = $('debug-switch');
   const simulate = $('debug-simulate');
   const reports = new Map();
-  let simulated, active, started, readerScroll = 0, debugScroll = 0, revealError = false;
-  $('debug-schema').textContent = JSON.stringify(responseSchema, null, 2);
+  let simulated, active, started, startedAt, duration, outcome, model, notes, readerScroll = 0, revealError = false, openAll, tab = '', copyTimer;
+  const panelScroll = new Map();
+  const schema = codeBlock($('debug-schema-slot'), 'Gemini response JSON Schema');
+  schema.pre.id = 'debug-schema';
+  schema.show(JSON.stringify(requestSchema, null, 2));
   $('debug-pricing').href = pricingPage;
   $('debug-usage').href = usagePage;
+  showMessage($('debug-about'), 'info', 'Shows the latest run only. Output stays in this reader’s memory and may contain information from the article.');
+  showMessage($('debug-status'), 'info', 'No run yet.');
+  legend($('debug-legend'));
 
   function tally() {
     const costs = [...reports.values()].map(({ cost }) => cost);
     const cost = simulated ? 'Not applicable (simulation)' : active ? 'Pending' : costs.length && costs.every(Number.isFinite)
       ? formatCost(costs.reduce((total, value) => total + value, 0)) : 'Unavailable';
-    $('debug-total').textContent = active ? 'Total elapsed: In progress'
-      : `Total elapsed: ${milliseconds(performance.now() - started)} · Combined estimate: ${cost}`;
+    if (active) showMessage($('debug-total'), 'progress', 'Total elapsed: In progress');
+    else showMessage($('debug-total'), 'detail', `Total elapsed: ${elapsed(duration)} · Combined estimate: ${cost}`, { icon: 'time' });
   }
 
   function createAttempt(attempt) {
     const section = add($('debug-attempts'), 'section', '', 'debug-attempt');
     section.dataset.attempt = attempt;
     add(section, 'h2', `Attempt ${attempt}${simulated ? ' · Simulated' : ''}`);
-    const timing = add(section, 'p', '', 'hint debug-timing');
-    const usage = add(section, 'p', '', 'hint debug-tokens');
-    const price = add(section, 'p', '', 'hint debug-cost');
+    const timing = add(section, 'p', '', 'debug-timing');
+    const usage = add(section, 'p', '', 'debug-tokens');
+    const price = add(section, 'p', '', 'debug-cost');
     const rate = add(section, 'p', '', 'hint');
     const retry = add(section, 'p', '', 'debug-retry');
     retry.hidden = true;
     const prompt = createPromptView(section, attempt, simulated);
-    const validation = add(section, 'details', '', 'options');
+    const thinking = addStep(section, 'thinking', 'Gemini', 'Thinking summary', 'debug-thinking');
+    thinking.details.hidden = true;
+    const thought = codeBlock(thinking.details, `attempt ${attempt} thinking summary`);
+    const { details: output } = addStep(section, simulated ? 'plugin' : 'model', simulated ? 'FlipShorts' : 'Gemini', simulated ? 'Full fixture answer' : 'Full model answer');
+    const checked = addStep(section, 'plugin', 'FlipShorts', 'Validation rules and results');
+    const validation = checked.details;
     validation.open = true;
-    add(validation, 'summary', 'Validation rules and results');
     const results = Object.fromEntries(Object.entries(checkNames).map(([key, label]) => {
       const item = add(validation, 'div', '', 'debug-check');
       const header = add(item, 'div', '', 'debug-check-header');
@@ -165,112 +186,168 @@ export function createDebugView(simulateFailure, beforeOpen) {
       add(rule, 'strong', `${label}: `);
       rule.append(validationRules[key]);
     }
-    const output = add(section, 'details', '', 'options');
-    add(output, 'summary', simulated ? 'Full fixture answer' : 'Full model answer');
     const captureStatus = add(output, 'p', '', 'hint debug-capture');
     const controls = add(output, 'div', '', 'json-view-options');
     const answerNote = add(controls, 'p', '', 'hint debug-answer-note');
     const mode = add(controls, 'button', 'Raw JSON', 'json-mode debug-answer-mode');
     mode.type = 'button';
     mode.setAttribute('aria-label', `Raw JSON for attempt ${attempt}`);
-    const answer = add(output, 'pre', '', 'debug-raw debug-answer');
-    answer.id = `debug-answer-${attempt}`;
-    answer.tabIndex = 0;
-    answer.setAttribute('aria-label', `Answer text, attempt ${attempt}`);
-    mode.setAttribute('aria-controls', answer.id);
-    const item = { timing, usage, price, rate, retry, prompt, answer, captureStatus, answerNote, mode, results, cost: null };
+    const answer = codeBlock(output, `attempt ${attempt} answer JSON`, 'debug-answer');
+    answer.pre.id = `debug-answer-${attempt}`;
+    answer.pre.setAttribute('aria-label', `Answer text, attempt ${attempt}`);
+    mode.setAttribute('aria-controls', answer.pre.id);
+    const item = { timing, usage, price, rate, retry, prompt, thinking, thought, checked, answer, captureStatus, answerNote, mode, results, cost: null,
+      steps: [prompt.details, thinking.details, output, validation], at: performance.now() - started };
+    if (openAll !== undefined) for (const step of item.steps) step.open = openAll;
     mode.addEventListener('click', () => {
       item.rawMode = !item.rawMode;
       showAnswer(item);
-      answer.scrollTo(0, 0);
+      answer.pre.scrollTo(0, 0);
     });
     reports.set(attempt, item);
     return item;
   }
 
-  function toggleView() {
-    if (panel.hidden) readerScroll = reader.scrollTop;
-    else debugScroll = panel.scrollTop;
-    panel.hidden = !panel.hidden;
-    reader.hidden = !panel.hidden;
-    switchView.textContent = panel.hidden ? 'Open debug view' : 'Back to reader';
-    if (panel.hidden) {
-      reader.scrollTop = readerScroll;
-      if (revealError && !$('request-status').hidden) $('request-status').focus();
-      else trigger.focus({ preventScroll: true });
-      revealError = false;
-    } else {
-      panel.scrollTop = debugScroll;
-      $('debug-heading').focus({ preventScroll: true });
+  function thinkingText({ summary, cut, tokens }) {
+    return [summary?.trim() || (active ? 'Waiting for Gemini…' : 'Gemini sent no thinking summary for this call.'), cut ? '[Cut at 20,000 characters.]' : '',
+      Number.isInteger(tokens) ? `Thinking tokens: ${tokens.toLocaleString('en-US')}` : active ? '' : 'Thinking tokens: not reported'].filter(Boolean).join('\n\n');
+  }
+  function showThinking(item) {
+    item.thinking.details.hidden = !notes || simulated || !item.prompt.launched;
+    if (!item.thinking.details.hidden) item.thought.show(thinkingText(item), false);
+  }
+
+  function shortsRun() {
+    if (startedAt === undefined) return null;
+    const steps = [];
+    let usage = {}, cost = 0;
+    for (const [attempt, item] of reports) {
+      const { report, prompt } = item;
+      const actor = simulated ? 'FlipShorts' : 'Gemini';
+      const kind = simulated ? 'plugin' : 'model';
+      const end = item.at + (report?.elapsedMs ?? 0);
+      usage = addUsage(usage, report?.usage);
+      cost = Number.isFinite(cost) && Number.isFinite(report?.cost) ? cost + report.cost : NaN;
+      if (prompt.launched) steps.push({ kind, actor, title: `Attempt ${attempt} · Request JSON`, ms: item.at, text: prompt.text,
+        note: item.retry.hidden ? '' : item.retry.textContent });
+      if (!item.thinking.details.hidden) steps.push({ kind: 'thinking', actor, title: `Attempt ${attempt} · Thinking summary`, ms: end, text: thinkingText(item) });
+      if (report) steps.push({ kind, actor, title: `Attempt ${attempt} · Response and metrics`, ms: end,
+        note: [item.timing, item.usage, item.price, item.captureStatus].map(({ textContent }) => textContent).filter(Boolean).join('\n'), text: item.formatted ?? item.captureText ?? '' });
+      const checks = Object.entries(item.results).map(([key, { label, detail }]) => `${checkNames[key]}: ${label.textContent}${detail.textContent ? ` (${detail.textContent})` : ''}`);
+      steps.push({ kind: item.checked.details.dataset.kind, actor: 'FlipShorts', title: `Attempt ${attempt} · Validation`, ms: end, text: checks.join('\n') });
+    }
+    if (outcome) steps.push({ kind: outcome.kind === 'error' ? 'error' : 'plugin', actor: 'FlipShorts', title: 'Run ended', ms: duration, text: outcome.text });
+    return runText({ tab: 'Shorts please!', title: simulated ? 'Local test fixture' : article()?.title, url: simulated ? 'None (local simulation)' : article()?.source,
+      model: simulated ? 'None (local simulation)' : model, started: startedAt, duration, usage, cost: simulated ? NaN : cost, outcome: outcome?.text, notes: notes || simulated, steps });
+  }
+
+  async function copyRun() {
+    const text = (other() ?? { text: shortsRun }).text();
+    const box = $('debug-copy-box');
+    box.hidden = true;
+    const report = (kind, message) => {
+      clearTimeout(copyTimer);
+      showMessage($('debug-copy-note'), kind, message);
+      if (kind !== 'error') copyTimer = setTimeout(() => showMessage($('debug-copy-note'), 'info'), 2500);
+    };
+    if (!text) {
+      report('info', 'There’s no run to copy yet.');
+      return;
+    }
+    if (await copyText(text)) {
+      report('detail', 'Full run copied.');
+      return;
+    }
+    report('error', 'Chrome blocked copying here. The full run is below: press Ctrl+C to copy the selected text.');
+    box.hidden = false;
+    box.value = text;
+    panel.scrollTop = 0;
+    box.focus();
+    box.select();
+  }
+  function setAll(open) {
+    const steps = other();
+    if (steps) steps.setAll(open);
+    else {
+      openAll = open;
+      for (const item of reports.values()) for (const step of item.steps) step.open = open;
     }
   }
 
-  function showMenu(show, restoreFocus = false) {
-    menu.hidden = !show;
-    trigger.setAttribute('aria-expanded', String(show));
-    if (restoreFocus) trigger.focus({ preventScroll: true });
+  function toggleView() {
+    const opening = panel.hidden;
+    if (opening) {
+      beforeOpen();
+      readerScroll = reader.scrollTop;
+    }
+    else panelScroll.set(tab, panel.scrollTop);
+    panel.hidden = bar.hidden = !opening;
+    reader.hidden = opening;
+    if (opening) panel.scrollTop = panelScroll.get(tab) ?? 0;
+    trigger.setAttribute('aria-pressed', String(opening));
+    trigger.setAttribute('aria-label', opening ? 'Close debug' : 'Open debug');
+    trigger.title = opening ? 'Close debug' : 'Open debug';
+    showMessage($('debug-copy-note'), 'info');
+    $('debug-copy-box').hidden = true;
+    if (opening) {
+      $('debug-heading').focus({ preventScroll: true });
+      return;
+    }
+    reader.scrollTop = readerScroll;
+    if (revealError && !$('request-status').hidden) $('request-status').focus();
+    else trigger.focus({ preventScroll: true });
+    revealError = false;
   }
-
-  function focusItem(last = false) {
-    (last && !simulate.disabled ? simulate : switchView).focus();
-  }
-
-  function openMenu(last = false) {
-    beforeOpen();
-    showMenu(true);
-    focusItem(last);
-  }
-
-  trigger.addEventListener('click', () => menu.hidden ? openMenu() : showMenu(false, true));
-  trigger.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    event.stopPropagation();
-    openMenu(event.key === 'ArrowUp');
-  });
-  menu.addEventListener('keydown', (event) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    focusItem(event.key === 'End' || (event.key.startsWith('Arrow') && document.activeElement === switchView));
-  });
-  document.addEventListener('keydown', (event) => {
-    if (menu.hidden || event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    showMenu(false, true);
-  });
-  document.addEventListener('focusin', (event) => {
-    if (!menu.hidden && event.target !== trigger && !menu.contains(event.target)) showMenu(false);
-  });
-  document.addEventListener('pointerdown', (event) => {
-    if (!menu.hidden && !trigger.contains(event.target) && !menu.contains(event.target)) showMenu(false, menu.contains(document.activeElement));
-  });
-  window.addEventListener('blur', () => { if (!menu.hidden) showMenu(false); });
-  switchView.addEventListener('click', () => {
-    showMenu(false);
-    toggleView();
-  });
-  simulate.addEventListener('click', (event) => {
-    showMenu(false, true);
-    simulateFailure(event);
-  });
+  trigger.addEventListener('click', toggleView);
+  $('debug-back').addEventListener('click', toggleView);
+  $('debug-expand').addEventListener('click', () => setAll(true));
+  $('debug-collapse').addEventListener('click', () => setAll(false));
+  $('debug-copy').addEventListener('click', copyRun);
+  simulate.addEventListener('click', simulateFailure);
 
   return {
     get open() { return !panel.hidden; },
-    showReader() {
-      showMenu(false);
-      if (!panel.hidden) toggleView();
+    // Where the reader is, or will return to when Debug closes.
+    get readerScroll() { return panel.hidden ? reader.scrollTop : readerScroll; },
+    set readerScroll(value) {
+      if (panel.hidden) reader.scrollTop = value;
+      else readerScroll = value;
+    },
+    // Called before a tab's Debug content is swapped in, and again after it to restore that tab's place.
+    showTab(name) {
+      if (name === tab) {
+        panel.scrollTop = panelScroll.get(tab) ?? 0;
+        return;
+      }
+      if (!panel.hidden) panelScroll.set(tab, panel.scrollTop);
+      tab = name;
+      $('debug-tab').textContent = name;
+      showMessage($('debug-copy-note'), 'info');
+      $('debug-copy-box').hidden = true;
+    },
+    settings(event) {
+      if (!active) return;
+      ({ model, notes } = event);
+      showMessage($('debug-notes'), 'info', notes || simulated ? '' : notesOff);
+    },
+    thinking(attempt, { text, cut }) {
+      const item = reports.get(attempt);
+      if (!active || !item) return;
+      Object.assign(item, { summary: text, cut });
+      showThinking(item);
     },
     start(isSimulated) {
       simulated = isSimulated;
       active = true;
       started = performance.now();
-      debugScroll = 0;
+      startedAt = new Date();
+      duration = outcome = model = undefined;
+      notes = false;
       revealError = false;
       reports.clear();
       $('debug-attempts').replaceChildren();
-      $('debug-status').textContent = simulated ? 'Running local simulation…' : 'Request in progress…';
+      showMessage($('debug-notes'), 'info');
+      showMessage($('debug-status'), 'progress', simulated ? 'Running local simulation…' : 'Request in progress…');
       simulate.disabled = true;
       $('cancel-debug').hidden = false;
       tally();
@@ -279,33 +356,41 @@ export function createDebugView(simulateFailure, beforeOpen) {
       if (active && !reports.has(attempt)) createAttempt(attempt);
     },
     request(attempt, body) {
-      if (active) reports.get(attempt)?.prompt.capture(body);
+      const item = active && reports.get(attempt);
+      if (!item) return;
+      item.at = performance.now() - started;
+      item.prompt.capture(body);
+      showThinking(item);
     },
     report(attempt, report) {
       if (!active || report.simulated !== simulated || typeof report.capture?.text !== 'string' ||
           report.capture.text.length > answerLimit || !report.checks) return;
       const item = reports.get(attempt) ?? createAttempt(attempt);
       item.cost = report.cost;
-      item.timing.textContent = `${report.model ?? 'Local fixture'} · Elapsed: ${report.elapsedMs == null ? 'In progress' : milliseconds(report.elapsedMs)} · Response headers: ${milliseconds(report.responseMs)} · First draft: ${milliseconds(report.firstDraftMs)} · First card: ${milliseconds(report.firstCardMs)}`;
+      item.report = report;
+      showMessage(item.timing, 'detail', `${report.model ?? 'Local fixture'} · Elapsed: ${report.elapsedMs == null ? 'In progress' : elapsed(report.elapsedMs)} · Response headers: ${elapsed(report.responseMs)} · First draft: ${elapsed(report.firstDraftMs)} · First card: ${elapsed(report.firstCardMs)}`, { icon: 'time' });
       const counts = Object.entries(usageFields).flatMap(([key, label]) => Number.isInteger(report.usage?.[key])
         ? [`${label}: ${report.usage[key].toLocaleString()}`] : []);
-      item.usage.textContent = simulated ? 'Gemini token usage: Not applicable (simulation)'
-        : counts.length ? `Gemini tokens${report.usageFinal ? '' : ' (not final)'} · ${counts.join(' · ')}` : 'Gemini token usage: Not reported';
-      item.price.textContent = `Attempt estimate: ${simulated ? 'Not applicable (simulation)' : report.elapsedMs == null ? 'Pending'
-        : Number.isFinite(report.cost) ? formatCost(report.cost) : 'Unavailable'}`;
+      showMessage(item.usage, 'detail', simulated ? 'Gemini token usage: Not applicable (simulation)'
+        : counts.length ? `Gemini tokens${report.usageFinal ? '' : ' (not final)'} · ${counts.join(' · ')}` : 'Gemini token usage: Not reported', { icon: 'count' });
+      showMessage(item.price, 'detail', `Attempt estimate: ${simulated ? 'Not applicable (simulation)' : report.elapsedMs == null ? 'Pending'
+        : Number.isFinite(report.cost) ? formatCost(report.cost) : 'Unavailable'}`, { icon: 'cost' });
+      item.tokens = report.usage?.thoughtsTokenCount;
+      showThinking(item);
       item.rate.hidden = !report.rates;
       if (report.rates) {
         const usd = (value) => `$${(value / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
         const { input, cached, output } = report.rates;
         item.rate.textContent = `USD per 1M tokens: ${usd(input)} standard input, ${usd(cached)} cached input, ${usd(output)} answer and thinking.`;
       }
+      showMessage(item.retry, 'notice', report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : item.prompt.launched
+        ? ' included in request' : ' (not dispatched)'}: ${report.retry}` : report.retryNote ?? '', { icon: 'wait' });
       item.retry.hidden = !report.retry && !report.retryNote;
-      item.retry.textContent = report.retry ? `Retry instruction${simulated ? ' (local fixture only)' : item.prompt.launched
-        ? ' included in request' : ' (not dispatched)'}: ${report.retry}` : report.retryNote ?? '';
-      if (report.retryNote) $('debug-status').textContent = 'Retrying the same Gemini request after HTTP 503…';
+      if (report.retryNote) showMessage($('debug-status'), 'notice', 'Retrying the same Gemini request after HTTP 503…', { icon: 'wait' });
       for (const [key, element] of Object.entries(item.results)) {
         showCheck(element, report.checks[key]);
       }
+      item.checked.setKind(Object.values(item.results).some(({ badge }) => badge.dataset.status === 'fail') ? 'error' : 'plugin');
       const { text, truncated } = report.capture;
       const complete = report.complete && !truncated;
       item.captureStatus.textContent = truncated ? `Capture truncated at ${answerLimit.toLocaleString()} UTF-16 code units.`
@@ -326,11 +411,13 @@ export function createDebugView(simulateFailure, beforeOpen) {
       showAnswer(item);
     },
     retryWait() {
-      if (active) $('debug-status').textContent = 'Gemini returned HTTP 503 before streaming. Waiting briefly before one retry…';
+      if (active) showMessage($('debug-status'), 'notice', 'Gemini returned HTTP 503 before streaming. Waiting briefly before one retry…', { icon: 'wait' });
     },
-    finish(message, succeeded) {
+    finish(message, kind) {
       if (!active) return;
+      const succeeded = kind === 'detail';
       active = false;
+      duration = performance.now() - started;
       revealError = !panel.hidden && !succeeded;
       for (const item of reports.values()) {
         item.prompt.finish();
@@ -343,10 +430,12 @@ export function createDebugView(simulateFailure, beforeOpen) {
             : 'Formatting unavailable: no answer text captured.';
           showAnswer(item);
         }
-        if (item.price.textContent.endsWith('Pending')) item.price.textContent = 'Attempt estimate: Unavailable';
+        if (item.price.textContent.endsWith('Pending')) showMessage(item.price, 'detail', 'Attempt estimate: Unavailable', { icon: 'cost' });
+        showThinking(item);
       }
-      $('debug-status').textContent = succeeded ? 'Verified — the completed edition passed all checks.'
-        : `${simulated ? 'Simulated failure — ' : ''}${message}${reports.size ? '' : ' No validation ran.'}`;
+      outcome = { kind, text: succeeded ? 'Verified — the completed edition passed all checks.'
+        : `${simulated ? 'Simulated failure — ' : ''}${message}${reports.size ? '' : ' No validation ran.'}` };
+      showMessage($('debug-status'), kind, outcome.text);
       simulate.disabled = false;
       $('cancel-debug').hidden = true;
       tally();

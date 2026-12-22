@@ -18,8 +18,14 @@ export class DeckStream {
   #truncated = false;
   #formed = 0;
   #languageTag;
+  #cardProblem;
+  #cardsEnd;
+  #settled = false;
 
-  constructor(emit) { this.emit = emit; }
+  constructor(emit, validateCard = cardProblem) {
+    this.emit = emit;
+    this.#cardProblem = validateCard;
+  }
 
   #fail(problem = 'JSON syntax') {
     this.#problem = problem;
@@ -52,6 +58,8 @@ export class DeckStream {
         if (context.keys.has(token.value)) return this.#fail('duplicate JSON field');
         context.keys.add(token.value);
         context.key = token.value;
+        // Everything the deck needs comes before followUp.
+        if (this.#stack.length === 1 && token.value === 'followUp' && this.#cardsEnd !== undefined) this.#settled = true;
         context.state = 'colon';
       } else if (token.languageTag) {
         this.#languageTag = token.value;
@@ -96,6 +104,7 @@ export class DeckStream {
   #close(context) {
     this.#stack.pop();
     const { path } = context;
+    if (path.length === 1 && path[0] === 'cards') this.#cardsEnd = this.#offset + 1;
     if (path.length !== 2 || !isCard(path)) return;
     const raw = this.#text.slice(context.start, this.#offset + 1);
     let card;
@@ -105,7 +114,7 @@ export class DeckStream {
       if (error instanceof SyntaxError) return this.#fail();
       throw error;
     }
-    const problem = cardProblem(card, `$.cards[${path[1]}]`);
+    const problem = this.#cardProblem(card, `$.cards[${path[1]}]`);
     if (problem) return this.#fail(problem);
     this.#flush();
     this.#formed++;
@@ -174,6 +183,11 @@ export class DeckStream {
     return { text: this.#text, truncated: this.#truncated };
   }
 
+  // True once all cards have arrived and only the suggested searches remain.
+  get settled() {
+    return this.#settled;
+  }
+
   canKeepPreview(language) {
     if (!this.#formed) return false;
     if (!this.#truncated) {
@@ -188,16 +202,19 @@ export class DeckStream {
   }
 
   finish(language, checks = {}) {
-    const streamProblem = this.#problem ?? (!this.#root || this.#stack.length || this.#token ? 'incomplete JSON' : null);
+    const streamProblem = this.#settled ? null : this.#problem ?? (!this.#root || this.#stack.length || this.#token ? 'incomplete JSON' : null);
     checks.incremental = streamProblem ? `Failed — ${streamProblem}; ${this.#formed} cards validated before it.`
       : `Passed — ${this.#formed} cards validated during streaming.`;
-    if (this.#truncated) {
+    if (this.#truncated && !this.#settled) {
       checks.parse = 'Skipped — answer exceeded the capture and parse limit.';
       return { problem: 'answer length' };
     }
-    let deck;
+    let deck, followUp;
     try {
-      deck = JSON.parse(this.#text);
+      deck = JSON.parse(this.#settled ? `${this.#text.slice(0, this.#cardsEnd)}}` : this.#text);
+      if (this.#settled) {
+        try { ({ followUp } = JSON.parse(this.#text)); } catch { /* A broken followUp leaves the cards as they are. */ }
+      }
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       checks.parse = 'Failed — invalid or incomplete JSON.';
@@ -210,6 +227,6 @@ export class DeckStream {
     const localError = localDeckProblem(deck, language);
     checks.local = localError ? `Failed — ${localError}` : 'Passed';
     const problem = localError ?? streamProblem;
-    return problem ? { problem } : { deck };
+    return problem ? { problem } : { deck, ...(followUp === undefined ? {} : { followUp }) };
   }
 }

@@ -1,0 +1,586 @@
+import { add, seconds, showMessage, showStart } from './messages.js';
+import { createNote } from './notes.js';
+import { createSearchEditor } from './search-editor.js';
+import { addUsage, createSteps, legend, notesOff, runText } from './steps.js';
+import { publicSource } from './tinysearch.js';
+
+function button(parent, text, action, className = '') {
+  const control = add(parent, 'button', text, className);
+  control.type = 'button';
+  control.addEventListener('click', action);
+  return control;
+}
+
+export function citationButton(control) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', 'm6 12 6 6 8-8-6-6zM10 16l-4 4H3l3-3m5-9 5 5M3 21h16');
+  svg.append(path);
+  control.append(svg);
+  control.setAttribute('aria-label', 'Highlight the cites');
+  control.title = 'Highlight the cites';
+  return control;
+}
+
+function dateLabel(date) {
+  return new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00Z`));
+}
+
+export function renderWorkflow(target, kind, result, highlight) {
+  target.replaceChildren();
+  const timeline = kind === 'catchup';
+  if (!result.cards.length) return;
+  const jumps = add(target, 'nav', '', 'workflow-jumps');
+  jumps.setAttribute('aria-label', 'Jump to a card');
+  jumps.hidden = result.cards.length < 3;
+  const list = add(target, 'ol', '', timeline ? 'workflow-timeline' : 'workflow-cards');
+  if (timeline) {
+    const origin = add(list, 'li', '', 'workflow-origin');
+    add(origin, 'span', `ORIGINAL ARTICLE · ${dateLabel(result.published)}`, 'workflow-tag');
+    add(origin, 'p', result.title);
+  }
+  for (const [i, card] of result.cards.entries()) {
+    const item = add(list, 'li', '', 'workflow-card');
+    const meta = add(item, 'div', '', 'workflow-meta');
+    const number = String(i + 1).padStart(2, '0');
+    add(meta, 'span', timeline
+      ? `${number} · ${card.eventDate ? `EVENT ${dateLabel(card.eventDate)}` : `REPORTED ${dateLabel(card.sourceDate)}`}`
+      : `${number} · ${card.ids.length} ${card.ids.length === 1 ? 'COMMENT' : 'COMMENTS'}`, 'workflow-tag');
+    const cites = timeline ? [] : card.citations ?? [];
+    const onPage = cites.filter(({ url }) => !url);
+    const linked = cites.filter(({ url }) => url && URL.canParse(url) && /^https?:$/.test(new URL(url).protocol));
+    if (!timeline && (onPage.length || !linked.length)) {
+      citationButton(button(meta, '', (event) => {
+        if (event.isTrusted) highlight(onPage, linked.length);
+      }, 'icon'));
+    }
+    const title = add(item, 'h2', card.heading);
+    title.tabIndex = -1;
+    title.dir = 'auto';
+    const copy = add(item, 'p', card.copy);
+    copy.dir = 'auto';
+    if (timeline) {
+      const source = publicSource(card.url);
+      if (source) {
+        const link = add(item, 'a', 'Read source ↗', 'source-link');
+        link.href = source.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
+      add(item, 'span', ` · Source published: ${dateLabel(card.sourceDate)}`, 'hint');
+    }
+    if (linked.length) {
+      // These comments are not in this document, so they are linked rather than highlighted.
+      const sources = add(item, 'p', 'Cited on the comments page:', 'hint workflow-elsewhere');
+      for (const { id, url } of linked) {
+        const link = add(sources, 'a', `${id} ↗`);
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.setAttribute('aria-label', `Open cited comment ${id} in a new tab`);
+      }
+    }
+    if (!jumps.hidden) button(jumps, `${number} ${card.keyword}`, () => {
+      title.focus({ preventScroll: true });
+      item.scrollIntoView({ block: 'nearest' });
+    });
+  }
+}
+
+const descriptions = {
+  catchup: {
+    title: 'What happened next?',
+    help: 'Gemini reads this article and suggests what to look for. When you select Search, TinyFish searches the web and Gemini writes a timeline from the dated results.',
+    action: 'Search with TinyFish',
+    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. Comments are not sent. TinyFish gets only your searches and the dates, and only when you select Search. Each service uses its own key and may charge separately.'
+  },
+  comments: {
+    title: 'What are readers saying?',
+    help: 'See distinct views from this discussion. When you summarize, FlipShorts tries supported same-page buttons and the article’s own comments page to find more.',
+    action: 'Summarize comments',
+    disclosure: 'Only use public discussions. Readable comment text goes to Gemini; cross-origin embeds and hidden comments are not included. This is not a poll.'
+  }
+};
+
+const didNotFinish = ({ failedSearches }) => failedSearches ? ` ${failedSearches.length} ${failedSearches.length === 1 ? 'search' : 'searches'} did not finish: ${failedSearches.join('; ')}.` : '';
+const activityOrder = ['date', 'search', 'refine', 'refined', 'evidence', 'write'];
+
+function activityText({ stage, data }) {
+  switch (stage) {
+    case 'date-start': return 'FlipShorts · Checking the original publication date…';
+    case 'date-done': return `FlipShorts · Looking for updates from ${data.output.earliestInclusive} through ${data.output.latestInclusive}.`;
+    case 'search-start': return 'TinyFish · Searching the web for dated sources…';
+    case 'search-done': return `TinyFish · Web search finished: ${data.output.count} usable dated ${data.output.count === 1 ? 'source' : 'sources'} from ${data.output.searches} ${data.output.searches === 1 ? 'search' : 'searches'}.${didNotFinish(data.output)}`;
+    case 'refine-skip': return `Gemini · Chose to use these results: ${data.reason}`;
+    case 'refine-start': return `Gemini · Asked for one more search${data.searches.length ? ` (${data.searches.join('; ')})` : ', but its phrases could not be used'}: ${data.reason}`;
+    case 'refine-done': return `TinyFish · Second round finished: ${data.output.count} new ${data.output.count === 1 ? 'source' : 'sources'}.${didNotFinish(data.output)}`;
+    case 'search-error': return 'TinyFish · Web search did not finish.';
+    case 'evidence-start': return 'FlipShorts · Checking source dates and references…';
+    case 'evidence-done': return `FlipShorts · Checked ${data.output.selected.length} selected ${data.output.selected.length === 1 ? 'source' : 'sources'}.`;
+    case 'write-start': return 'Gemini · Writing the timeline from the checked sources…';
+    case 'write-done': return `FlipShorts · Validated ${data.retainedCards} timeline ${data.retainedCards === 1 ? 'card' : 'cards'}.`;
+    default: return '';
+  }
+}
+
+const tabNames = { shorts: 'Shorts please!', catchup: 'Catch me up since...', comments: 'Kya bolti public?' };
+
+export function startWorkflowView({ article, highlight, openSettings, motion, debug: debugView, shorts }) {
+  const get = (id) => document.getElementById(id);
+  const tabs = get('reader-tabs');
+  tabs.hidden = false;
+  const buttons = [...tabs.querySelectorAll('button')];
+  const debug = get('workflow-debug');
+  let selected = 'shorts';
+  let port;
+  let replay;
+  let dateNote;
+  const scroll = {};
+  const views = {};
+
+  function stopReplay() {
+    if (!replay) return;
+    clearTimeout(replay.timer);
+    const { view } = replay;
+    replay.entry?.removeAttribute('aria-current');
+    view.play.textContent = 'Replay recorded workflow';
+    view.debugReplay.textContent = 'Replay recorded workflow';
+    if (view.activity) {
+      clearActivity(view);
+      for (const event of view.trace.events) present(view, event, false);
+    }
+    view.preview.hidden = true;
+    replay = undefined;
+    showNote(view);
+    setStatus(view, view.final.kind, view.final.text);
+  }
+  function setStatus(view, kind, text, options) {
+    showMessage(view.status, kind, text, options);
+    showMessage(view.debugStatus, kind, text);
+  }
+  // The note belongs to the cards on screen, so a rerun does not replace it until its own cards arrive.
+  function showNote(view) {
+    const { notes, missing } = view.savedNote ?? view;
+    view.note.show(notes, missing);
+  }
+  function clearActivity(view) {
+    if (!view.activity) return;
+    view.steps.replaceChildren();
+    view.activity.hidden = true;
+    view.requestFocus.hidden = true;
+    view.requestFocus.textContent = '';
+    view.sentSearches = [];
+  }
+  function present(view, event, showDraft = true) {
+    if (event.stage === 'reasoning' && replay?.view === view) {
+      replay.notes.push({ turn: event.data.turn, text: event.data.summary, cut: event.data.cut });
+      view.note.show(replay.notes);
+    }
+    if (view.activity) {
+      if (showDraft) view.activity.open = true;
+      const text = activityText(event);
+      if (text) {
+        // The decision to search again and its result are separate lines.
+        const step = event.stage === 'refine-done' ? 'refined' : event.stage.split('-')[0];
+        let entry = view.steps.querySelector(`[data-step="${step}"]`);
+        if (!entry) {
+          entry = add(view.steps, 'li');
+          entry.dataset.step = step;
+          const later = [...view.steps.children].find((other) => activityOrder.indexOf(other.dataset.step) > activityOrder.indexOf(step));
+          if (later) later.before(entry);
+        }
+        entry.toggleAttribute('data-pending', event.stage.endsWith('-start') && step !== 'refine');
+        entry.textContent = text;
+        view.activity.hidden = false;
+      }
+      if (event.stage === 'outcome') {
+        const pending = view.steps.querySelector('[data-pending]');
+        if (pending) {
+          pending.removeAttribute('data-pending');
+          pending.append(' (Stopped before completion.)');
+        }
+      }
+      if (event.stage === 'search-request') {
+        view.sentSearches.push(event.data.topic);
+        view.requestFocus.textContent = `Searches sent to TinyFish: ${view.sentSearches.join('; ')}`;
+        view.requestFocus.hidden = false;
+      }
+      if (showDraft && event.stage === 'draft' && event.data.draft) {
+        const { number, heading, copy } = event.data.draft;
+        view.draftLabel.textContent = `Gemini · Live draft card ${number} (unverified)`;
+        view.draftHeading.textContent = heading ?? '';
+        view.draftCopy.textContent = copy ?? '';
+        view.preview.hidden = false;
+        view.activity.hidden = false;
+      }
+    } else if (showDraft && event.stage === 'draft') {
+      view.preview.hidden = false;
+      view.preview.textContent = event.data.text.slice(-1800);
+    }
+  }
+  function trace(view, event) {
+    view.trace.add(event);
+    if (event.kind === 'model') view.called = true;
+    if (event.stage === 'reasoning') {
+      view.notes.push({ turn: event.data.turn, text: event.data.summary, cut: event.data.cut });
+      showNote(view);
+    }
+    present(view, event);
+  }
+  function play(view, diagnostic = false) {
+    if (replay) {
+      stopReplay();
+      return;
+    }
+    const recorded = !diagnostic && !view.restored.hidden ? view.savedRecords : view.trace.events;
+    // The theme call happened before the run, so it is not part of the replay.
+    const original = recorded.filter(({ early }) => !early);
+    if (!original.length || port) return;
+    if (!motion()) {
+      setStatus(view, 'info', `${view.final.text} Recorded steps are available in Debug; motion is disabled.`);
+      return;
+    }
+    view.play.textContent = 'Stop replay';
+    view.debugReplay.textContent = 'Stop replay';
+    clearActivity(view);
+    view.preview.hidden = true;
+    view.note.show();
+    const running = { view, notes: [] };
+    replay = running;
+    let i = 0;
+    const tick = () => {
+      if (replay !== running) return;
+      const item = original[i];
+      running.entry?.removeAttribute('aria-current');
+      running.entry = recorded === view.trace.events ? view.trace.entryFor(item) : undefined;
+      i++;
+      running.entry?.setAttribute('aria-current', 'step');
+      if (running.entry?.isConnected && !get('debug-panel').hidden) running.entry.scrollIntoView({ block: 'nearest' });
+      const timerLabel = `Replay · +${seconds(item.ms)} · ${item.label}`;
+      if (view.activity) {
+        showMessage(view.status, 'progress', item.stage === 'outcome' ? `Replay ended · ${item.data.message}` : 'Replaying recorded steps. No new requests.');
+        showMessage(view.debugStatus, 'progress', timerLabel);
+      } else setStatus(view, 'progress', timerLabel);
+      present(view, item);
+      if (i < original.length) running.timer = setTimeout(tick, Math.min(1400, Math.max(12, original[i].ms - item.ms)));
+      else running.timer = setTimeout(stopReplay, 650);
+    };
+    tick();
+  }
+  function select(kind) {
+    if (get('app').dataset.readerTab === kind) return;
+    if (selected !== kind) {
+      stopReplay();
+      scroll[selected] = debugView.readerScroll;
+    }
+    debugView.showTab(tabNames[kind]);
+    selected = kind;
+    get('app').dataset.readerTab = kind;
+    for (const control of buttons) {
+      const active = control.dataset.tab === kind;
+      control.tabIndex = active ? 0 : -1;
+      control.setAttribute('aria-selected', String(active));
+      get(control.getAttribute('aria-controls')).hidden = !active;
+    }
+    get('shorts-debug').hidden = kind !== 'shorts';
+    debug.hidden = kind === 'shorts';
+    if (views[kind]) debug.replaceChildren(views[kind].debug);
+    debugView.showTab(tabNames[kind]);
+    debugView.readerScroll = scroll[kind] ?? 0;
+    if (kind === 'catchup') suggest();
+  }
+  for (const control of buttons) control.addEventListener('click', () => select(control.dataset.tab));
+  tabs.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const current = buttons.findIndex((control) => control.dataset.tab === selected);
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    select(buttons[index].dataset.tab);
+    buttons[index].focus();
+  });
+  for (const [kind, labels] of Object.entries(descriptions)) {
+    const panel = get(`${kind}-panel`);
+    const head = add(panel, 'header', '', 'workflow-head');
+    add(head, 'p', kind === 'catchup' ? 'FOLLOW-UP / PUBLIC SOURCES' : 'DISCUSSION / THIS PAGE', 'eyebrow');
+    add(head, 'h1', labels.title);
+    add(head, 'p', labels.help, 'hint');
+    let editor;
+    if (kind === 'catchup') {
+      dateNote = add(head, 'p', 'Finding the original publication date…', 'hint');
+      dateNote.id = 'catchup-original-date';
+      editor = createSearchEditor(panel, { describedBy: `${dateNote.id} ${kind}-status`, retry: () => suggest(true) });
+    }
+    const controls = add(panel, 'div', '', 'workflow-controls');
+    const saved = add(controls, 'div', '', 'page-result-status');
+    saved.hidden = true;
+    saved.setAttribute('aria-live', 'polite');
+    add(saved, 'span', 'Saved for this page', 'saved-badge');
+    const restored = add(saved, 'span', 'Restored without new requests.', 'hint');
+    restored.hidden = true;
+    const start = button(controls, labels.action, (event) => {
+      if (event.isTrusted) run(kind);
+    }, 'primary');
+    const cancel = button(controls, 'Cancel', () => views[kind].cancelRun?.());
+    cancel.hidden = true;
+    const settings = button(controls, 'Settings', openSettings);
+    settings.setAttribute('aria-haspopup', 'dialog');
+    settings.setAttribute('aria-controls', 'inline-settings');
+    const playButton = button(controls, 'Replay recorded workflow', () => play(views[kind]));
+    playButton.hidden = true;
+    showMessage(add(panel, 'p'), 'info', labels.disclosure);
+    const status = add(panel, 'p', '', 'workflow-status');
+    status.id = `${kind}-status`;
+    status.setAttribute('role', 'status');
+    if (editor) editor.box.addEventListener('change', () => { start.disabled = !editor.values.some(Boolean) || Boolean(views[kind]?.cancelRun); });
+    const reading = {};
+    let preview;
+    if (kind === 'catchup') {
+      const activity = add(panel, 'details', '', 'workflow-activity');
+      activity.hidden = true;
+      add(activity, 'summary', 'Follow-up activity');
+      const steps = add(activity, 'ol', '', 'workflow-steps');
+      const requestFocus = add(activity, 'p', '', 'hint workflow-query');
+      requestFocus.hidden = true;
+      preview = add(activity, 'section', '', 'workflow-draft');
+      const draftLabel = add(preview, 'p', '', 'workflow-tag');
+      const draftHeading = add(preview, 'h3');
+      const draftCopy = add(preview, 'p');
+      draftHeading.dir = draftCopy.dir = 'auto';
+      Object.assign(reading, { activity, steps, requestFocus, draftLabel, draftHeading, draftCopy });
+    } else {
+      preview = add(panel, 'pre', '', 'debug-raw workflow-preview');
+      preview.setAttribute('aria-label', 'Streaming unverified draft JSON');
+    }
+    preview.hidden = true;
+    const results = add(panel, 'div', '', 'workflow-results');
+    const note = createNote(panel);
+    const debugGroup = document.createElement('section');
+    const about = (text) => showMessage(add(debugGroup, 'p'), 'info', text);
+    about('Action trace for the latest run in this tab. Gemini’s full thinking and opaque provider metadata are not displayed. USD estimates are Standard text list prices, not actual charges.');
+    if (kind === 'catchup') about('TinyFish handles web search. Gemini coordinates the tools and writes the timeline. This trace shows the theme call, each search, retained TinyFish results, and Gemini model output. It omits API keys and TinyFish’s raw error body. Replay makes no requests.');
+    const debugStatus = add(debugGroup, 'p');
+    showMessage(debugStatus, 'info', 'No workflow run yet.');
+    const debugTime = add(debugGroup, 'p');
+    const debugNotes = add(debugGroup, 'p');
+    const debugReplay = button(debugGroup, 'Replay recorded workflow', () => play(views[kind], true));
+    debugReplay.hidden = true;
+    legend(debugGroup);
+    const trace = createSteps(debugGroup);
+    views[kind] = { ...reading, start, cancel, saved, restored, editor, play: playButton, status, preview, results, debug: debugGroup,
+      debugStatus, debugTime, debugNotes, debugReplay, trace, note, notes: [], sentSearches: [] };
+    if (editor) start.disabled = true;
+  }
+  // Gemini reads the article once per page, when this tab first opens. Shorts already read it if it finished here.
+  let known;
+  let asking;
+  let themeEvents = [];
+  const untouched = () => !port && !views.catchup.final;
+  function early(event) {
+    themeEvents.push(event);
+    // A finished run keeps its own record. The next run starts with these steps.
+    if (!views.catchup.final) views.catchup.trace.add(event);
+  }
+  const plugin = (title, data) => early({ early: true, ms: 0, kind: 'plugin', actor: 'FlipShorts', title, group: 'Theme', data });
+  const begin = (details) => {
+    if (untouched()) views.catchup.info = { startedAt: new Date(), title: article().title, url: article().source, ...details };
+  };
+  function settle(result, from) {
+    known = { ...result, from };
+    views.catchup.editor.show(known);
+    if (untouched() && views.catchup.info) {
+      Object.assign(views.catchup.info, { duration: themeEvents.at(-1)?.ms ?? 0, outcome: 'No search has run yet. These are the steps that suggested the searches.' });
+    }
+  }
+  function suggest(again = false) {
+    const view = views.catchup;
+    if (!view || selected !== 'catchup' || asking || !article()) return;
+    if (!again && (known?.from === 'gemini' || known?.from === 'shorts' || known?.skip === 'private' || known?.skip === 'date')) return;
+    const found = shorts.followUp();
+    if (found?.theme && found.searches.length) {
+      begin({ notes: true });
+      plugin('Theme reused from Shorts', { theme: found.theme, specifics: found.specifics, searches: found.searches, geminiCalled: false });
+      settle(found, 'shorts');
+      return;
+    }
+    if (known?.from === 'guess' && !again) return;
+    if (shorts.running()) {
+      view.editor.wait('Shorts please! is reading this article. Its searches will appear here when it finishes…');
+      return;
+    }
+    const { source, documentId } = article();
+    if (found) plugin('Shorts searches not usable', { rejected: found.rejected, theme: found.theme || null });
+    view.editor.wait('Gemini is reading the article to work out what to look for…');
+    let connection;
+    const mine = {};
+    asking = mine;
+    const end = (finish) => {
+      if (asking !== mine) return;
+      asking = undefined;
+      finish?.();
+      connection?.disconnect();
+    };
+    mine.cancel = () => end(() => view.editor.idle());
+    try {
+      connection = chrome.runtime.connect({ name: 'flipshorts:searches' });
+      connection.onDisconnect.addListener(() => end(() => settle({ theme: '', specifics: [], searches: [], problem: 'The connection closed early.' }, 'guess')));
+      connection.onMessage.addListener((event) => {
+        if (asking !== mine) return;
+        if (event.type === 'run') {
+          begin({ model: event.model, notes: event.notes });
+        } else if (event.type === 'trace') early(event);
+        else if (event.type === 'error') end(() => settle({ theme: '', specifics: [], searches: [], problem: event.message }, 'guess'));
+        else if (event.type === 'complete') end(() => {
+          if (untouched()) view.trace.finish();
+          const { result } = event;
+          if (result.skip) {
+            known = result;
+            if (untouched()) view.info = undefined;
+            view.editor.skip(result.message);
+          } else {
+            settle(result, result.guess ? 'guess' : 'gemini');
+          }
+        });
+      });
+      connection.postMessage({ source, documentId });
+    } catch { end(() => settle({ theme: '', specifics: [], searches: [], problem: 'Reopen the reader and try again.' }, 'guess')); }
+  }
+  function run(kind) {
+    const view = views[kind];
+    stopReplay();
+    const refuse = (kind, text) => {
+      setStatus(view, kind, text);
+      view.status.scrollIntoView({ block: 'nearest' });
+    };
+    if (port) { refuse('notice', 'Another workflow is running. Return to its tab to cancel it, or wait and try again.'); return; }
+    if (!article()) { refuse('error', 'Could not verify the originating article. Reopen FlipShorts on a supported public page.'); return; }
+    const started = performance.now();
+    view.restored.hidden = true;
+    view.trace.clear();
+    if (kind === 'catchup') for (const event of themeEvents) view.trace.add(event);
+    view.notes = [];
+    view.missing = view.called = view.requested = false;
+    view.info = { startedAt: new Date(), title: article().title, url: article().source };
+    showNote(view);
+    showMessage(view.debugNotes, 'info');
+    clearActivity(view);
+    if (!view.activity) view.preview.textContent = '';
+    view.preview.hidden = true;
+    view.start.disabled = true;
+    view.cancel.hidden = false;
+    view.play.hidden = view.debugReplay.hidden = true;
+    setStatus(view, 'progress', kind === 'catchup' ? 'Follow-up in progress…' : 'Starting workflow…');
+    showStart(view.debugTime, view.info.startedAt);
+    let connection;
+    let terminal = false;
+    function finish(message, outcome = 'error', { saved = false, field } = {}) {
+      if (terminal) return;
+      terminal = true;
+      port = undefined;
+      view.cancelRun = undefined;
+      view.start.disabled = Boolean(view.editor) && !view.editor.values.some(Boolean);
+      view.cancel.hidden = true;
+      view.preview.hidden = true;
+      view.info.duration = performance.now() - started;
+      view.info.outcome = message;
+      trace(view, { stage: 'outcome', kind: outcome === 'error' ? 'error' : 'plugin', actor: 'FlipShorts', title: 'Run ended', group: 'Result',
+        label: 'FlipShorts · Run ended', ms: view.info.duration, data: { message } });
+      view.trace.finish();
+      view.missing = view.requested && view.called && outcome !== 'error' && outcome !== 'cancelled' && !view.notes.some(({ text }) => text);
+      if (saved) {
+        view.savedRecords = view.trace.events;
+        view.savedNote = { notes: view.notes, missing: view.missing };
+      }
+      showNote(view);
+      view.play.hidden = !(view.savedRecords ?? view.trace.events).length;
+      view.debugReplay.hidden = !view.trace.events.length;
+      view.final = { kind: outcome, text: message };
+      const focusing = field && selected === kind && !debugView.open;
+      setStatus(view, outcome, message, { focus: focusing });
+      if (focusing) field.focus();
+      if (outcome !== 'detail' && selected === kind) (debugView.open ? view.debugStatus : view.status).scrollIntoView({ block: 'nearest' });
+      connection?.disconnect();
+    }
+    try {
+      port = connection = chrome.runtime.connect({ name: 'flipshorts:workflow' });
+      view.cancelRun = (message) => finish(typeof message === 'string' ? message : 'Workflow canceled. Select the action again to start a new run.', 'cancelled');
+      connection.onDisconnect.addListener(() => finish('The workflow connection closed before finishing. Try again; if it keeps happening, reopen FlipShorts.'));
+      connection.onMessage.addListener((event) => {
+        if (terminal) return;
+        if (event.type === 'run') {
+          view.requested = event.notes === true;
+          view.info.model = event.model;
+          view.info.notes = view.requested;
+          showMessage(view.debugNotes, 'info', view.requested ? '' : notesOff);
+        } else if (event.type === 'trace') {
+          trace(view, event);
+          if (view.activity) showMessage(view.debugStatus, 'progress', event.label);
+          else setStatus(view, 'progress', event.label);
+        } else if (event.type === 'complete') {
+          if (event.result.cards?.length) {
+            view.results.replaceChildren();
+            renderWorkflow(view.results, kind, event.result, (ids, linked) =>
+              highlight('comments', ids, article(), (outcome, message) => setStatus(view, outcome, linked
+                ? `${message} ${linked} more ${linked === 1 ? 'cite is' : 'cites are'} on the comments page. Use the ${linked === 1 ? 'link' : 'links'} on the card.`
+                : message)));
+            view.saved.hidden = false;
+            view.start.textContent = 'Run again';
+          }
+          const saved = Boolean(event.result.cards?.length);
+          finish(event.result.message + (!saved && view.savedRecords ? ' The previous result is still shown below.' : ''), event.result.kind, { saved });
+        } else if (event.type === 'error') {
+          const hadResults = view.results.childElementCount > 0;
+          const field = event.field === 'search' ? view.editor?.reject(event.index) : undefined;
+          finish(hadResults ? `${event.message} The previous ${kind === 'catchup' ? 'timeline' : 'summary'} is still shown below.` : event.message,
+            event.kind === 'cancelled' ? 'cancelled' : 'error', { field });
+        }
+      });
+      connection.postMessage({ kind, ...(view.editor ? { searches: view.editor.values, theme: known?.theme, specifics: known?.specifics } : {}),
+        source: article().source, documentId: article().documentId });
+    } catch { finish('Could not start the workflow. Reopen the reader and try again.'); }
+  }
+  select('shorts');
+  function exportRun(view, kind) {
+    if (!view.info) return null;
+    let usage = {}, cost = 0;
+    for (const { event: { data } } of view.trace.steps) {
+      if (!data?.usage) continue;
+      usage = addUsage(usage, data.usage);
+      cost += data.estimatedUsd === null ? NaN : data.estimatedUsd * 1e9;
+    }
+    return runText({ tab: tabNames[kind], ...view.info, started: view.info.startedAt, usage, cost: Object.keys(usage).length ? cost : NaN,
+      steps: view.trace.export(), dropped: view.trace.dropped });
+  }
+  return { get selected() { return selected; }, debugRun() {
+    const kind = selected;
+    const view = views[kind];
+    return view && { setAll: view.trace.setAll, text: () => exportRun(view, kind) };
+  }, stopReplay, shortsEnded() {
+    suggest();
+  }, settingsSaved() {
+    if (known?.skip === 'key') suggest(true);
+  }, suspend() {
+    stopReplay();
+    asking?.cancel();
+    for (const view of Object.values(views)) {
+      if (view.cancelRun) view.cancelRun('Workflow canceled when the reader closed.');
+      else if (view.final) setStatus(view, view.final.kind, view.final.text);
+    }
+  }, restore() {
+    for (const view of Object.values(views)) {
+      view.restored.hidden = !view.savedRecords;
+      if (view.activity && view.savedRecords) view.activity.open = false;
+    }
+    suggest();
+  }, updateArticle() {
+    const snapshot = article();
+    dateNote.textContent = snapshot?.date ? `Original publication date: ${snapshot.date}`
+      : snapshot?.dateIssue === 'conflicting dates' ? 'Original publication date: conflicting dates on this page.'
+        : 'Original publication date: not found.';
+    suggest();
+  } };
+}
+

@@ -1,7 +1,9 @@
-import { readArticle } from './extract.js';
+import { fetchCommentsPage, readArticle } from './extract.js';
 import { defaultModel, geminiModels } from './contract.js';
-import { streamSummary, SummaryError, UnavailableError } from './gemini.js';
+import { streamSummary, CanceledError, SummaryError, UnavailableError } from './gemini.js';
 import { detectArticleLanguage } from './article-language.js';
+import { followUpBlocked, runWorkflow, suggestSearches } from './workflow.js';
+import { checkFollowUp } from './searches.js';
 
 function sourcePage(raw) {
   try {
@@ -17,12 +19,21 @@ function sourcePage(raw) {
   }
 }
 
-function mountReader(url) {
+function mountReader(url, href) {
   const marker = Symbol.for('flipshorts.reader');
-  if (globalThis[marker]?.host.isConnected) {
-    globalThis[marker].dismiss();
-    return 'closed';
+  if (location.href !== href) return 'changed';
+  const existing = globalThis[marker];
+  if (existing) {
+    if (existing.isCurrent()) return existing.toggle();
+    existing.dismiss('changed');
   }
+  if (!url) return 'new';
+  const entryKey = window.navigation?.currentEntry?.key;
+  const identity = () => (document.querySelector('article h1, main h1') ?? document.querySelector('h1'))?.textContent?.trim() ||
+    document.title.trim();
+  const title = identity();
+  const isCurrent = () => host.isConnected && location.href === href &&
+    window.navigation?.currentEntry?.key === entryKey && title === identity();
   const host = document.createElement('div');
   host.style.cssText = 'all:initial!important;position:fixed!important;display:block!important;z-index:2147483647!important;color-scheme:normal!important;';
   const shell = host.attachShadow({ mode: 'closed' });
@@ -30,19 +41,23 @@ function mountReader(url) {
   frame.src = url;
   frame.title = 'FlipShorts reader';
   frame.referrerPolicy = 'no-referrer';
+  // The Copy buttons need this inside a web page. Pages that refuse it fall back to a plain selection copy.
+  frame.allow = 'clipboard-write';
   frame.style.cssText = 'display:block;width:100%;height:100%;border:0;border-radius:16px;box-shadow:0 9px 32px color-mix(in srgb, black 27%, transparent);background:transparent;';
   const dragShield = document.createElement('div');
   dragShield.setAttribute('aria-hidden', 'true');
   dragShield.style.cssText = 'display:none;position:fixed;inset:0;cursor:grabbing;touch-action:none;';
   shell.append(frame, dragShield);
-  const previous = document.activeElement;
+  let previous = document.activeElement;
   const extensionOrigin = url.split('/').slice(0, 3).join('/');
+  const launch = new URL(url).hash;
   const viewport = window.visualViewport;
   const appearance = window.matchMedia('(prefers-color-scheme: dark)');
   // Chromium fills an iframe's backing surface when its color scheme differs from its embedding element.
   const syncScheme = () => { frame.style.colorScheme = appearance.matches ? 'dark' : 'light'; };
   let position;
   let drag;
+  let open = true;
   const endDrag = () => {
     drag = undefined;
     dragShield.style.display = 'none';
@@ -91,16 +106,49 @@ function mountReader(url) {
     const timer = setTimeout(() => {
       dismiss(host.isConnected ? 'unavailable' : 'closed');
     }, 2500);
+    function restoreFocus() {
+      if (previous instanceof HTMLElement && previous !== document.body) previous.focus({ preventScroll: true });
+    }
+    function conceal() {
+      if (!open) return 'closed';
+      open = false;
+      endDrag();
+      frame.contentWindow.postMessage({ type: 'flipshorts:conceal', launch }, extensionOrigin);
+      // Keep validated UI in the extension frame, not in page DOM or browser storage.
+      host.inert = true;
+      host.style.setProperty('display', 'none', 'important');
+      CSS.highlights.delete('flipshorts-citations');
+      restoreFocus();
+      return 'closed';
+    }
+    function toggle() {
+      if (open) return conceal();
+      previous = document.activeElement;
+      open = true;
+      host.inert = false;
+      host.style.setProperty('display', 'block', 'important');
+      fit();
+      frame.focus();
+      frame.contentWindow.postMessage({ type: 'flipshorts:restore', launch }, extensionOrigin);
+      return 'restored';
+    }
+    function changed() {
+      if (!isCurrent()) dismiss('changed');
+    }
+    function leave() { dismiss('changed'); }
     function dismiss(result = 'closed') {
       clearTimeout(timer);
       window.removeEventListener('message', receive);
       window.removeEventListener('resize', fit);
+      window.removeEventListener('pagehide', leave);
+      window.navigation?.removeEventListener('currententrychange', changed);
       viewport?.removeEventListener('resize', fit);
       viewport?.removeEventListener('scroll', fit);
       appearance.removeEventListener('change', syncScheme);
       host.remove();
+      CSS.highlights.delete('flipshorts-citations');
       if (globalThis[marker]?.host === host) delete globalThis[marker];
-      if (previous instanceof HTMLElement && previous !== document.body) previous.focus({ preventScroll: true });
+      if (open && result !== 'changed') restoreFocus();
       resolve(result);
     }
     function receive(event) {
@@ -109,8 +157,8 @@ function mountReader(url) {
         clearTimeout(timer);
         resolve('open');
       } else if (event.data === 'flipshorts:close') {
-        dismiss();
-      } else {
+        conceal();
+      } else if (open) {
         const { type, x, y, key, pointerType } = event.data ?? {};
         if (type === 'flipshorts:drag-end') {
           endDrag();
@@ -133,9 +181,11 @@ function mountReader(url) {
         }
       }
     }
-    globalThis[marker] = { host, dismiss };
+    globalThis[marker] = { host, dismiss, isCurrent, toggle };
     window.addEventListener('message', receive);
     window.addEventListener('resize', fit);
+    window.addEventListener('pagehide', leave);
+    window.navigation?.addEventListener('currententrychange', changed);
     viewport?.addEventListener('resize', fit);
     viewport?.addEventListener('scroll', fit);
     appearance.addEventListener('change', syncScheme);
@@ -150,34 +200,51 @@ const readerUrl = chrome.runtime.getURL('reader.html');
 const settingsUrl = chrome.runtime.getURL('settings.html');
 const extensionOrigin = `chrome-extension://${chrome.runtime.id}`;
 const launchKey = (tabId) => `reader:${tabId}`;
+const snapshots = new Map();
+const activeWorkflows = new Map();
+const launching = new Set();
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined || !sourcePage(tab.url)) {
     await chrome.tabs.create({ url: `${readerUrl}?notice=unsupported` });
     return;
   }
+  if (launching.has(tab.id)) return;
+  launching.add(tab.id);
   const token = crypto.randomUUID();
   const key = launchKey(tab.id);
   try {
-    await chrome.storage.session.set({ [key]: token });
+    const target = { tabId: tab.id };
+    const [existing] = await chrome.scripting.executeScript({ target, func: mountReader, args: [null, tab.url] });
+    if (existing?.result !== 'new') return;
+    snapshots.delete(tab.id);
+    activeWorkflows.get(tab.id)?.abort();
+    activeSuggestions.get(tab.id)?.abort();
+    activeStreams.get(tab.id)?.abort(changedPage);
+    await chrome.storage.session.set({ [key]: { token, href: tab.url } });
     const [mounted] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { ...target, documentIds: [existing.documentId] },
       func: mountReader,
-      args: [`${readerUrl}#${tab.id}:${token}`]
+      args: [`${readerUrl}#${tab.id}:${token}`, tab.url]
     });
-    if (mounted?.result !== 'open' && (await chrome.storage.session.get(key))[key] === token) {
+    if (mounted?.result !== 'open' && (await chrome.storage.session.get(key))[key]?.token === token) {
       await chrome.storage.session.remove(key);
-      if (mounted?.result !== 'closed') await chrome.tabs.create({ url: `${readerUrl}?notice=unsupported` });
+      if (mounted?.result === 'unavailable') await chrome.tabs.create({ url: `${readerUrl}?notice=unsupported` });
     }
   } catch {
-    if ((await chrome.storage.session.get(key))[key] === token) {
-      await chrome.storage.session.remove(key);
+    if ((await chrome.storage.session.get(key))[key]?.token === token) await chrome.storage.session.remove(key);
+    if ((await chrome.tabs.get(tab.id).catch(() => null))?.url === tab.url) {
       await chrome.tabs.create({ url: `${readerUrl}?notice=unsupported` });
     }
+  } finally {
+    launching.delete(tab.id);
   }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  snapshots.delete(tabId);
+  activeWorkflows.get(tabId)?.abort();
+  activeSuggestions.get(tabId)?.abort();
   chrome.storage.session.remove(launchKey(tabId)).catch(() => console.warn('FlipShorts could not clear an overlay session.'));
 });
 
@@ -186,12 +253,16 @@ async function launchedTab(url, sender) {
   const [tabId, token] = [Number(match?.[1]), match?.[2]];
   if (!token || sender.tab?.id !== tabId || !(sender.frameId > 0)) return null;
   const key = launchKey(tabId);
-  return (await chrome.storage.session.get(key))[key] === token ? tabId : null;
+  return (await chrome.storage.session.get(key))[key]?.token === token ? tabId : null;
 }
 
 async function configuredModel() {
   const { model } = await chrome.storage.local.get('model');
   return Object.hasOwn(geminiModels, model) ? model : defaultModel;
+}
+
+async function notesRequested() {
+  return (await chrome.storage.local.get('geminiNotes')).geminiNotes === true;
 }
 
 async function handle(message, sender) {
@@ -205,8 +276,8 @@ async function handle(message, sender) {
     if (path !== settingsUrl || (!inline && !(sender.frameId === 0 && !url.search && !url.hash))) {
       return { error: 'Open settings from the FlipShorts reader or Chrome extension options.' };
     }
-    const { geminiKey } = await chrome.storage.session.get('geminiKey');
-    return { hasKey: Boolean(geminiKey), model: await configuredModel() };
+    const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
+    return { hasKey: Boolean(geminiKey), hasTinyFishKey: Boolean(tinyFishKey), model: await configuredModel(), notes: await notesRequested() };
   }
   const tabId = path === readerUrl && !url.search ? await launchedTab(url, sender) : null;
   if (tabId === null) {
@@ -218,20 +289,46 @@ async function handle(message, sender) {
   if (message.type === 'flipshorts:article') {
     const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: readArticle });
     if (!result?.result) return { error: 'FlipShorts could not read the article page.' };
-    if (result.result.error) return result.result;
-    const { title, text } = result.result;
+    if (result.result.error) return { ...result.result, kind: 'notice' };
+    const { title, subtitle, text, date, dateSource, dateIssue, href } = result.result;
+    const snapshot = { documentId: result.documentId, href, source, title, subtitle, text, date, dateSource, dateIssue };
+    snapshots.set(tabId, snapshot);
     const language = await detectArticleLanguage(result.result, (sample) => chrome.i18n.detectLanguage(sample));
-    return { article: { title, text, source }, language };
+    return { article: { title, text, date, dateIssue, source, documentId: result.documentId }, language };
   }
   if (message.type === 'flipshorts:key-status') {
     const { geminiKey } = await chrome.storage.session.get('geminiKey');
     return { hasKey: Boolean(geminiKey) };
   }
+  if (message.type === 'flipshorts:highlight') {
+    const snapshot = await pageSnapshot(tabId, message, source, tab.url);
+    if (!snapshot?.documentId || source !== snapshot.source || message.source !== source || tab.url !== snapshot.href ||
+        !Array.isArray(message.ids) || !message.ids.length || message.ids.length > 10) {
+      return { kind: 'error', message: 'These cites are no longer tied to the current page. Reopen FlipShorts.' };
+    }
+    let matches;
+    if (message.kind === 'article') {
+      const quotes = message.ids.filter((quote) => typeof quote === 'string' && quote.length >= 24 && quote.length <= 180 &&
+        snapshot.text.split('\n\n').some((paragraph) => paragraph.includes(quote)));
+      matches = [...new Set(quotes)];
+    } else if (message.kind === 'comments') {
+      matches = message.ids.filter((entry) => /^C[1-9]\d?$/.test(entry?.id) &&
+        typeof entry.text === 'string' && entry.text.length > 0 && entry.text.length <= 600);
+    }
+    if (!matches?.length) return { kind: 'notice', message: 'No matching source text was verified for this card.' };
+    const target = { tabId, documentIds: [snapshot.documentId] };
+    await chrome.scripting.insertCSS({ target, css: '::highlight(flipshorts-citations){background-color:#ffeb3b;color:#171717}' });
+    const [result] = await chrome.scripting.executeScript({ target, func: readArticle,
+      args: [{ href: snapshot.href, mode: `highlight-${message.kind}`, matches }] });
+    const n = result?.result?.highlighted;
+    return { kind: n ? 'detail' : 'notice', message: n ? `Highlighted ${n} ${n === 1 ? 'passage' : 'passages'} on the source page.`
+      : 'The cited text is not currently visible or the page has changed.' };
+  }
   return { error: 'Unknown FlipShorts request.' };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (!['flipshorts:article', 'flipshorts:settings-status', 'flipshorts:key-status'].includes(message?.type)) return;
+  if (!['flipshorts:article', 'flipshorts:settings-status', 'flipshorts:key-status', 'flipshorts:highlight'].includes(message?.type)) return;
   handle(message, sender).then(reply, (error) => reply({
     error: error instanceof SummaryError ? error.message : 'FlipShorts could not access this page or complete the request. Reopen the reader and try again.'
   }));
@@ -239,10 +336,213 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 
 const activeStreams = new Map();
+const activeSuggestions = new Map();
 const changedPage = 'The source page changed. Reopen FlipShorts before summarizing.';
+async function pageSnapshot(tabId, message, source, href) {
+  const cached = snapshots.get(tabId);
+  if (cached && cached.documentId === message.documentId && cached.href === href && message.source === source) return cached;
+  if (typeof message.documentId !== 'string' || message.documentId.length > 64 || message.source !== source) return null;
+  const key = launchKey(tabId);
+  if ((await chrome.storage.session.get(key))[key]?.href !== href) return null;
+  const [current] = await chrome.scripting.executeScript({ target: { tabId, documentIds: [message.documentId] }, func: readArticle });
+  if (!current?.result || current.result.error || current.result.href !== href) return null;
+  const data = current.result;
+  const { title, subtitle, text, date, dateSource, dateIssue } = data;
+  const restored = { documentId: current.documentId, href, source, title, subtitle, text, date, dateSource, dateIssue };
+  snapshots.set(tabId, restored);
+  return restored;
+}
+
+async function readDiscussion(tabId, snapshot, signal) {
+  const deadline = Date.now() + 8000;
+  const target = { tabId, documentIds: [snapshot.documentId] };
+  async function run(func, args) {
+    signal.throwIfAborted();
+    const tab = await chrome.tabs.get(tabId);
+    if (snapshots.get(tabId) !== snapshot || tab.url !== snapshot.href || (tab.pendingUrl && tab.pendingUrl !== snapshot.href)) {
+      throw new SummaryError(changedPage);
+    }
+    signal.throwIfAborted();
+    const [current] = await chrome.scripting.executeScript({ target, func, args: [{ ...args, href: snapshot.href }] });
+    signal.throwIfAborted();
+    if (!current?.result || current.documentId !== snapshot.documentId || current.result.error) throw new SummaryError(changedPage);
+    return current.result;
+  }
+  const inspect = (commentAction) => run(readArticle, {
+    mode: commentAction ? 'expand-comments' : 'comments', commentAction, expires: deadline
+  });
+  const loaded = await loadDiscussion(inspect, deadline);
+  const { linkedDiscussion: link, comments } = loaded;
+  const result = (found, linked) => ({ ...loaded, comments: found.map(({ id, text, url }) => ({ id, text, url })), linked });
+  if (!link || loaded.discussionControls.signIn) return result(comments);
+  if (comments.length >= 30) return result(comments, { ...link, status: 'not-needed' });
+  const cancel = () => chrome.scripting.executeScript({ target, func: fetchCommentsPage, args: [{ cancel: true }] })
+    .catch(() => { /* The page may already be gone. */ });
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const report = { ...link, ...await run(fetchCommentsPage, { url: link.url }) };
+    if (report.status !== 'read') return result(comments, report);
+    const { comments: merged, added, alreadyOnPage, listed = link.listed } = await run(readArticle, { mode: 'linked-comments', known: comments });
+    return result(merged, { ...report, status: added || alreadyOnPage ? 'read' : 'empty', added, alreadyOnPage, listed });
+  } catch (error) {
+    if (signal.aborted || error instanceof SummaryError) throw error;
+    return result(comments, { ...link, status: 'unavailable' });
+  } finally { signal.removeEventListener('abort', cancel); }
+}
+
+async function loadDiscussion(inspect, deadline) {
+  let current = await inspect();
+  if (!Array.isArray(current.comments)) throw new SummaryError(changedPage);
+  const loading = { openAttempts: 0, loadAttempts: 0, batchesWithNewComments: 0, stop: 'no-action' };
+  const result = (stop) => ({ ...current, loading: { ...loading, stop } });
+  const visibleKeys = () => current.comments.map(({ text }) => text.replace(/\s+/g, '').toLowerCase());
+  const seen = new Set(visibleKeys());
+  while (Date.now() < deadline) {
+    if (current.discussionControls.signIn) return result('sign-in');
+    if (current.comments.length >= 30) return result('row-limit');
+    const mode = !loading.openAttempts && !loading.loadAttempts && current.discussionControls.open ? 'open' : 'load';
+    const candidates = current.discussionControls[mode];
+    if (candidates > 1) return result('ambiguous');
+    if (!candidates) return result(loading.openAttempts || loading.loadAttempts ? 'no-more-controls' : 'no-action');
+    if (mode === 'load' && loading.loadAttempts >= 5) return result('step-limit');
+    const { action } = await inspect(mode);
+    if (action !== 'clicked') return result(action ?? 'unavailable');
+    if (mode === 'open') loading.openAttempts++;
+    else loading.loadAttempts++;
+    const initialPanels = current.structure.visibleResponsePanels;
+    const settleBy = Math.min(deadline, Date.now() + 1250);
+    let progressed = false;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      current = await inspect();
+      if (current.discussionControls.signIn) return result('sign-in');
+      const keys = visibleKeys();
+      const added = keys.some((key) => !seen.has(key));
+      if (added) {
+        loading.batchesWithNewComments++;
+        keys.forEach((key) => seen.add(key));
+      }
+      progressed = added || (mode === 'open' && current.structure.visibleResponsePanels > initialPanels);
+    } while (!progressed && Date.now() < settleBy);
+    if (!progressed) return result(Date.now() >= deadline ? 'time-limit' : 'no-progress');
+  }
+  return result('time-limit');
+}
+
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   const active = activeStreams.get(tabId);
-  if (active && change.url && sourcePage(change.url) !== active.source) active.abort(changedPage);
+  if (active && change.url && change.url !== active.href) active.abort(changedPage);
+  const snapshot = snapshots.get(tabId);
+  if (snapshot && change.url && change.url !== snapshot.href) {
+    snapshots.delete(tabId);
+    activeWorkflows.get(tabId)?.abort();
+    activeSuggestions.get(tabId)?.abort();
+    chrome.scripting.executeScript({ target: { tabId, documentIds: [snapshot.documentId] },
+      func: readArticle, args: [{ mode: 'clear' }] }).catch(() => { /* The old document may already be gone. */ });
+  }
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'flipshorts:workflow') return;
+  const sender = port.sender;
+  const url = sender?.url ? new URL(sender.url) : null;
+  if (!url || sender.id !== chrome.runtime.id || sender.origin !== extensionOrigin ||
+      `${extensionOrigin}${url.pathname}` !== readerUrl || url.search || !(sender.frameId > 0)) {
+    port.disconnect();
+    return;
+  }
+  const controller = new AbortController();
+  let started = false;
+  let disconnected = false;
+  port.onDisconnect.addListener(() => {
+    disconnected = true;
+    controller.abort();
+  });
+  const post = (event) => { if (!disconnected) port.postMessage(event); };
+  port.onMessage.addListener(async (message) => {
+    if (started) return;
+    started = true;
+    let tabId;
+    try {
+      tabId = await launchedTab(url, sender);
+      if (tabId === null || !['catchup', 'comments'].includes(message?.kind) || controller.signal.aborted) {
+        throw new SummaryError('Open FlipShorts from the Chrome toolbar on the article tab.');
+      }
+      const { url: href } = await chrome.tabs.get(tabId);
+      const snapshot = await pageSnapshot(tabId, message, sourcePage(href), href);
+      if (!snapshot?.documentId) throw new SummaryError(changedPage);
+      if (activeWorkflows.has(tabId) || activeStreams.has(tabId)) throw new SummaryError('A FlipShorts run is already active on this tab.');
+      controller.signal.throwIfAborted();
+      activeWorkflows.set(tabId, controller);
+      const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
+      const model = await configuredModel();
+      const notes = await notesRequested();
+      post({ type: 'run', model, notes });
+      const result = await runWorkflow({
+        kind: message.kind, article: snapshot, searches: message.searches, theme: message.theme, specifics: message.specifics, key: geminiKey, tinyFishKey,
+        model, includeReasoning: notes, signal: controller.signal, emit: post,
+        readComments: () => readDiscussion(tabId, snapshot, controller.signal)
+      });
+      if (controller.signal.aborted || await launchedTab(url, sender) !== tabId ||
+          snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) {
+        throw new SummaryError(changedPage);
+      }
+      post({ type: 'complete', result });
+    } catch (error) {
+      post({ type: 'error', kind: error instanceof CanceledError ? 'cancelled' : 'error',
+        message: error instanceof SummaryError ? error.message : 'FlipShorts could not finish this workflow. Reopen it on the article and try again.',
+        ...(error instanceof SummaryError && error.field === 'search' ? { field: 'search', index: error.index } : {}) });
+    } finally {
+      if (activeWorkflows.get(tabId) === controller) activeWorkflows.delete(tabId);
+    }
+  });
+});
+
+// The theme and searches for Catch me up since.... The reader asks once per page and keeps the answer.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'flipshorts:searches') return;
+  const sender = port.sender;
+  const url = sender?.url ? new URL(sender.url) : null;
+  if (!url || sender.id !== chrome.runtime.id || sender.origin !== extensionOrigin ||
+      `${extensionOrigin}${url.pathname}` !== readerUrl || url.search || !(sender.frameId > 0)) {
+    port.disconnect();
+    return;
+  }
+  const controller = new AbortController();
+  let started = false;
+  let disconnected = false;
+  port.onDisconnect.addListener(() => {
+    disconnected = true;
+    controller.abort();
+  });
+  const post = (event) => { if (!disconnected) port.postMessage(event); };
+  port.onMessage.addListener(async (message) => {
+    if (started) return;
+    started = true;
+    let tabId;
+    try {
+      tabId = await launchedTab(url, sender);
+      if (tabId === null || controller.signal.aborted) throw new SummaryError('Open FlipShorts from the Chrome toolbar on the article tab.');
+      const { url: href } = await chrome.tabs.get(tabId);
+      const snapshot = await pageSnapshot(tabId, message, sourcePage(href), href);
+      if (!snapshot?.documentId) throw new SummaryError(changedPage);
+      // The reader never asks twice at once, so an older request can only be one it just canceled.
+      activeSuggestions.get(tabId)?.abort();
+      controller.signal.throwIfAborted();
+      activeSuggestions.set(tabId, controller);
+      const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
+      const model = await configuredModel();
+      const notes = await notesRequested();
+      post({ type: 'run', model, notes });
+      const result = await suggestSearches({ article: snapshot, key: geminiKey, tinyFishKey, model, includeReasoning: notes, signal: controller.signal, emit: post });
+      if (controller.signal.aborted || snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) throw new SummaryError(changedPage);
+      post({ type: 'complete', result });
+    } catch (error) {
+      post({ type: 'error', message: error instanceof SummaryError ? error.message : 'FlipShorts could not read this article. Reopen it and try again.' });
+    } finally {
+      if (activeSuggestions.get(tabId) === controller) activeSuggestions.delete(tabId);
+    }
+  });
 });
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -260,6 +560,7 @@ chrome.runtime.onConnect.addListener((port) => {
   let attempt = 0;
   let scheduled;
   let cancellation;
+  let stopped = false;
   const pending = new Map();
   function post(event) {
     if (!disconnected) port.postMessage({ ...event, id });
@@ -277,19 +578,23 @@ chrome.runtime.onConnect.addListener((port) => {
   const handleStream = async (message) => {
     const tabId = await launchedTab(url, sender);
     if (tabId === null) throw new SummaryError('Open FlipShorts from the Chrome toolbar on the article tab.');
-    const source = sourcePage((await chrome.tabs.get(tabId)).url);
+    const { url: href } = await chrome.tabs.get(tabId);
+    const source = sourcePage(href);
     const simulate = message.simulate === true;
-    if (!source || (!simulate && source !== message.article?.source)) throw new SummaryError(changedPage);
-    if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
-    if (activeStreams.has(tabId)) throw new SummaryError('A summary is already running on this tab.');
-    const active = { source, abort: cancel };
+    const snapshot = !simulate && await pageSnapshot(tabId, message.article ?? {}, source, href);
+    if (!source || (!simulate && !snapshot)) throw new SummaryError(changedPage);
+    if (controller.signal.aborted) throw new CanceledError('Summary canceled.');
+    if (activeStreams.has(tabId) || activeWorkflows.has(tabId)) throw new SummaryError('A FlipShorts run is already active on this tab.');
+    const active = { href, abort: cancel };
     activeStreams.set(tabId, active);
     try {
       const { geminiKey } = simulate ? {} : await chrome.storage.session.get('geminiKey');
       const model = simulate ? undefined : await configuredModel();
+      const notes = !simulate && await notesRequested();
+      post({ type: 'run', model, notes });
       const result = await streamSummary({
-        article: message.article, language: message.language, tone: message.tone,
-        key: geminiKey, model, includeReasoning: !simulate && message.includeReasoning === true, simulate
+        article: snapshot || undefined, language: message.language, tone: message.tone,
+        key: geminiKey, model, includeReasoning: notes, simulate
       }, {
         signal: controller.signal,
         emit(event) {
@@ -313,16 +618,19 @@ chrome.runtime.onConnect.addListener((port) => {
           }
         }
       });
-      if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
-      if (await launchedTab(url, sender) !== tabId || sourcePage((await chrome.tabs.get(tabId)).url) !== source) {
+
+      if (controller.signal.aborted) throw new CanceledError('Summary canceled.');
+      if (await launchedTab(url, sender) !== tabId || (await chrome.tabs.get(tabId)).url !== href) {
         throw new SummaryError(changedPage);
       }
-      if (controller.signal.aborted) throw new SummaryError('Summary canceled.');
+      if (controller.signal.aborted) throw new CanceledError('Summary canceled.');
       flush();
-      post({ type: 'final', attempt, deck: result.deck });
+      const secrets = Object.values(await chrome.storage.session.get(['geminiKey', 'tinyFishKey']));
+      post({ type: 'final', attempt, deck: result.deck,
+        ...(snapshot && !followUpBlocked(snapshot, secrets) ? { followUp: checkFollowUp(result.followUp, snapshot, secrets) } : {}) });
     } catch (error) {
       if (error instanceof UnavailableError && error.previewAttempt && !controller.signal.aborted &&
-          (await launchedTab(url, sender) !== tabId || sourcePage((await chrome.tabs.get(tabId)).url) !== source)) {
+          (await launchedTab(url, sender) !== tabId || (await chrome.tabs.get(tabId)).url !== href)) {
         throw new SummaryError(changedPage);
       }
       throw error;
@@ -332,13 +640,14 @@ chrome.runtime.onConnect.addListener((port) => {
   };
   port.onMessage.addListener((message) => {
     if (message?.type === 'cancel' && id && message.id === id) {
+      stopped = true;
       cancel('Summary canceled. No preview was kept.');
     } else if (message?.type === 'start' && !id && typeof message.id === 'string' && /^[a-f0-9-]{36}$/.test(message.id)) {
       id = message.id;
       handleStream(message).catch((error) => {
         pending.clear();
         flush();
-        post({ type: 'error', attempt, previewAttempt: !controller.signal.aborted && error instanceof UnavailableError ? error.previewAttempt : undefined,
+        post({ type: 'error', kind: stopped || (!cancellation && error instanceof CanceledError) ? 'cancelled' : 'error', attempt, previewAttempt: !controller.signal.aborted && error instanceof UnavailableError ? error.previewAttempt : undefined,
           message: cancellation ?? (error instanceof SummaryError
           ? error.message : 'FlipShorts could not finish this summary. Reopen the reader and try again.') });
       });

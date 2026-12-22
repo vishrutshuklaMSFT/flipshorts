@@ -14,7 +14,7 @@
 <body class="settings-page">
   <main class="settings-box">
     <span class="eyebrow settings-standalone">FLIPSHORTS / SETTINGS</span>
-    <h1>Gemini settings</h1>
+    <h1>Settings</h1>
     <template id="settings-fields"><form id="settings" autocomplete="off">
       <label for="key">Google AI Studio API key</label>
       <input id="key" type="password" autocomplete="off" placeholder="Paste your key" aria-describedby="key-state">
@@ -23,12 +23,30 @@
       <select id="model" aria-describedby="model-hint"></select>
       <p class="hint" id="model-hint">Availability and quota vary by account and region.</p>
       <div class="settings-actions">
-        <button class="primary" type="submit">Save</button>
-        <button id="clear-key" type="button">Clear session key</button>
+        <button class="primary" type="submit">Save Gemini settings</button>
+        <button id="clear-key" type="button">Clear Gemini key</button>
+      </div>
+      <p class="settings-feedback" id="gemini-status" role="status"></p>
+      <div class="settings-switch">
+        <label for="gemini-notes">Show Gemini’s notes</label>
+        <input id="gemini-notes" type="checkbox" role="switch" aria-describedby="notes-hint">
+        <p class="hint" id="notes-hint">A short note from Gemini on how it made your cards. The default model often doesn’t send one. Applies to your next run in any tab.</p>
+        <p class="settings-feedback" id="notes-status" role="status"></p>
       </div>
     </form></template>
-    <p id="settings-status" role="status">Checking Gemini settings…</p>
+    <template id="tinyfish-fields"><form id="tinyfish-settings" autocomplete="off">
+      <label for="tinyfish-key">TinyFish Search API key</label>
+      <input id="tinyfish-key" type="password" autocomplete="off" placeholder="Paste your TinyFish key" aria-describedby="tinyfish-key-state">
+      <p class="hint" id="tinyfish-key-state">Saved only for this Chrome session. Used by Catch me up, not the other tabs.</p>
+      <div class="settings-actions">
+        <button class="primary" type="submit">Save TinyFish key</button>
+        <button id="clear-tinyfish-key" type="button">Clear TinyFish key</button>
+      </div>
+      <p class="settings-feedback" id="tinyfish-status" role="status"></p>
+    </form></template>
+    <p class="settings-feedback" id="settings-status" role="status">Checking settings…</p>
     <p class="hint settings-standalone">Create a key in <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. FlipShorts sends extracted text only when you summarize. Use public articles and see the <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>.</p>
+    <p class="hint settings-standalone">Create a TinyFish key in the <a href="https://agent.tinyfish.ai/api-keys" target="_blank" rel="noopener noreferrer">TinyFish dashboard</a>.</p>
     <a class="settings-standalone" href="reader.html">Try the bundled offline sample (no key)</a>
   </main>
 </body>

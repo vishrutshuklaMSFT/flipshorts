@@ -1,3 +1,9 @@
+@font-face {
+  /* Only the letters of the tagline. License in WORDMARK-LICENSE.txt. */
+  font-family: "FlipShorts Tagline";
+  src: url("tagline.woff") format("woff");
+  font-weight: 600;
+}
 :root {
   --cp-ui-font: "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif;
   --cp-mono-font: Consolas, "Courier New", Courier, monospace;
@@ -30,10 +36,14 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
   justify-content: space-between; border-bottom: 1px solid var(--cp-border);
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; line-height: 1.13; }
-.brand-mark { width: 42px; min-width: 42px; }
-.mark-base { fill: var(--cp-accent); }
-.mark-glyph { fill: var(--cp-accent-fg); }
-.brand strong { display: block; font-size: 21px; font-weight: 770; letter-spacing: -.045em; }
+.brand-mark { width: 42px; min-width: 42px; height: auto; aspect-ratio: 1; }
+.brand-text { flex: 0 1 106px; min-width: 90.1px; }
+.brand strong { display: block; position: relative; height: 23.7px; }
+.brand .brand-name { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wordmark { display: block; width: 104px; height: auto; }
+.wordmark-flip { fill: var(--cp-wordmark); }
+.wordmark-shorts { fill: url(#wordmark-shorts); }
+@media (forced-colors: active) { .wordmark path { fill: CanvasText; } }
 .brand span { display: block; color: var(--cp-text-muted); font-size: 12px; margin-top: 4px; }
 .head-actions { display: flex; gap: 6px; }
 .icon, .replay { display: grid; place-items: center; width: 36px; min-height: 36px; padding: 5px; background: var(--cp-bg-elevated); }
@@ -130,12 +140,6 @@ figcaption b { color: var(--cp-accent); font-family: var(--cp-mono-font); }
 #later-cards { grid-area: later; }
 .pager > button span { font-weight: 550; }
 .source-link { display: inline-block; margin-top: 9px; font-size: 12px; }
-.notice, .disclosure, .request-status {
-  margin: 0 0 10px; padding: 12px; border: 1px solid var(--cp-border); border-left: 3px solid var(--cp-accent);
-  background: var(--cp-accent-soft); color: var(--cp-text); border-radius: .625rem; font-size: 13px;
-}
-.disclosure { margin: 12px 0; }
-.request-status { margin: 10px 0 0; }
 .setup-intro, .sample-empty > p:last-child { margin-top: 8px; color: var(--cp-text-muted); }
 .current-article {
   margin-top: 12px; padding: 10px 12px; border: 1px solid var(--cp-border);

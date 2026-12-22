@@ -1,8 +1,11 @@
-import { defaultModel, geminiModels, languageError, outputLanguage, requestCaptureLimit, responseSchema, scenes, tones } from './contract.js';
+import { defaultModel, geminiModels, languageError, outputLanguage, requestCaptureLimit, requestSchema, scenes, summaryLimit, tones } from './contract.js';
 import { DeckStream } from './deck-stream.js';
 import { estimateCost, textRates, tokenUsage } from './diagnostics.js';
+import { searchPrompt } from './searches.js';
 
 export class SummaryError extends Error {}
+
+export class CanceledError extends SummaryError {}
 
 export class UnavailableError extends SummaryError {
   constructor(message, previewAttempt) {
@@ -15,17 +18,11 @@ const startTimeout = 25000;
 const attemptTimeout = 90000;
 const maxStreamBytes = 512 * 1024;
 const maxEvent = 65536;
-const maxReasoning = 2000;
 const maxRetryWait = 6000;
 const unavailable = 'Gemini is temporarily unavailable (HTTP 503)';
 const canceled = 'Summary canceled. No preview was kept.';
-const thinkingLevels = {
-  'gemini-3.5-flash-lite': 'MINIMAL',
-  'gemini-3.6-flash': 'LOW',
-  'gemini-3.8-flash': 'LOW'
-};
 
-function httpFailure(status) {
+export function httpFailure(status) {
   if (status === 429) return 'Gemini rate or quota limit reached. Check your project quota or try again later.';
   if (status === 401) return 'Gemini did not accept the API key (HTTP 401). If you just created it, wait a minute and retry. Otherwise, check it in Google AI Studio.';
   if (status === 403) return 'Gemini denied access. Check your key, project, region and model access in Google AI Studio.';
@@ -49,7 +46,7 @@ function retryAfterMs(header) {
 function waitForRetry(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
-      reject(new SummaryError(canceled));
+      reject(new CanceledError(canceled));
       return;
     }
     const timer = setTimeout(() => {
@@ -58,13 +55,13 @@ function waitForRetry(ms, signal) {
     }, ms);
     function abort() {
       clearTimeout(timer);
-      reject(new SummaryError(canceled));
+      reject(new CanceledError(canceled));
     }
     signal.addEventListener('abort', abort, { once: true });
   });
 }
 
-async function* readEvents(body, signal, activity) {
+export async function* readEvents(body, signal, activity = () => {}) {
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let buffer = '';
@@ -154,6 +151,7 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
       throw new SummaryError('Gemini did not return a readable stream. Check the selected model and try again.');
     }
     let reasoning = '';
+    let cut = false;
     let finish, terminalUsage = false;
     for await (const data of readEvents(response.body, signal, activity)) {
       signal.throwIfAborted();
@@ -191,10 +189,11 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
       for (const part of parts) {
         if (typeof part?.text !== 'string') continue;
         if (part.thought === true) {
-          if (withThoughts && reasoning.length < maxReasoning) {
-            reasoning += part.text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e]/gu, '')
-              .slice(0, maxReasoning - reasoning.length).toWellFormed();
-            if (reasoning.trim()) emit({ type: 'reasoning', text: reasoning });
+          if (withThoughts && !cut) {
+            reasoning += part.text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e]/gu, '');
+            cut = reasoning.length > summaryLimit;
+            reasoning = reasoning.slice(0, summaryLimit).toWellFormed();
+            if (reasoning.trim()) emit({ type: 'reasoning', text: reasoning, cut });
           }
         } else if (!part.thought) parser.push(part.text);
       }
@@ -204,16 +203,16 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
     }
     signal.throwIfAborted();
     report.usageFinal = terminalUsage;
-    if (finish === 'MAX_TOKENS') {
+    if (finish === 'MAX_TOKENS' && !parser.settled) {
       checks.terminal = 'Failed — MAX_TOKENS (Gemini ended generation at its output limit).';
       return { problem: 'output token limit', keepPreview: parser.canKeepPreview(language) };
     }
-    if (finish !== 'STOP') throw connectionFailure();
-    checks.terminal = 'Passed — STOP and clean stream end.';
+    if (!finish) throw connectionFailure();
+    checks.terminal = finish === 'STOP' ? 'Passed — STOP and clean stream end.' : 'Passed — every card arrived before Gemini reached its output limit.';
     report.complete = true;
     return { ...parser.finish(language, checks), keepPreview: parser.canKeepPreview(language) };
   } catch (error) {
-    const failure = outerSignal.aborted ? new SummaryError(canceled)
+    const failure = outerSignal.aborted ? new CanceledError(canceled)
       : signal.aborted ? new SummaryError('Gemini took too long to finish. Try a shorter article or a different model.')
         : error instanceof SummaryError ? error : connectionFailure();
     checks.terminal = `Not verified — ${failure.message}`;
@@ -262,16 +261,20 @@ export async function streamSummary({ article, language, tone, key, model = defa
     'Choose comic for a character-led, accessible narrative, field for reported observation, or blueprint for analytical and technical pieces. Select only a theme ID.',
     'Use as many logically ordered cards as necessary (1–10). Preserve the main takeaway, important facts, evidence, attribution, uncertainty, counterpoints and caveats in the card copy. Distinguish interpretations from observations. Paraphrase. Never add links or promise completeness.',
     'Title <=110 characters; heading <=82; copy <=500. Write each as one plain-text line. Labels are 2–3 short phrases of at most 40 characters each. Use stack rather than implying relationships not present in the source.',
-    'Available local scene IDs: ' + JSON.stringify(scenes)
+    'For each card, include cites with 1–3 exact consecutive quotes from the article text that directly support it (24–180 characters per quote, without quotation delimiters). Copy original wording even when the card is translated. Omit cites when no precise quote supports the card. Do not copy article quotes into the card copy.',
+    'Available local scene IDs: ' + JSON.stringify(scenes),
+    'After the cards, fill followUp. It is separate from the cards: ignore the output language and tone above, and follow only these rules for it.',
+    searchPrompt
   ].join('\n');
   const contents = [{ role: 'user', parts: [{ text: JSON.stringify({ outputLanguage: requestedLanguage, title: article.title, text: article.text }) }] }];
-  const generationConfig = { responseMimeType: 'application/json', responseJsonSchema: responseSchema, maxOutputTokens: 8192 };
-  const withThoughts = includeReasoning === true && Object.hasOwn(thinkingLevels, model);
-  if (withThoughts) generationConfig.thinkingConfig = { includeThoughts: true, thinkingLevel: thinkingLevels[model] };
+  const generationConfig = { responseMimeType: 'application/json', responseJsonSchema: requestSchema, maxOutputTokens: 8192 };
+  // Asking for a summary must not change how much the model thinks, so no thinking level is sent.
+  const withThoughts = includeReasoning === true;
+  if (withThoughts) generationConfig.thinkingConfig = { includeThoughts: true };
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
   let problem, retryNote, previousPreview;
   for (const attempt of [1, 2]) {
-    if (signal.aborted) throw new SummaryError(canceled);
+    if (signal.aborted) throw new CanceledError(canceled);
     const repair = problem ? `\nThe previous draft did not validate (${problem}). Generate a new complete JSON answer using the same schema and original article. Shorten wording if needed.` : '';
     const report = { checks: {}, model: simulate ? null : model, simulated: simulate, retry: repair.trim() || null, retryNote,
       rates: simulate ? null : textRates(model), cost: null, complete: false, usageFinal: false };
@@ -280,7 +283,7 @@ export async function streamSummary({ article, language, tone, key, model = defa
       systemInstruction: { parts: [{ text: instructions + repair }] },
       contents, generationConfig
     }, simulate ? undefined : key, signal, (event) => emit({ ...event, attempt }), fetcher, requestedLanguage, withThoughts, report);
-    if (result.deck) return { deck: result.deck, attempt };
+    if (result.deck) return { deck: result.deck, attempt, ...(result.followUp === undefined ? {} : { followUp: result.followUp }) };
     if (result.unavailable) {
       if (result.midstream) {
         throw new UnavailableError(`${unavailable}. The stream stopped during attempt ${attempt}. Wait a little before trying again.`,

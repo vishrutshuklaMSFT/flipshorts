@@ -1,19 +1,19 @@
 {
   "manifest_version": 3,
   "name": "FlipShorts for Chrome",
-  "version": "1.6.7",
-  "description": "Long reads. Animated cards.",
+  "version": "1.8.11",
+  "description": "Long reads made easy",
   "minimum_chrome_version": "125",
   "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["https://generativelanguage.googleapis.com/*"],
+  "host_permissions": ["https://generativelanguage.googleapis.com/*", "https://api.search.tinyfish.ai/*"],
   "background": { "service_worker": "worker.js", "type": "module" },
-  "action": { "default_title": "Open FlipShorts", "default_icon": "icons/icon32.png" },
+  "action": { "default_title": "Open FlipShorts", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } },
   "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "options_ui": { "page": "settings.html", "open_in_tab": true },
   "web_accessible_resources": [
     { "resources": ["reader.html", "settings.html"], "matches": ["http://*/*", "https://*/*"] }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://generativelanguage.googleapis.com https://api.search.tinyfish.ai; base-uri 'none'; form-action 'none'"
   }
 }

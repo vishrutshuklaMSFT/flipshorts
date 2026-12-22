@@ -1,10 +1,13 @@
-import { answerLimit, canonicalLanguageTag, deckProblem, draftLimits, invalidCardText, languageError, languageLimit, languages, maxCards, outputLanguage, themes, tones, validCard } from './contract.js';
+import { answerLimit, canonicalLanguageTag, deckProblem, draftLimits, invalidCardText, languageError, languageLimit, languages, maxCards, outputLanguage, summaryLimit, themes, tones, validCard } from './contract.js';
 import { demoDeck, demoLanguage, demoSource } from './demo.js';
 import { animateScene, renderScene, renderVisual } from './visuals.js';
 import { createDebugView } from './debug-view.js';
 import { playCadence, playText, recordCadence } from './card-replay.js';
 import { formatJsonSource, formattedJsonNote, rawJsonNote } from './json-display.js';
 import { languagePresets, sourceLanguage } from './article-language.js';
+import { startWorkflowView } from './workflow-view.js';
+import { showMessage } from './messages.js';
+import { createNote } from './notes.js';
 
 const $ = (id) => document.getElementById(id);
 const set = (id, text) => { $(id).textContent = text; };
@@ -12,7 +15,9 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const embedded = window.parent !== window && Boolean(globalThis.chrome?.runtime?.id);
 const extension = Boolean(globalThis.chrome?.runtime?.id);
 const unavailable = extension && !embedded && new URLSearchParams(location.search).get('notice') === 'unsupported';
-const debug = embedded ? createDebugView((event) => runSummary(event, true), () => showTransparency(false)) : null;
+const debug = embedded ? createDebugView({ simulateFailure: (event) => runSummary(event, true),
+  beforeOpen: () => showTransparency(false), article: () => article, other: () => workflows?.debugRun() }) : null;
+const shortsNote = createNote($('shorts-note'));
 const locale = {
   en: { beat: 'CARD', next: 'COMING UP', end: 'END OF STORY', done: 'You’ve reached the last card.' },
   de: { beat: 'KARTE', next: 'ALS NÄCHSTES', end: 'ENDE', done: 'Du bist bei der letzten Karte.' },
@@ -35,6 +40,20 @@ let displayedJson = '';
 let cancelReplay;
 let replayControl;
 let cardFlip;
+let workflows;
+let concealed = false;
+
+function articleCites(card) {
+  return card?.cites?.filter((quote) => quote.length >= 24 && article?.text.split('\n\n').some((part) => part.includes(quote))) ?? [];
+}
+
+async function highlight(kind, ids, sourceArticle, report) {
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: 'flipshorts:highlight', kind, ids,
+      source: sourceArticle?.source, documentId: sourceArticle?.documentId });
+    report(reply?.kind ?? 'error', reply?.message ?? 'Could not highlight these cites. Reopen FlipShorts and try again.');
+  } catch { report('error', 'Could not highlight these cites. Reopen FlipShorts and try again.'); }
+}
 
 function addOptions(select, options) {
   for (const [value, label] of Object.entries(options)) select.add(new Option(label, value));
@@ -80,8 +99,10 @@ function updateMotion() {
   $('motion').disabled = reduce.matches;
   $('motion').title = reduce.matches ? 'Reduced motion is enabled on this device' : 'Toggle motion';
   $('replay').hidden = !useMotion();
+  $('card-cites').classList.toggle('solo', !useMotion());
   if (!useMotion()) {
     stopReplay();
+    workflows?.stopReplay();
     for (const animation of $('app').getAnimations({ subtree: true })) animation.cancel();
   }
 }
@@ -93,9 +114,12 @@ function updateStyle() {
   set('edition-style', themes[style]);
 }
 
-function status(text = '') {
+function status(kind = 'info', text = '', focus = false) {
   $('request-status').hidden = !text;
-  set('request-status', text);
+  showMessage($('request-status'), kind, text, { focus });
+}
+function streamStatus(text, kind = 'progress') {
+  showMessage($('stream-status'), kind, text, kind === 'notice' ? { icon: 'wait' } : {});
 }
 
 function showDemo() {
@@ -114,9 +138,8 @@ function updateOptions() {
   const changed = snapshot && (snapshot.language !== language || snapshot.tone !== tone);
   customLanguage.setAttribute('aria-invalid', String(languagePreset.value === 'custom' && !language));
   $('apply-demo').hidden = view !== 'demo' || Boolean(snapshot && !changed);
-  $('review-live').hidden = view !== 'live';
   set('option-hint', !language ? languageError : changed && view !== 'setup'
-    ? 'The current edition is unchanged. Apply the new language and tone to create another edition.'
+    ? `The current edition is unchanged. ${view === 'live' ? 'Select Regenerate' : 'Apply the new language and tone'} to create another edition.`
     : 'Style changes instantly. Language and tone apply to the next edition.');
   updateStyle();
 }
@@ -251,12 +274,18 @@ function replayCard(control) {
 
 function renderNeighbors(deck, lang) {
   if (!embedded) return;
-  for (const [id, target] of [['earlier-cards', index - 1], ['later-cards', index + 1]]) {
+  const alone = !deck.cards[index - 1] && !deck.cards[index + 1];
+  for (const [id, target, edge] of [['earlier-cards', index - 1, 'Start of story'],
+    ['later-cards', index + 1, view === 'stream' ? 'Writing the next card…' : view === 'incomplete' ? 'Preview ends here' : 'End of story']]) {
     const group = $(id);
     const card = deck.cards[target];
-    group.hidden = !card;
+    group.hidden = alone;
     if (!card) {
-      group.replaceChildren();
+      // An empty place keeps both sides the same shape on the first and last card.
+      const place = document.createElement('p');
+      place.className = 'neighbor-edge';
+      place.textContent = edge;
+      group.replaceChildren(place);
       continue;
     }
     let button = group.firstElementChild;
@@ -264,20 +293,24 @@ function renderNeighbors(deck, lang) {
       button = document.createElement('button');
       button.type = 'button';
       button.dataset.index = target;
+      const number = document.createElement('span');
+      number.className = 'neighbor-number';
+      number.textContent = `CARD / ${pad(target + 1)}`;
+      const title = document.createElement('bdi');
+      title.dir = 'auto';
       const thumbnail = document.createElement('span');
       thumbnail.className = 'neighbor-scene';
       thumbnail.setAttribute('aria-hidden', 'true');
-      const title = document.createElement('bdi');
-      title.dir = 'auto';
-      button.append(thumbnail, title);
+      button.append(number, title, thumbnail);
       button.addEventListener('click', () => step(target, true));
       group.replaceChildren(button);
     }
     button.title = card.heading;
     button.setAttribute('aria-label', `Card ${target + 1}: \u2068${card.heading}\u2069`);
-    button.lastElementChild.lang = lang;
-    button.lastElementChild.textContent = card.heading;
-    renderScene(button.firstElementChild, card.scene);
+    const title = button.querySelector('bdi');
+    title.lang = lang;
+    title.textContent = card.heading;
+    renderScene(button.lastElementChild, card.scene);
   }
 }
 
@@ -295,6 +328,9 @@ function showCard(direction = 1, focus = false, animate = false) {
   set('copy', card.copy);
   if (formed) renderVisual($('diagram'), card, $('caption'), lang);
   else $('caption').replaceChildren();
+  $('card-cites').hidden = !embedded || !formed;
+  $('card-cites').title = articleCites(formed).length ? 'Highlight the cites' : 'No exact source citations verified for this card';
+  $('citation-status').hidden = true;
   updateCardFace(formed);
   updatePager(deck);
   if (formed && animate && useMotion() && !jsonFace) {
@@ -337,6 +373,7 @@ function step(target, focus = false) {
   const direction = Math.sign(target - index);
   resetCardFace();
   index = target;
+  if (view === 'live') live.position = index;
   showCard(direction, focus || document.activeElement?.disabled, true);
   if (document.activeElement?.disabled) $('heading').focus({ preventScroll: true });
 }
@@ -348,10 +385,11 @@ function refresh() {
   $('edition').hidden = setup || !snapshot;
   $('sample-empty').hidden = view !== 'demo' || Boolean(snapshot);
   $('live-actions').hidden = !setup && view !== 'incomplete';
+  $('shorts-saved').hidden = view !== 'live';
   set('summarize', view === 'incomplete' ? 'Retry summary with Gemini' : 'Summarize this article with Gemini');
   $('stream-tools').hidden = view !== 'stream';
-  $('reasoning').hidden = !(view === 'stream' || view === 'live') || !snapshot?.reasoning;
-  $('reasoning-option').hidden = !embedded;
+  shortsNote.show(view === 'stream' || view === 'live' ? [{ text: snapshot?.reasoning, cut: snapshot?.cut }] : [],
+    view === 'live' && Boolean(live?.notes));
   $('review').hidden = !embedded || !article;
   $('key-alert').hidden = !embedded || view === 'demo' || hasKey !== false;
   $('back').hidden = !live;
@@ -363,7 +401,6 @@ function refresh() {
       : view === 'incomplete' ? 'INCOMPLETE PREVIEW / NOT A VALIDATED DECK' : 'LIVE / GEMINI SUMMARY');
     set('byline', view === 'demo' ? `${languages[snapshot.deck.languageTag]} sample · TechCrunch · Amanda Silberling · Dec 9, 2026`
       : snapshot.simulate ? 'Fictional local test fixture. No article text sent.' : `Based on extracted text from ${new URL(article.source).hostname}`);
-    set('reasoning-text', snapshot.reasoning ?? '');
     if (!snapshot.simulate) $('source').href = view === 'demo' ? demoSource : article.source;
     renderProgress(snapshot.deck);
     showCard();
@@ -389,19 +426,21 @@ async function refreshKeyStatus() {
     }
   } catch {
     if (check === keyCheck && view !== 'demo') {
-      status('Could not check the Gemini key. Open settings or reopen FlipShorts if the problem continues.');
+      status('error', 'Could not check the Gemini key. Open settings or reopen FlipShorts if the problem continues.');
     }
   }
 }
 
 async function send(type, data = {}) {
   const result = await chrome.runtime.sendMessage({ type, ...data });
-  if (!result || result.error) throw new Error(result?.error ?? 'FlipShorts did not receive an extension response.');
+  if (!result || result.error) {
+    throw Object.assign(new Error(result?.error ?? 'FlipShorts did not receive an extension response.'), { kind: result?.kind });
+  }
   return result;
 }
 
 async function prepare() {
-  set('article-message', 'Finding readable article text in this tab…');
+  showMessage($('article-message'), 'progress', 'Finding readable article text in this tab…');
   try {
     const loaded = await send('flipshorts:article');
     article = loaded.article;
@@ -413,7 +452,7 @@ async function prepare() {
     set('article-title', article.title);
     set('article-host', new URL(article.source).hostname);
     $('current-article').hidden = false;
-    set('article-message', 'Article text is ready to review. Nothing has been sent.');
+    showMessage($('article-message'), 'info', 'Article text is ready to review. Nothing has been sent.');
     $('consent').hidden = false;
     $('review').hidden = false;
     set('preview-count', `${article.text.length.toLocaleString()} article characters, plus title`);
@@ -422,17 +461,10 @@ async function prepare() {
   } catch (error) {
     setLanguageOptions();
     updateOptions();
-    set('article-message', error.message);
+    showMessage($('article-message'), error.kind ?? 'error', error.message);
+  } finally {
+    workflows?.updateArticle();
   }
-}
-
-function reviewLive() {
-  resetCardFace();
-  view = 'setup';
-  status();
-  refresh();
-  $('options').open = true;
-  $('setup-heading').focus();
 }
 
 function updateDraftTray() {
@@ -450,7 +482,7 @@ function previewSnapshot(active, position) {
   };
 }
 
-function finishRequest(active, message, deck, previewAttempt) {
+function finishRequest(active, message, deck, previewAttempt, kind = 'error', followUp = undefined) {
   if (request !== active) return;
   const preview = !active.simulate && previewAttempt
     ? previewAttempt === active.attempt && active.deck.cards.length ? previewSnapshot(active, index)
@@ -463,16 +495,17 @@ function finishRequest(active, message, deck, previewAttempt) {
   $('summarize').removeAttribute('aria-busy');
   set('summarize', 'Summarize this article with Gemini');
   $('back').disabled = false;
-  $('reasoning').open = false;
-  for (const id of ['heading', 'copy', 'next-draft-heading', 'next-draft-copy', 'reasoning-text']) set(id, '');
+  for (const id of ['heading', 'copy', 'next-draft-heading', 'next-draft-copy']) set(id, '');
   if (deck) {
-    live = { deck, raw: active.raw, cadences: active.cadences, language: active.language, tone: active.tone, reasoning: active.reasoning };
     view = 'live';
     index = Math.min(index, deck.cards.length - 1);
+    live = { deck, raw: active.raw, cadences: active.cadences, language: active.language, tone: active.tone, reasoning: active.reasoning, cut: active.cut, notes: active.notes, followUp, position: index };
+    $('shorts-restored').hidden = true;
   } else if (preview) {
     incomplete = preview;
     view = 'incomplete';
     index = Math.min(preview.position, preview.deck.cards.length - 1);
+    kind = 'notice';
     message += ` Showing ${preview.deck.cards.length} ${preview.deck.cards.length === 1 ? 'card' : 'cards'} from attempt ${preview.attempt} as an incomplete preview. This is not a validated deck.`;
   } else if (active.previousIndex !== undefined && live) {
     view = 'live';
@@ -484,12 +517,16 @@ function finishRequest(active, message, deck, previewAttempt) {
     $('caption').replaceChildren();
     $('cue').replaceChildren();
   }
-  debug.finish(message, Boolean(deck));
-  status(active.simulate && message ? `Simulated failure — ${message}` : message);
+  debug.finish(message, deck ? 'detail' : kind);
+  const focusing = !deck && Boolean(message) && !concealed && !debug.open && workflows.selected === 'shorts';
+  status(kind, active.simulate && message ? `Simulated failure — ${message}` : message, focusing);
   refresh();
+  if (concealed) return;
+  workflows.shortsEnded();
   if (!deck) {
     refreshKeyStatus();
     if (!debug.open) (message ? $('request-status') : $('summarize')).focus({ preventScroll: false });
+    if (focusing) $('request-status').scrollIntoView({ block: 'nearest' });
   } else if (document.activeElement?.closest('[hidden]') || document.activeElement === document.body) {
     $('heading').focus({ preventScroll: true });
   }
@@ -497,6 +534,11 @@ function finishRequest(active, message, deck, previewAttempt) {
 
 function updateStream(active, event) {
   if (request !== active || !event || event.id !== active.id) return;
+  if (event.type === 'run') {
+    active.notes = event.notes === true;
+    debug.settings(event);
+    return;
+  }
   if (event.type === 'attempt') {
     if (event.attempt !== active.attempt + 1 || event.attempt > 2) return;
     if (event.previousPreview === active.attempt && active.deck.cards.length && !active.simulate) {
@@ -511,32 +553,33 @@ function updateStream(active, event) {
     active.deck.cards = [];
     active.draft = { heading: '', copy: '' };
     active.reasoning = '';
-    $('reasoning').open = false;
+    active.cut = false;
     index = 0;
-    set('stream-status', event.attempt === 1 ? 'Waiting for Gemini…' : event.transient
-      ? 'Retrying the same request after HTTP 503…' : event.truncated
-      ? 'Gemini reached its output limit. Retrying once…' : 'The first preview didn’t validate. Retrying once…');
+    if (event.attempt === 1) streamStatus('Waiting for Gemini…');
+    else streamStatus(event.transient ? 'Retrying the same request after HTTP 503…' : event.truncated
+      ? 'Gemini reached its output limit. Retrying once…' : 'The first preview didn’t validate. Retrying once…', 'notice');
     refresh();
     return;
   }
   if (event.attempt !== active.attempt) return;
   if (event.type === 'retry-wait') {
-    set('stream-status', 'Gemini is temporarily unavailable (HTTP 503). Waiting briefly before one retry…');
+    streamStatus('Gemini is temporarily unavailable (HTTP 503). Waiting briefly before one retry…', 'notice');
     debug.retryWait();
   } else if (event.type === 'request') {
     debug.request(event.attempt, event.body);
   } else if (event.type === 'diagnostic') {
     debug.report(event.attempt, event.report);
   } else if (event.type === 'error') {
-    finishRequest(active, event.message, undefined, event.previewAttempt);
+    finishRequest(active, event.message, undefined, event.previewAttempt, event.kind === 'cancelled' ? 'cancelled' : 'error');
   } else if (event.type === 'final') {
     if (active.simulate || !active.attempt || deckProblem(event.deck, active.language)) {
       finishRequest(active, 'The final Gemini edition could not be verified. Try summarizing again.');
-    } else finishRequest(active, '', event.deck);
-  } else if (event.type === 'reasoning' && active.includeReasoning && typeof event.text === 'string' && event.text.length <= 2000) {
+    } else finishRequest(active, '', event.deck, undefined, 'detail', event.followUp);
+  } else if (event.type === 'reasoning' && active.notes && typeof event.text === 'string' && event.text.length <= summaryLimit) {
     active.reasoning = event.text;
-    $('reasoning').hidden = !event.text.trim();
-    set('reasoning-text', active.reasoning);
+    active.cut = event.cut === true;
+    shortsNote.show([active].map(({ reasoning: text, cut }) => ({ text, cut })));
+    debug.thinking(event.attempt, event);
   } else if (event.index === active.deck.cards.length && event.index < maxCards) {
     if (event.type === 'draft' && Object.hasOwn(draftLimits, event.field) && typeof event.text === 'string' &&
         event.text.length <= draftLimits[event.field] && !invalidCardText.test(event.text)) {
@@ -546,7 +589,7 @@ function updateStream(active, event) {
         (active.cadence ??= recordCadence(now)).observe(active.draft, now);
       }
       if (!active.deck.cards.length) set(event.field, event.text);
-      set('stream-status', 'Writing a preview. Cards are verified at the end.');
+      streamStatus('Writing a preview. Cards are verified at the end.');
       updateDraftTray();
     } else if (event.type === 'card' && validCard(event.card)) {
       const first = !active.deck.cards.length;
@@ -555,7 +598,7 @@ function updateStream(active, event) {
       active.cadences[event.index] = active.cadence?.finish(active.draft, event.card, performance.now());
       active.cadence = undefined;
       active.draft = { heading: '', copy: '' };
-      set('stream-status', 'Cards are available to preview while Gemini finishes.');
+      streamStatus('Cards are available to preview while Gemini finishes.');
       renderProgress(active.deck);
       if (first) {
         showCard();
@@ -567,10 +610,10 @@ function updateStream(active, event) {
 }
 
 function runSummary(event, simulate = false) {
-  if (!event.isTrusted || request || (!simulate && (!['setup', 'incomplete'].includes(view) || !article))) return;
+  if (!event.isTrusted || concealed || request || (!simulate && (!['setup', 'incomplete', 'live'].includes(view) || !article))) return;
   const preference = simulate ? { language: 'en', tone: 'auto' } : selected();
   if (!preference.language) {
-    status(languageError);
+    status('error', languageError);
     $('options').open = true;
     $('language').focus();
     return;
@@ -581,16 +624,16 @@ function runSummary(event, simulate = false) {
     port = chrome.runtime.connect({ name: 'flipshorts:stream' });
   } catch {
     const message = 'Could not connect to FlipShorts. Reopen the reader and try again.';
-    debug.finish(message, false);
-    status(message);
+    debug.finish(message, 'error');
+    status('error', message);
     return;
   }
   resetCardFace();
   incomplete = undefined;
   const active = {
     ...preference, port, id: crypto.randomUUID(), attempt: 0, simulate,
-    previousIndex: simulate && view === 'live' ? index : undefined,
-    includeReasoning: !simulate && $('include-reasoning').checked, reasoning: '',
+    previousIndex: live?.position,
+    notes: false, reasoning: '',
     draft: { heading: '', copy: '' }, raw: [], cadences: [],
     deck: { title: simulate ? 'Simulate validation failure' : article.title,
       languageTag: canonicalLanguageTag(preference.language) ?? 'und', theme: 'field', cards: [] }
@@ -603,7 +646,7 @@ function runSummary(event, simulate = false) {
   set('summarize', 'Summarizing this article…');
   $('back').disabled = true;
   status();
-  set('stream-status', simulate ? 'Running local simulation…' : hasKey === false ? 'Checking Gemini settings…' : 'Connecting to Gemini…');
+  streamStatus(simulate ? 'Running local simulation…' : hasKey === false ? 'Checking Gemini settings…' : 'Connecting to Gemini…');
   refresh();
   $('reader-body').scrollTop = 0;
   if (!debug.open) $('heading').focus({ preventScroll: true });
@@ -611,7 +654,7 @@ function runSummary(event, simulate = false) {
   port.onDisconnect.addListener(() => finishRequest(active, 'The summary connection closed early. Try summarizing again.'));
   try {
     port.postMessage({ type: 'start', id: active.id, article: simulate ? undefined : article,
-      ...preference, includeReasoning: active.includeReasoning, simulate });
+      ...preference, simulate });
   } catch {
     finishRequest(active, 'Could not start the summary. Reopen the reader and try again.');
   }
@@ -627,6 +670,18 @@ $('cancel-debug').addEventListener('click', cancelSummary);
 $('prev').addEventListener('click', () => step(index - 1));
 $('next').addEventListener('click', () => step(index + 1));
 $('replay').addEventListener('click', () => { if (useMotion()) animateScene($('diagram')); });
+$('card-cites').addEventListener('click', (event) => {
+  if (!event.isTrusted) return;
+  const card = current()?.deck.cards[index];
+  const cites = articleCites(card);
+  const report = (kind, message) => {
+    if (current()?.deck.cards[index] !== card) return;
+    showMessage($('citation-status'), kind, message);
+    $('citation-status').hidden = false;
+  };
+  if (cites.length) highlight('article', cites, article, report);
+  else report('notice', 'No exact source citations were verified for this card.');
+});
 $('replay-card').addEventListener('click', (event) => replayCard(event.currentTarget));
 $('replay-slow').addEventListener('click', (event) => replayCard(event.currentTarget));
 $('replay-json').addEventListener('click', (event) => replayCard(event.currentTarget));
@@ -688,33 +743,45 @@ $('apply-demo').addEventListener('click', () => {
     $('language').focus();
   }
 });
-$('review-live').addEventListener('click', reviewLive);
 $('summarize').addEventListener('click', runSummary);
-function showSettings(show, returnFocus = false) {
-  if (show && debug.open) debug.showReader();
+$('regenerate').addEventListener('click', runSummary);
+let settingsOpener;
+function showSettings(show, returnFocus = false, opener = $('gear')) {
   const panel = $('inline-settings');
-  panel.hidden = !show;
-  for (const id of ['gear', 'settings-link']) $(id).setAttribute('aria-expanded', String(show));
-  set('settings-link', show ? 'Hide Gemini settings' : 'Configure Gemini');
+  const slot = $('settings-frame-slot');
+  for (const control of document.querySelectorAll('[aria-controls="inline-settings"]')) {
+    control.setAttribute('aria-expanded', String(show));
+  }
   if (show) {
-    $('inline-settings-status').hidden = true;
+    if (panel.open) return;
+    settingsOpener = opener;
+    showTransparency(false);
+    panel.hidden = false;
+    panel.show();
+    $('settings-close').focus({ preventScroll: true });
     const frame = document.createElement('iframe');
-    frame.title = 'Gemini settings';
+    frame.title = 'Gemini and TinyFish settings';
     frame.className = 'inline-settings-frame';
     frame.src = chrome.runtime.getURL('settings.html?inline') + location.hash;
     frame.referrerPolicy = 'no-referrer';
-    panel.append(frame);
-    $('reader-body').scrollTop = 0;
+    slot.replaceChildren(frame);
   } else {
-    panel.replaceChildren();
-    if (returnFocus) $('gear').focus({ preventScroll: true });
+    panel.close();
+    panel.hidden = true;
+    slot.replaceChildren();
+    if (returnFocus) (settingsOpener?.getClientRects().length ? settingsOpener : $('gear')).focus({ preventScroll: true });
+    settingsOpener = undefined;
   }
 }
 
 function enableSettings() {
-  const toggle = () => showSettings($('inline-settings').hidden, true);
+  const toggle = (event) => showSettings($('inline-settings').hidden, true, event.currentTarget);
   $('settings-link').addEventListener('click', toggle);
   $('gear').addEventListener('click', toggle);
+  $('settings-close').addEventListener('click', () => showSettings(false, true));
+  document.addEventListener('pointerdown', (event) => {
+    if (!$('inline-settings').hidden && !event.target.closest('#inline-settings, [aria-controls="inline-settings"]')) showSettings(false);
+  });
   const optionsUrl = chrome.runtime.getURL('settings.html');
   const inlineUrl = `${optionsUrl}?inline${location.hash}`;
   const tabId = Number(location.hash.slice(1).split(':')[0]);
@@ -723,13 +790,8 @@ function enableSettings() {
         sender.id !== chrome.runtime.id || sender.origin !== `chrome-extension://${chrome.runtime.id}`) return;
     const fromInline = sender.url === inlineUrl && sender.tab?.id === tabId && sender.frameId > 0;
     if (!fromInline && !(sender.url === optionsUrl && sender.frameId === 0)) return;
-    if (fromInline && message.type !== 'flipshorts:key-cleared') {
-      showSettings(false, true);
-      if (message.type === 'flipshorts:settings-saved') {
-        $('inline-settings-status').hidden = false;
-        set('inline-settings-status', 'Gemini settings saved for the next summary. The key was not checked with Google.');
-      }
-    }
+    if (fromInline && message.type === 'flipshorts:settings-closed') showSettings(false, true);
+    if (message.type === 'flipshorts:settings-saved') workflows.settingsSaved();
     refreshKeyStatus();
     reply();
   });
@@ -738,13 +800,37 @@ $('back').addEventListener('click', () => {
   resetCardFace();
   incomplete = undefined;
   view = 'live';
-  index = Math.min(index, live.deck.cards.length - 1);
+  index = live.position;
   status();
   refresh();
   $('heading').focus();
 });
-function close() {
-  if (embedded) window.parent.postMessage('flipshorts:close', '*');
+function suspendReader() {
+  if (concealed) return;
+  concealed = true;
+  if (request) finishRequest(request, 'Summary canceled when the reader closed.', undefined, undefined, 'cancelled');
+  if (view === 'incomplete') {
+    incomplete = undefined;
+    view = live ? 'live' : 'setup';
+    index = live?.position ?? 0;
+    resetCardFace();
+    status();
+    refresh();
+  }
+  stopReplay();
+  for (const animation of $('app').getAnimations({ subtree: true })) {
+    // The loading placeholder loops, and an endless animation cannot be finished.
+    if (Number.isFinite(animation.effect.getComputedTiming().endTime)) animation.finish();
+  }
+  $('citation-status').hidden = true;
+  workflows.suspend();
+  showSettings(false);
+  showTransparency(false);
+}
+function close(event) {
+  if (!embedded || !event.isTrusted) return;
+  suspendReader();
+  window.parent.postMessage('flipshorts:close', '*');
 }
 $('close').addEventListener('click', close);
 function enableGrip() {
@@ -815,11 +901,12 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && embedded) {
     if (!$('transparency-panel').hidden) showTransparency(false, true);
     else if (!$('inline-settings').hidden) showSettings(false, true);
-    else close();
+    else close(event);
     return;
   }
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
-      event.shiftKey || debug?.open || view === 'setup' || event.target.closest('input, select, textarea, summary, pre, [contenteditable]')) return;
+      event.shiftKey || debug?.open || (workflows && workflows.selected !== 'shorts') || view === 'setup' ||
+      event.target.closest('input, select, textarea, summary, pre, [contenteditable]')) return;
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault();
     step(index + (event.key === 'ArrowRight' ? 1 : -1), true);
@@ -836,6 +923,20 @@ if (embedded) {
   enableGrip();
   enableTransparency();
   enableSettings();
+  workflows = startWorkflowView({
+    article: () => article, motion: useMotion, openSettings: (event) => showSettings(true, false, event.currentTarget), highlight, debug,
+    shorts: { running: () => Boolean(request && !request.simulate), followUp: () => live?.followUp }
+  });
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || event.data?.launch !== location.hash) return;
+    if (event.data.type === 'flipshorts:conceal') suspendReader();
+    if (event.data.type === 'flipshorts:restore' && concealed) {
+      concealed = false;
+      $('shorts-restored').hidden = !live;
+      workflows.restore();
+      $(debug.open ? 'debug-panel' : 'reader-body').focus({ preventScroll: true });
+    }
+  });
   refresh();
   window.parent.postMessage('flipshorts:ready', '*');
   refreshKeyStatus();
@@ -844,7 +945,7 @@ if (embedded) {
   prepare();
 } else {
   $('notice').hidden = false;
-  set('notice', !extension
+  showMessage($('notice'), 'info', !extension
     ? 'Offline sample only. This HTML is not the Chrome extension and cannot summarize a tab. Install FlipShorts from the ZIP for live Gemini summaries.'
     : unavailable
       ? 'FlipShorts couldn’t open on that page. Open a public article and click FlipShorts in the Chrome toolbar.'

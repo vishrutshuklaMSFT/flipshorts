@@ -9,17 +9,22 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="reader.css">
   <link rel="stylesheet" href="chrome-ui.css">
+  <link rel="stylesheet" href="workflows.css">
   <script type="module" src="reader.js"></script>
 </head>
 <body>
   <main class="app" id="app" data-style="field" data-motion="off">
     <header class="masthead">
       <div class="brand">
-        <svg aria-hidden="true" viewBox="0 0 44 44" class="brand-mark">
-          <rect x="1" y="1" width="42" height="42" rx="10" class="mark-base"/>
-          <path d="M14 16h14l-4 5h-8v4h7l-3 4h-4v4h-4V20zM26 12h7v6h-3v-3h-6z" class="mark-glyph"/>
-        </svg>
-        <div><strong>FlipShorts</strong><span>Long reads. Animated cards.</span></div>
+        <img class="brand-mark" src="icons/icon128.png" width="42" height="42" alt="" draggable="false">
+        <div class="brand-text"><strong><span class="brand-name">FlipShorts</span>
+          <svg class="wordmark" aria-hidden="true" viewBox="0 5 501 105">
+            <defs><linearGradient id="wordmark-shorts" gradientUnits="userSpaceOnUse" x1="172" y1="34" x2="500" y2="72">
+              <stop offset="0%" stop-color="#1f73ff"/><stop offset="11%" stop-color="#0f8bea"/><stop offset="17%" stop-color="#0a9fd4"/><stop offset="23%" stop-color="#0cb3b0"/><stop offset="29%" stop-color="#23be91"/><stop offset="35%" stop-color="#63c944"/><stop offset="41%" stop-color="#c3c01c"/><stop offset="45%" stop-color="#f7ba06"/><stop offset="54%" stop-color="#f99f0f"/><stop offset="65%" stop-color="#fb8021"/><stop offset="74%" stop-color="#fc5f3c"/><stop offset="81%" stop-color="#fc3d62"/><stop offset="88%" stop-color="#e62a90"/><stop offset="94%" stop-color="#ca25a8"/><stop offset="100%" stop-color="#9f24ba"/>
+            </linearGradient></defs>
+            <path class="wordmark-flip" d="M0 84.9l0.2 1 0.6 0.8 0.5 0.5 1 0.3 14 0 0.7 -0.2 0.6 -0.3 0.6 -0.8 0.3 -0.6 0.1 -0.7 0 -28.5 31 0 0.7 -0.1 0.6 -0.3 0.8 -0.6 0.4 -0.9 0.1 -0.7 0 -10.6 -0.2 -0.7 -0.3 -0.5 -0.5 -0.5 -0.6 -0.4 -1 -0.2 -31 0 0 -15.1 0 -0.1 0.1 0 32.9 0 1 -0.2 0.6 -0.3 0.5 -0.5 0.5 -0.9 0 -0.7 0 -10.6 -0.3 -0.9 -0.7 -0.8 -0.9 -0.5 -0.7 0 -49 0 -0.7 0 -0.6 0.3 -0.8 0.7 -0.3 0.6 -0.2 1zM73.3 87.5l1 -0.2 0.8 -0.6 0.6 -0.8 0.2 -1 0 -72.9 -0.4 -1 -0.4 -0.5 -0.5 -0.4 -1 -0.4 -13.7 0 -1 0.4 -0.7 0.6 -0.5 0.9 -0.1 0.7 0 72.9 0.4 1 0.4 0.5 0.5 0.5 1 0.3zM91 26l1.9 0 1.1 -0.2 1.1 -0.3 1.5 -0.6 1.6 -1 0.8 -0.7 0.8 -0.8 1 -1.5 0.5 -1 0.3 -0.9 0.3 -1.8 0.1 -1.2 -0.1 -1 -0.3 -1.9 -0.3 -0.9 -0.5 -1 -1 -1.5 -0.8 -0.8 -0.8 -0.7 -1.6 -1 -1 -0.5 -0.9 -0.3 -1.9 -0.3 -1.2 -0.1 -1.1 0.1 -1.9 0.3 -0.9 0.3 -1 0.5 -1.6 1 -0.9 0.7 -0.7 0.8 -1 1.5 -0.5 1 -0.3 0.9 -0.4 1.9 0 1.1 0 1.1 0.4 1.8 0.3 0.9 0.5 1 1 1.5 0.8 0.8 0.9 0.8 0.9 0.5 0.9 0.6 1.8 0.6 1.1 0.2zM82.5 84.9l0.2 1 0.6 0.8 0.9 0.6 0.9 0.2 13.4 0 1 -0.3 0.5 -0.5 0.5 -0.5 0.2 -0.6 0.1 -0.7 0 -49.9 -0.1 -0.7 -0.4 -0.9 -0.5 -0.5 -0.9 -0.4 -0.7 -0.1 -13.4 0 -0.6 0.2 -0.9 0.6 -0.4 0.5 -0.3 0.6 -0.1 0.7zM124.6 39.2l0 -4.2 -0.1 -0.7 -0.2 -0.6 -0.5 -0.5 -0.5 -0.5 -0.6 -0.2 -0.7 -0.1 -13.3 0 -0.9 0.3 -0.6 0.5 -0.4 0.5 -0.3 0.6 0 0.7 0 70.9 0 0.6 0.5 0.9 0.5 0.5 0.9 0.5 0.7 0.1 13.4 -0.1 0.9 -0.3 0.6 -0.4 0.4 -0.5 0.2 -0.7 0.1 -0.6 0 -24.3 1 1.1 1 1.1 1.2 1 1.3 1 1.4 0.8 1.5 0.8 1.5 0.6 1.6 0.5 1.7 0.3 1.8 0.3 1.9 0.1 2.1 0 3.1 -0.3 1.9 -0.3 1.9 -0.6 2.9 -1.1 1.8 -0.9 1.7 -1 2.5 -1.8 1.5 -1.4 1.4 -1.4 2 -2.5 1.1 -1.7 1.1 -1.8 0.5 -1.1 0.8 -1.9 0.4 -1.1 0.6 -2.2 0.4 -2.2 0.3 -2.3 0.2 -2.5 0 -2.4 -0.2 -2.5 -0.3 -2.3 -0.4 -2.3 -0.7 -2.1 -0.7 -2 -0.9 -2 -1.1 -1.8 -1.2 -1.9 -1.2 -1.6 -2.1 -2.1 -1.5 -1.4 -1.7 -1.3 -2.5 -1.5 -1.9 -1 -1.9 -0.7 -2.8 -0.8 -2.1 -0.4 -2.9 -0.3 -2 0 -2.4 0.2 -2.3 0.4 -1.6 0.4 -2 0.8 -1.9 1.1 -1.8 1.2 -1.5 1.4 -1.1 1zM124.7 66.9l0 -8.6 0.2 -1.8 0.5 -2.1 0.7 -1.9 1 -1.8 1.2 -1.4 0.6 -0.7 1.1 -0.8 1.1 -0.8 0.9 -0.4 1.3 -0.5 1 -0.2 1.4 -0.2 1 -0.1 1.6 0 1.2 0.1 1 0.2 1.4 0.4 0.9 0.4 0.9 0.5 0.8 0.5 1 0.9 0.8 0.7 0.8 1 0.8 1.3 0.7 1.3 0.4 1 0.5 1.6 0.3 1.6 0.2 1.6 0 1.8 -0.1 1.7 -0.3 1.6 -0.3 1.1 -0.5 1.5 -0.7 1.4 -0.8 1.3 -0.7 0.8 -0.9 1.1 -1.2 0.9 -1.2 0.8 -1.4 0.7 -1 0.3 -1.5 0.4 -1.6 0.2 -1.6 0 -1.7 -0.1 -1.6 -0.3 -1.6 -0.6 -1.1 -0.5 -1.4 -0.8 -0.9 -0.7 -1.1 -1 -0.8 -1 -0.8 -1.3z"/>
+            <path class="wordmark-shorts" d="M170.3 72.9l-0.4 0.6 -0.1 0.3 -0.2 0.7 0 0.7 0.2 0.6 0.2 0.3 0.4 0.6 0.7 0.6 1.9 1.7 3.2 2.3 2.3 1.4 2.3 1.3 4 1.8 2.7 0.9 2.7 0.8 1.5 0.4 3 0.6 3 0.4 1.7 0.1 3.1 0.2 3.1 0 4.1 -0.2 2.5 -0.3 2.4 -0.4 3.7 -0.9 2.1 -0.7 2.2 -0.9 2 -0.9 1.9 -1.1 2.6 -1.8 1.6 -1.3 1.4 -1.4 1.3 -1.6 1.2 -1.6 0.9 -1.7 0.8 -1.8 0.6 -1.9 0.5 -1.9 0.2 -2 0.1 -2.1 -0.2 -2.8 -0.2 -1.9 -0.7 -2.4 -0.7 -1.7 -1.1 -2.2 -1 -1.5 -1.2 -1.4 -1.2 -1.2 -1.4 -1.2 -1.5 -1.2 -1.7 -1 -1.7 -1 -2 -1 -2 -0.8 -3.3 -1.1 -3.7 -1 -3.9 -0.9 -5.5 -0.9 -4.5 -0.9 -3.5 -0.9 -1.5 -0.5 -1.2 -0.5 -0.9 -0.5 -0.6 -0.4 -0.7 -0.6 -0.5 -0.7 -0.4 -0.7 -0.2 -0.7 -0.1 -0.7 0 -0.9 0.2 -0.9 0.3 -0.9 0.4 -0.8 0.6 -0.7 1.2 -1.1 1 -0.7 1 -0.5 1.9 -0.7 1.3 -0.4 1.4 -0.2 1.5 -0.2 1.5 -0.1 2.5 0.1 1.8 0.1 2.5 0.5 2.5 0.8 2.5 1 2.4 1.3 2.3 1.5 2 1.6 1.8 1.9 0.6 0.4 0.6 0.3 0.3 0.1 0.4 0 0.7 -0.1 0.6 -0.2 0.6 -0.5 8.5 -8.7 0.4 -0.6 0.1 -1 -0.2 -1 -0.3 -0.6 -1 -1 -1.8 -1.5 -3 -2.3 -3.2 -2 -3.5 -1.9 -1.3 -0.5 -2.5 -1 -2.7 -0.8 -4 -0.9 -2.9 -0.5 -4.5 -0.3 -4.1 0.1 -3.8 0.3 -3.5 0.7 -3.4 0.9 -3.1 1.2 -2 0.9 -1.8 1.1 -2.7 1.8 -1.5 1.3 -2 2.1 -1.3 1.6 -1.1 1.6 -0.9 1.7 -0.7 1.8 -0.6 1.8 -0.5 1.9 -0.2 2 -0.1 2.1 0.1 2.6 0.3 1.8 0.4 1.6 0.8 2.2 0.8 1.5 1.3 2 1.7 1.9 1.3 1.2 1.4 1.1 1.6 1.1 1.7 0.9 1.8 0.9 2 0.9 3.3 1.1 3.6 1 3.9 0.9 6.9 1.1 3.5 0.7 2 0.5 1.8 0.6 2.2 0.8 1.1 0.6 1 0.7 0.8 0.7 0.9 1.1 0.5 0.9 0.2 0.8 0.2 1.2 -0.1 1.1 -0.2 0.8 -0.4 0.8 -0.3 0.6 -0.6 0.8 -0.8 0.6 -0.9 0.6 -1.8 0.9 -1.3 0.4 -1.4 0.4 -2.7 0.4 -3.1 0.1 -3.2 -0.1 -2.6 -0.3 -3.2 -0.7 -2.5 -0.8 -2.5 -0.9 -3 -1.5 -2.2 -1.5 -2 -1.5 -1.9 -1.8 -0.3 -0.2 -0.6 -0.2 -0.3 -0.1 -0.7 0 -0.7 0.2 -0.3 0.1 -0.5 0.4zM258.2 40.7l0 -28.4 0 -0.7 -0.3 -0.6 -0.4 -0.5 -0.6 -0.4 -0.6 -0.3 -0.7 -0.1 -13 0 -0.7 0.1 -0.6 0.3 -0.6 0.4 -0.4 0.5 -0.2 0.6 -0.1 0.7 0 72.6 0.1 0.7 0.4 0.9 0.8 0.7 0.6 0.2 0.7 0.1 13.4 0 0.9 -0.3 0.8 -0.7 0.5 -0.9 0 -0.7 0 -26.1 0.2 -2.6 0.5 -2.3 0.6 -1.9 0.9 -1.7 1.1 -1.4 1.2 -1.1 1.3 -1 1.5 -0.6 1.8 -0.5 1.6 -0.1 1.5 0.1 1.4 0.3 1.3 0.6 1.2 0.8 1 1 0.6 0.9 0.6 1.4 0.5 1.6 0.2 1.3 0.1 2 0 29.3 0 0.7 0.3 0.6 0.4 0.5 0.6 0.5 0.6 0.2 0.7 0.1 13 0 1 -0.2 0.6 -0.3 0.5 -0.5 0.3 -0.6 0.2 -1 0 -31.1 -0.1 -3.1 -0.1 -1.5 -0.5 -2.7 -0.7 -2.7 -0.4 -1.2 -1 -2.1 -0.7 -1.2 -1.3 -1.7 -1.6 -1.7 -1.7 -1.5 -2 -1.2 -2.2 -1.1 -2.2 -0.7 -2.5 -0.5 -2.5 -0.2 -1.8 0 -1.2 0 -2.6 0.5 -2.3 0.6 -2.2 0.9 -1.7 0.9 -1.6 1.3 -1 0.9 -0.8 1 -1.4 1.8zM330 89.2l2.7 0 3.8 -0.3 2.5 -0.4 3.4 -0.8 2.3 -0.8 3 -1.4 2 -1.2 2.7 -1.8 0.9 -0.8 1.5 -1.4 1.5 -1.7 1.9 -2.5 1.1 -2 1.4 -2.9 0.7 -2.2 0.8 -3.2 0.3 -2.4 0.2 -3.5 -0.2 -3.5 -0.3 -2.4 -0.8 -3.2 -0.7 -2.2 -1.4 -2.9 -1.1 -2 -1.9 -2.5 -1.5 -1.6 -2.4 -2.2 -2.7 -1.9 -2.9 -1.6 -2.2 -0.9 -3.3 -1.1 -2.4 -0.6 -3.7 -0.5 -3.8 -0.1 -2.7 0 -3.6 0.4 -2.5 0.5 -3.3 1 -2.3 0.8 -2.9 1.5 -2.8 1.8 -2.5 2.1 -1.6 1.6 -1.3 1.6 -0.8 0.9 -1.6 2.7 -1 2.1 -1.2 3 -0.5 2.3 -0.6 3.4 -0.2 3.5 0.2 3.6 0.6 3.4 0.5 2.2 1.2 3.1 1 2 1.7 2.8 1.3 1.7 0.7 0.8 1.5 1.5 0.9 0.8 2.5 1.9 2.9 1.8 2.1 1 2.1 0.8 1.2 0.4 3.4 0.8 2.5 0.4zM331.9 74.3l-1.5 0 -1.1 -0.1 -1.4 -0.3 -0.9 -0.3 -1.3 -0.6 -0.9 -0.5 -1.1 -0.9 -1 -0.9 -0.7 -0.8 -0.8 -1.2 -0.8 -1.3 -0.6 -1.4 -0.3 -1 -0.4 -1.6 -0.1 -1.1 -0.1 -1.7 0 -1.8 0.1 -1.2 0.2 -1.6 0.3 -1.1 0.5 -1.5 0.4 -0.9 0.8 -1.3 0.8 -1.2 1 -1.1 0.7 -0.7 1.2 -0.8 1.2 -0.7 0.9 -0.4 1.4 -0.4 1 -0.2 1.5 -0.1 1.5 0 1.1 0.1 1.4 0.3 1 0.3 1.2 0.6 0.9 0.5 1.1 0.9 1 0.9 0.7 0.8 0.8 1.2 0.7 1.3 0.6 1.4 0.4 1.1 0.3 1.5 0.2 1.1 0.1 1.7 0 1.8 -0.1 1.2 -0.3 1.6 -0.2 1.1 -0.5 1.5 -0.5 1 -0.7 1.3 -0.9 1.2 -0.9 1 -1 0.9 -0.9 0.6 -1.2 0.7 -0.9 0.4 -1.3 0.4 -1 0.2zM385.4 41.7l0 -7 -0.2 -0.7 -0.3 -0.6 -0.5 -0.5 -0.6 -0.3 -1 -0.2 -13.2 0 -0.7 0.2 -0.6 0.3 -0.5 0.5 -0.3 0.6 -0.2 1 0 49.9 0.1 0.7 0.4 0.9 0.5 0.5 0.6 0.3 1 0.2 13.4 0 1 -0.3 0.5 -0.5 0.4 -0.5 0.3 -0.6 0.1 -0.7 0 -22.8 0.1 -1.5 0.3 -2 0.3 -1.3 0.3 -1.2 0.4 -1.1 0.5 -1 0.6 -1 0.6 -0.8 0.7 -0.8 0.8 -0.7 0.9 -0.6 0.9 -0.6 0.9 -0.4 1.1 -0.4 2.3 -0.7 2.5 -0.3 3.1 -0.1 0.6 -0.1 0.7 -0.2 0.7 -0.7 0.4 -0.6 0.2 -1 0 -11 -0.1 -0.3 -0.1 -0.7 -0.4 -0.6 -0.5 -0.4 -0.3 -0.2 -0.6 -0.3 -1 -0.1 -1.7 0.2 -2.2 0.3 -2.2 0.7 -1.8 0.7 -1.5 0.8 -1.1 0.7 -1 0.8 -1 1 -1.4 1.5 -0.8 1.1 -0.8 1.3zM416.3 32.4l-6.3 0 -1 0.3 -0.7 0.7 -0.4 0.6 -0.2 1 0 9.3 0.2 1 0.4 0.6 0.7 0.6 0.7 0.3 0.6 0.1 6 0 0 23.8 0 2.3 0.3 2.2 0.4 2 0.6 1.8 0.7 1.6 0.9 1.5 0.7 0.8 1 1 0.8 0.6 1.5 0.9 1.4 0.7 1.1 0.4 1.7 0.5 2.2 0.3 3.4 0.2 11.7 0 0.6 -0.1 0.7 -0.2 0.7 -0.7 0.4 -0.6 0.1 -0.7 0.1 -9.8 -0.1 -0.7 -0.3 -0.6 -0.4 -0.5 -0.5 -0.4 -1 -0.4 -5.9 0 -1.1 -0.1 -0.9 -0.3 -0.8 -0.4 -0.6 -0.5 -0.6 -0.8 -0.3 -0.8 -0.2 -1.1 -0.1 -1.6 0 -20.2 0 -0.1 0.1 0 9.9 0 0.9 -0.4 0.6 -0.4 0.5 -0.8 0.2 -1 0 -9.3 -0.1 -0.7 -0.2 -0.6 -0.4 -0.5 -0.6 -0.5 -0.9 -0.3 -10 0 0 -11.4 -0.2 -0.6 -0.5 -0.9 -0.9 -0.5 -1 -0.2 -13 0 -1 0.2 -0.6 0.3 -0.7 0.8 -0.3 0.9zM448.1 77.4l-0.4 0.6 -0.2 0.7 0 0.3 0.1 0.7 0.1 0.3 0.3 0.6 0.5 0.5 1.6 1.2 2.5 1.6 1.8 0.9 1.9 0.9 2.1 0.8 2.1 0.7 3.3 0.9 2.1 0.5 2.2 0.3 3.4 0.3 3.6 0 2.1 -0.1 2.2 -0.2 3.1 -0.4 2.9 -0.7 1.7 -0.6 1.8 -0.6 2.4 -1.2 1.4 -0.8 1.3 -1 1.4 -1.1 1.1 -1.1 1 -1.2 0.9 -1.3 0.7 -1.3 0.6 -1.4 0.5 -1.4 0.3 -1.4 0.2 -1.6 0.1 -1.6 -0.1 -2.2 -0.2 -1.2 -0.5 -1.8 -0.4 -1.1 -0.8 -1.6 -0.7 -0.9 -1.2 -1.5 -1.6 -1.3 -0.8 -0.6 -1.8 -1.1 -2.2 -1.1 -3.5 -1.3 -3.9 -1.2 -4.4 -0.9 -6.7 -1.1 -2.1 -0.4 -1.2 -0.4 -1 -0.4 -0.5 -0.4 -0.3 -0.3 -0.4 -0.8 -0.1 -0.4 0.1 -0.5 0.2 -0.9 0.6 -0.8 0.9 -0.7 1.3 -0.7 1.4 -0.4 1.4 -0.2 1.9 -0.1 2 0 2.7 0.4 2 0.5 1.3 0.5 1.9 0.8 1.8 0.9 1.7 1 2.3 1.6 0.7 0.2 1 -0.1 0.9 -0.4 0.5 -0.5 6 -7.3 0.3 -0.9 0.1 -0.6 -0.1 -0.7 -0.5 -0.8 -0.5 -0.5 -1.2 -0.8 -2.4 -1.5 -3.4 -1.7 -2.8 -1.1 -2.1 -0.6 -3 -0.8 -2.3 -0.4 -3.4 -0.3 -3.6 -0.1 -2.9 0.1 -2.9 0.3 -2.7 0.6 -2.6 0.7 -2.4 1 -2.3 1.3 -2 1.3 -1.2 1 -1.1 1.1 -1.1 1.2 -0.9 1.2 -0.8 1.3 -0.6 1.4 -0.5 1.4 -0.4 1.4 -0.3 1.6 -0.1 1.5 0 1.9 0.2 1.9 0.5 1.8 0.4 1.1 0.8 1.4 0.6 1 1.1 1.2 0.7 0.7 1.7 1.3 1.7 1.1 1.1 0.6 3.2 1.3 2.6 0.9 2.7 0.7 3 0.6 7.9 1.2 2.3 0.5 1.6 0.6 1 0.5 0.4 0.4 0.3 0.4 0.2 0.5 0.2 0.5 0 0.6 0 0.6 -0.4 0.9 -0.8 0.8 -1 0.7 -1.5 0.6 -1.6 0.4 -1.6 0.2 -2.3 0 -2.2 -0.1 -1.5 -0.2 -2.2 -0.5 -1.5 -0.4 -2.3 -0.8 -2.2 -0.9 -1.4 -0.8 -2 -1.1 -2 -1.5 -0.7 -0.2 -0.6 0 -1 0.3 -0.5 0.4z"/>
+          </svg></strong><span class="tagline">Long reads made easy</span></div>
       </div>
       <div class="head-actions">
         <button id="grip" class="icon drag-grip" type="button" aria-label="Move reader" aria-describedby="grip-help" title="Drag to move, or focus and use the arrow keys" hidden>
@@ -29,22 +34,18 @@
         <button id="motion" class="icon" type="button" title="Toggle motion" aria-label="Motion" aria-pressed="false">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg>
         </button>
-        <button id="debug-toggle" class="icon" type="button" title="Debug options" aria-label="Debug options" aria-haspopup="menu" aria-expanded="false" aria-controls="debug-menu" hidden>
+        <button id="debug-toggle" class="icon" type="button" title="Open debug" aria-label="Open debug" aria-pressed="false" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="m9 7-2-3m8 3 2-3M3 9l4 2m10 0 4-2M3 14h4m10 0h4M3 20l5-3m8 0 5 3m-9-9v9"/></svg>
         </button>
         <button id="transparency" class="icon" type="button" title="Panel transparency" aria-label="Panel transparency" aria-expanded="false" aria-controls="transparency-panel" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3c-2.2 3.2-6.5 7.9-6.5 11.6a6.5 6.5 0 1 0 13 0C18.5 10.9 14.2 6.2 12 3zM6 15h12m-10 3h8"/></svg>
         </button>
-        <button id="gear" class="icon" type="button" aria-label="Gemini settings" title="Gemini settings" aria-expanded="false" aria-controls="inline-settings" hidden>
+        <button id="gear" class="icon" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="inline-settings" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3h4l.7 2.5 2 .9L19 5l2 3.5-1.8 1.8v3.4l1.8 1.8-2 3.5-2.3-1.4-2 .9L14 21h-4l-.7-2.5-2-.9L5 19l-2-3.5 1.8-1.8v-3.4L3 8.5 5 5l2.3 1.4 2-.9z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
         <button id="close" class="icon" type="button" aria-label="Close reader" title="Close reader" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
-      </div>
-      <div id="debug-menu" class="debug-menu" role="menu" aria-labelledby="debug-toggle" hidden>
-        <button id="debug-switch" type="button" role="menuitem" tabindex="-1">Open debug view</button>
-        <button id="debug-simulate" type="button" role="menuitem" tabindex="-1">Simulate validation failure</button>
       </div>
       <div id="transparency-panel" class="transparency-panel" hidden>
         <label for="surface-transparency">Panel transparency</label>
@@ -52,15 +53,41 @@
         <div class="range-scale" aria-hidden="true"><span>Opaque</span><span>Lightly see-through</span></div>
         <p id="transparency-note" class="hint">Only the panel background changes.</p>
       </div>
+      <dialog id="inline-settings" aria-labelledby="settings-dialog-label" hidden>
+        <div class="settings-dialog-head">
+          <strong id="settings-dialog-label">Settings</strong>
+          <button id="settings-close" class="icon" type="button" aria-label="Close settings" title="Close settings">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div id="settings-frame-slot"></div>
+      </dialog>
     </header>
+    <nav id="reader-tabs" class="reader-tabs" role="tablist" aria-label="FlipShorts features" hidden>
+      <button id="tab-shorts" type="button" role="tab" aria-selected="true" aria-controls="shorts-panel" data-tab="shorts">Shorts please!</button>
+      <button id="tab-catchup" type="button" role="tab" aria-selected="false" aria-controls="catchup-panel" data-tab="catchup" tabindex="-1">Catch me up since...</button>
+      <button id="tab-comments" type="button" role="tab" aria-selected="false" aria-controls="comments-panel" data-tab="comments" tabindex="-1">Kya bolti public?</button>
+    </nav>
+    <div id="debug-bar" class="debug-bar" hidden>
+      <div class="debug-bar-row">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="m9 7-2-3m8 3 2-3M3 9l4 2m10 0 4-2M3 14h4m10 0h4M3 20l5-3m8 0 5 3m-9-9v9"/></svg>
+        <h1 id="debug-heading" tabindex="-1"><span>Debug</span> <span id="debug-tab">Shorts please!</span></h1>
+        <button id="debug-back" type="button">Back to reader</button>
+      </div>
+      <div class="debug-bar-row debug-bar-tools">
+        <button id="debug-expand" type="button">Expand all</button>
+        <button id="debug-collapse" type="button">Collapse all</button>
+        <button id="debug-copy" type="button">Copy full run</button>
+      </div>
+      <p id="debug-copy-note" role="status"></p>
+    </div>
     <div class="body" id="reader-body" role="region" aria-label="Reader content" tabindex="0">
-      <div class="notice" id="notice" role="status" hidden></div>
+      <section id="shorts-panel" role="tabpanel" aria-labelledby="tab-shorts">
+      <div id="notice" role="status" hidden></div>
       <div id="key-alert" class="key-alert" hidden>
         <p id="key-message" role="alert"></p>
-        <button id="settings-link" type="button" aria-expanded="false" aria-controls="inline-settings">Configure Gemini</button>
+        <button id="settings-link" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="inline-settings">Configure Gemini</button>
       </div>
-      <div id="inline-settings" hidden></div>
-      <p class="hint" id="inline-settings-status" role="status" hidden></p>
       <section class="setup" id="setup" hidden>
         <p class="eyebrow">LIVE READER / THIS CHROME TAB</p>
         <h1 id="setup-heading" tabindex="-1">Summarize this article</h1>
@@ -69,8 +96,8 @@
           <span class="eyebrow" id="article-host"></span>
           <h2 id="article-title" dir="auto"></h2>
         </div>
-        <p id="article-message" class="hint" role="status"></p>
-        <p class="disclosure" id="consent" hidden>Summarizing sends the extracted title and text and your language and tone choices to Google. Use public, non-sensitive articles only. Google may use free-tier requests to improve its products.</p>
+        <p id="article-message" role="status"></p>
+        <p class="message" data-kind="info" id="consent" hidden>Summarizing sends the extracted title and text and your language and tone choices to Google. Use public, non-sensitive articles only. Google may use free-tier requests to improve its products.</p>
       </section>
       <section class="sample-empty" id="sample-empty" hidden>
         <p class="eyebrow">OFFLINE SAMPLE / NO GEMINI</p>
@@ -96,6 +123,9 @@
                 <div class="diagram" id="diagram"></div>
                 <button id="replay" type="button" class="replay" aria-label="Replay illustration" title="Replay illustration">
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2 5m-2-5V6m0 6h6"/></svg>
+                </button>
+                <button id="card-cites" type="button" class="replay cite-button" aria-label="Highlight the cites" title="Highlight the cites" hidden>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 12 6 6 8-8-6-6zM10 16l-4 4H3l3-3m5-9 5 5M3 21h16"/></svg>
                 </button>
                 <figcaption id="caption"></figcaption>
               </figure>
@@ -138,11 +168,7 @@
             <p id="next-draft-copy" dir="auto"></p>
           </div>
         </section>
-        <details id="reasoning" class="options reasoning" hidden>
-          <summary>Reasoning summary</summary>
-          <p class="hint">A summary supplied by Gemini, separate from the article cards.</p>
-          <p id="reasoning-text" dir="auto"></p>
-        </details>
+        <div id="shorts-note"></div>
       </section>
       <details id="options" class="options">
         <summary class="disclosure-heading">
@@ -159,11 +185,9 @@
           <label>Visual style<select id="style"></select></label>
           <label>Tone<select id="tone"></select></label>
         </div>
-        <label id="reasoning-option" class="reasoning-option" hidden><input id="include-reasoning" type="checkbox"> Include Gemini’s reasoning summary, when available</label>
         <p id="language-help" class="hint">Choose a preset or select Custom language to enter a name or locale. This changes the cards, not the interface.</p>
         <p id="option-hint" class="hint"></p>
         <button id="apply-demo" type="button" hidden>Apply language &amp; tone</button>
-        <button id="review-live" type="button" hidden>Prepare to regenerate</button>
       </details>
       <details class="source-review" id="review" hidden>
         <summary class="disclosure-heading">
@@ -177,26 +201,43 @@
         <button id="summarize" type="button" class="primary" disabled>Summarize this article with Gemini</button>
         <button id="back" type="button" hidden>Back to cards</button>
       </div>
-      <p id="request-status" class="request-status" role="status" tabindex="-1" hidden></p>
+      <div class="page-result" id="shorts-saved" hidden>
+        <div class="page-result-status" aria-live="polite">
+          <span class="saved-badge">Saved for this page</span>
+          <span id="shorts-restored" class="hint" hidden>Restored without new requests.</span>
+        </div>
+        <button id="regenerate" type="button" aria-describedby="shorts-save-help">Regenerate</button>
+        <span id="shorts-save-help" class="hint">Sends the article to Gemini again with the options above. Refreshing or leaving the page clears this edition.</span>
+      </div>
+      <p id="request-status" role="status" tabindex="-1" hidden></p>
+      <p id="citation-status" role="status" hidden></p>
       <footer id="footer" class="footer">
         <span id="footer-note">A FLIPSHORTS READING EDITION</span>
       </footer>
+      </section>
+      <section id="catchup-panel" role="tabpanel" aria-labelledby="tab-catchup" hidden></section>
+      <section id="comments-panel" role="tabpanel" aria-labelledby="tab-comments" hidden></section>
     </div>
     <section class="body debug-panel" id="debug-panel" aria-labelledby="debug-heading" tabindex="0" hidden>
-      <p class="eyebrow">FLIPSHORTS / DIAGNOSTICS</p>
-      <h1 id="debug-heading" tabindex="-1">Debug mode</h1>
-      <p class="hint">Shows the latest run only. Output stays in this reader’s memory and may contain information from the article.</p>
+      <textarea id="debug-copy-box" class="debug-raw" aria-label="Full run as text" readonly hidden></textarea>
+      <div id="workflow-debug" hidden></div>
+      <div id="shorts-debug">
+      <p id="debug-about"></p>
+      <p id="debug-status" role="status"></p>
+      <p id="debug-total"></p>
+      <p id="debug-notes"></p>
       <div class="debug-actions">
         <button id="cancel-debug" type="button" hidden>Cancel summary</button>
+        <button id="debug-simulate" type="button">Simulate validation failure</button>
       </div>
-      <p id="debug-status" class="request-status" role="status">No run yet.</p>
-      <p id="debug-total" class="hint"></p>
+      <div id="debug-legend"></div>
       <div id="debug-attempts"></div>
       <details class="options">
         <summary>Gemini response JSON Schema</summary>
-        <pre class="debug-raw" id="debug-schema" tabindex="0"></pre>
+        <div id="debug-schema-slot"></div>
       </details>
       <p class="hint">USD Standard paid-tier list-price estimates, not actual billing or free-tier charges. Estimates are unavailable if final usage is missing or cannot be reconciled. Rates checked Dec 18, 2026. <a id="debug-pricing" target="_blank" rel="noopener noreferrer">Google pricing</a> · <a id="debug-usage" target="_blank" rel="noopener noreferrer">Token counts</a></p>
+      </div>
     </section>
   </main>
 </body>

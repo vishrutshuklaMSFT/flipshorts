@@ -43,7 +43,8 @@ const cardFields = {
   heading: { type: 'string' },
   copy: { type: 'string' },
   scene: { type: 'string', enum: Object.keys(scenes) },
-  labels: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' } }
+  labels: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' } },
+  cites: { type: 'array', maxItems: 3, items: { type: 'string' } }
 };
 export const responseSchema = {
   type: 'object',
@@ -53,13 +54,31 @@ export const responseSchema = {
     theme: { type: 'string', enum: Object.keys(themes) },
     cards: {
       type: 'array', maxItems: 10,
-      items: { type: 'object', properties: cardFields, required: Object.keys(cardFields), additionalProperties: false }
+      items: { type: 'object', properties: cardFields, required: ['heading', 'copy', 'scene', 'labels'], additionalProperties: false }
     }
   },
   required: ['title', 'languageTag', 'theme', 'cards'],
   additionalProperties: false
 };
+// Asked for after the cards, so it never delays them. It only feeds Catch me up since... and is checked apart from the deck.
+export const followUpSchema = {
+  type: 'object',
+  properties: {
+    theme: { type: 'string' },
+    specifics: { type: 'array', maxItems: 5, items: { type: 'string' } },
+    searches: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' } }
+  },
+  required: ['theme', 'specifics', 'searches'],
+  additionalProperties: false
+};
+export const requestSchema = {
+  ...responseSchema,
+  properties: { ...responseSchema.properties, followUp: followUpSchema },
+  required: [...responseSchema.required, 'followUp']
+};
 export const answerLimit = 24000;
+// The most of Gemini's thinking summary that FlipShorts keeps for one call.
+export const summaryLimit = 20000;
 export const requestCaptureLimit = 512000;
 export const nestingLimit = 16;
 export const draftLimits = { heading: 82, copy: 500 };
@@ -72,7 +91,7 @@ export const validationRules = {
   terminal: 'The SSE stream must finish normally with STOP. MAX_TOKENS allows one retry. An interrupted stream, provider error, block or cancellation cannot be verified.',
   parse: `The complete answer must parse as JSON. The answer capture/parse limit is ${answerLimit.toLocaleString('en-US')} UTF-16 code units.`,
   incremental: `The streaming tokenizer checks JSON syntax, rejects duplicate object keys, limits nesting to ${nestingLimit}, and validates each closed card before it becomes a preview.`,
-  schema: 'At the end of the stream, FlipShorts checks the exact JSON Schema below, also sent to Gemini for structured output.',
+  schema: 'At the end of the stream, FlipShorts checks the JSON Schema below, also sent to Gemini for structured output. followUp is the exception: it only suggests searches for Catch me up since..., so a missing or broken one never affects the cards.',
   local: `At least ${minCards} card. Title ≤ ${titleLimit}, heading ≤ ${draftLimits.heading}, copy ≤ ${draftLimits.copy}, and each label ≤ ${labelLimit} UTF-16 code units. These fields must be nonblank, well-formed plain text without ASCII control characters or bidi embedding/override characters. languageTag must be a canonicalizable BCP 47 tag. For known language names and recognized short-base locales, the tag must match the language and any explicit script (inferred if omitted by the model). This does not check translation accuracy.`
 };
 const bounded = (value, max) => typeof value === 'string' && value.trim().length > 0 &&
@@ -89,6 +108,7 @@ export function schemaProblem(value, schema = responseSchema, path = '$') {
       return `${path}: unexpected field`;
     }
     for (const [key, rule] of Object.entries(schema.properties)) {
+      if (!Object.hasOwn(value, key)) continue;
       const problem = schemaProblem(value[key], rule, `${path}.${key}`);
       if (problem) return problem;
     }
@@ -125,6 +145,7 @@ function localCardProblem(card) {
   for (let index = 0; index < card.labels.length; index++) {
     if (!bounded(card.labels[index], labelLimit)) return `labels[${index}]`;
   }
+  if (card.cites?.some((quote) => !bounded(quote, 180))) return 'cites';
   return null;
 }
 
