@@ -1,12 +1,14 @@
 # FlipShorts for Chrome
 
-**Long reads made easy.** Install this unpacked Chrome extension to summarize the actual article open in your browser with Google Gemini. The standalone HTML is an optional offline sample only: it cannot read a tab, use an API key, or create a live summary.
+**Long reads made easy.** FlipShorts opens beside the article in your browser. It turns the article into animated cards, finds what happened after it was published, and sums up its reader comments, using your own Google Gemini and TinyFish keys.
+
+This is the detailed guide to every control. For an overview with screenshots, see the [project page](https://github.com/vishrutshuklaMSFT/flipshorts). For how the AI features work, see [AGENTIC_AI.md](https://github.com/vishrutshuklaMSFT/flipshorts/blob/main/AGENTIC_AI.md).
 
 ## Install and summarize a live article
 
-1. Extract the ZIP into a folder. `manifest.json` should be at the root of that folder.
+1. Download the repository, or extract the release ZIP into a folder. `manifest.json` should be at the root of the folder you load.
 2. In Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the folder.
-3. Open a public article and click **FlipShorts** in Chrome’s Extensions menu (pin it if you like). The reader shows the tab’s article title and site. The header gear or **Configure Gemini** opens the same floating **Settings** dialog without changing tabs. Enter your own key privately and choose **Save Gemini settings**. The dialog stays open and shows the result below the Gemini buttons.
+3. Open a public article and click **FlipShorts** in Chrome’s Extensions menu (pin it if you like). The reader shows the tab’s article title and site. The header gear or **Configure Gemini** opens the same floating **Settings** dialog without changing tabs. Enter your own Gemini key privately and choose **Save Gemini settings**. **Catch me up since...** also needs a TinyFish key, saved with **Save TinyFish key**. The dialog stays open and shows the result below the Gemini buttons.
 4. Below the article, expand **Adjust language, visual and tone** and choose an **Output language** preset, or select **Custom language** to enter a name or locale such as 日本語 or `pt-BR`. **Review extracted text** opens independently. Choose **Summarize this article with Gemini** to generate cards from this page. Language changes the generated title, card copy, and visual labels, not the interface or source text. Gemini may not support every language or locale equally.
 
 The initial output language is detected on this device using the extracted article or the page's declared language. A detected default is labeled in the dropdown; English is the fallback when neither source identifies a language. Choosing a language does not send anything to Gemini until you start a summary.
@@ -62,13 +64,13 @@ Open Debug at any time to inspect the latest run without stopping it. In the Sho
 
 Debug also shows measured latency, reported Gemini token counts, and [published Standard paid-tier text list-price estimates](https://aistudio.google.com/docs/pricing) in USD for complete, reconcilable usage. These are not actual or free-tier charges. The estimates include thinking and discounted cached input when reported; no explicit cache storage or paid tools are used.
 
-On **Shorts please!**, choose **Simulate validation failure** from the bug menu in either view. It tests an incomplete deck and a failed retry with a local fixture, without accessing an API key, sending article text, or using Gemini quota. It stays in your current view and never replaces your last verified edition. Live **Summarize** always uses the article and Gemini.
+On **Shorts please!**, open Debug and choose **Simulate validation failure**. It tests an incomplete deck and a failed retry with a local fixture, without accessing an API key, sending article text, or using Gemini quota. It never replaces your last verified edition. Live **Summarize** always uses the article and Gemini.
 
-To update an existing installation, extract the new ZIP over its existing files, then select **Reload** for FlipShorts on `chrome://extensions`. Close and reopen the reader and re-enter your session key.
+To update an existing installation, replace its files with the new ones, then select **Reload** for FlipShorts on `chrome://extensions`. Close and reopen the reader and re-enter your session key.
 
 ## Optional offline sample
 
-The installed article overlay is for live summaries only. The optional bundled nine-card sample is available separately from extension settings or the standalone preview HTML. If extraction or Gemini fails, FlipShorts reports the problem without switching to sample cards.
+The installed article overlay is for live summaries only. The optional bundled nine-card sample opens from the extension’s options page (**Extension options** on `chrome://extensions`). It cannot read a tab or use a key. If extraction or Gemini fails, FlipShorts reports the problem without switching to sample cards.
 
 ## Live summaries and privacy
 

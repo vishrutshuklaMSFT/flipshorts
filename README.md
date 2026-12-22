@@ -1,42 +1,138 @@
-# FlipShorts for Chrome
+<p align="center">
+  <img src="FlipShorts/icons/icon128.png" width="96" height="96" alt="FlipShorts logo">
+</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg">
+    <img src="docs/images/wordmark-light.svg" width="300" alt="FlipShorts">
+  </picture>
+</p>
+<h3 align="center">Long reads made easy</h3>
 
-**Long reads. Animated cards.**
+FlipShorts is a Chrome extension that opens beside the article you're reading. It turns the article into up to ten animated cards, finds what happened after it was published, and sums up what readers said in the comments. Gemini does the reading and writing, and TinyFish does the web search. You use your own API keys.
 
-It's easy to save a long article and never come back to it. FlipShorts turns the public article you're looking at into up to ten illustrated cards in a floating Chrome reader. Each card is a step in the story, not a teaser. You move through the deck at your own pace.
+![FlipShorts open beside an article. The second card is showing, and the paragraph it is based on is highlighted in yellow on the page.](docs/images/reader/overview.png)
 
-[Watch the FlipShorts demo on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8)
+*Every reader screenshot on this page shows v1.8.11 with sample data: a made-up article, comments and search results.*
 
-## What it does
+**Demo video:** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
-- **Read while it writes.** Cards appear as Gemini streams the summary. FlipShorts validates the complete deck before marking it ready and labels any retained partial result as incomplete. The reader never advances on its own.
-- **Make it yours.** The output language defaults to the detected article language when available. Choose another language from the dropdown or enter a custom name or locale. Change the visual style without regenerating, and turn motion off if you prefer.
-- **Replay and inspect.** Replay the way a card appeared in the reader, or flip it over to see formatted or raw JSON. Debug view shows the request body, response, validation, and timing for each attempt. Replays and inspections are local and don't call Gemini again.
-- **Try it offline.** Open the bundled sample from the extension settings to explore the reader without an API key. The sample paraphrases an attributed TechCrunch article and uses locally rendered illustrations.
+**How the AI works:** [AGENTIC_AI.md](AGENTIC_AI.md) covers the tool loops, prompts, checks, errors and measured results.
 
-## Install and try it
+## Three tabs
 
-1. Clone or download this repository. In Chrome, open `chrome://extensions` and enable **Developer mode**.
-2. Choose **Load unpacked** and select the [`FlipShorts`](FlipShorts/) folder, which contains `manifest.json`.
-3. For the offline sample, open the extension's settings. For a live summary, open a public article and click **FlipShorts** in Chrome's Extensions menu. Open **Gemini settings** in the reader and save your own [Google AI Studio API key](https://aistudio.google.com/api-keys). Live summaries require access to the selected Gemini model and available quota on your Google project.
-4. Use **Review extracted text** to check what will be sent, then choose **Summarize this article with Gemini**. Read with **Prev**, **Next**, or the arrow keys.
+| Tab | What you get | Keys needed |
+|---|---|---|
+| **Shorts please!** | Up to ten illustrated cards that tell the article's story in order. You can read the first ones while Gemini writes the rest. | Gemini |
+| **Catch me up since...** | A dated timeline of what happened after the article was published. Every card links to its source. | Gemini and TinyFish |
+| **Kya bolti public?** | The distinct views in the reader comments, each tied to the comments behind it. The name is Hindi for "What does the public say?" | Gemini |
 
-## How it was built
+| Shorts please! | Catch me up since... | Kya bolti public? |
+|---|---|---|
+| ![A card about renovation costs with a balance illustration, and small previews of the previous and next cards](docs/images/reader/shorts-please.png) | ![Follow-up activity listing each search step, above the start of a dated timeline](docs/images/reader/catch-me-up-timeline.png) | ![Three cards, each summing up a different reader view, with a note from Gemini below](docs/images/reader/kya-bolti-public.png) |
 
-FlipShorts is a Manifest V3 extension built with plain JavaScript, CSS, and local SVG illustrations. The project was developed iteratively with GitHub Copilot: the offline reader and article extraction came first, followed by streamed summaries, recovery, and tools to inspect and replay what happened.
+### Shorts please!
 
-The toolbar click grants temporary access to the active tab so the extractor can find its readable article text. An extension service worker sends a structured Gemini request and parses the response's server-sent events. The reader displays draft updates and renders approved visual types locally. If the response fails validation or Gemini returns a retryable 503 before streaming, the worker can make one follow-up attempt; repair and transient retry share the same limit of two total attempts.
+- **Read at your own pace.** Use **Prev**, **Next** or the arrow keys. Cards never advance by themselves.
+- **Check the source.** **Highlight the cites** marks the paragraphs a card is based on, in yellow, on the page itself.
+- **Make it yours.** Choose the language, tone and one of three visual styles. A style change is instant; a new language or tone needs **Regenerate**.
+- **See how it was made.** Replay a card as it was written, or flip it over to see its JSON.
 
-**What leaves Chrome:** Only an explicit live summary sends the extracted title and text, summary instructions, and output preferences to Google. FlipShorts does not include the page URL, cookies, or raw HTML in the request. The key is sent to Google in an HTTPS header and kept in extension-only session storage; restarting Chrome or reloading the extension clears it. Debug data is held in memory for the latest run and doesn't capture the key or headers. Summarize public articles only. Extraction can miss content, and AI summaries can omit or misstate details; use the original when accuracy matters.
+### Catch me up since...
+
+Gemini first works out the article's theme and suggests up to three web searches. You can edit, remove or add searches before anything goes to TinyFish. After seeing the results, Gemini either uses them or runs one more round of up to two searches, and tells you why.
+
+<img src="docs/images/reader/catch-me-up-searches.png" width="420" alt="The theme of the article and three suggested searches in editable fields, above the Search with TinyFish button">
+
+### Kya bolti public?
+
+FlipShorts finds comments by their shape on the page (a writer, a date, a Reply button and their own text), not from a list of supported sites. It can press the page's own "load more comments" button up to five times, and it can read an article's separate comments page. A run covers up to 30 comments and says how many it read.
+
+## Install
+
+You need Chrome 125 or newer. There is nothing to build.
+
+1. Download or clone this repository.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Select **Load unpacked** and choose the [`FlipShorts`](FlipShorts/) folder, the one that contains `manifest.json`.
+4. Open a public article and click **FlipShorts** in Chrome's Extensions menu.
+5. Select the gear, paste your keys and save them:
+   - **Gemini** (all tabs): [Google AI Studio](https://aistudio.google.com/api-keys)
+   - **TinyFish** (only **Catch me up since...**): [TinyFish dashboard](https://agent.tinyfish.ai/api-keys)
+
+Google and TinyFish each have their own limits and may charge for use.
+
+To try FlipShorts without a key, open its **Extension options** from `chrome://extensions` and select **Try the bundled offline sample (no key)**.
+
+## Settings
+
+<img src="docs/images/reader/settings.png" width="420" alt="The Settings panel with the Gemini key, model choice, Show Gemini's notes switch and TinyFish key">
+
+| Setting | What it does |
+|---|---|
+| **Google AI Studio API key**, **TinyFish Search API key** | Kept only until Chrome restarts or the extension reloads. Saved keys are never shown again. |
+| **Gemini model** | Gemini 3.5 Flash-Lite (default), 3.6 Flash or 3.8 Flash. FlipShorts never switches models by itself. |
+| **Show Gemini's notes** | Shows a short note from Gemini on how it made your cards. Off by default. The default model often doesn't send one, and the tab says so. |
+
+## Debug
+
+The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included.
+
+| A run in Debug | An error in the reader |
+|---|---|
+| ![Debug steps with colored labels. One step is open and shows why Gemini asked for another search](docs/images/reader/debug.png) | ![A red box saying that TinyFish rejected the Search API key, and to replace it in Settings](docs/images/reader/error.png) |
+
+## What leaves Chrome, and when
+
+| When you... | Goes to Google Gemini | Goes to TinyFish |
+|---|---|---|
+| Open FlipShorts, or change the visual style | Nothing | Nothing |
+| Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
+| **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already returned the searches for this page | Nothing |
+| Select **Search with TinyFish** | Title, theme, searches, dates, and the titles and snippets TinyFish found | Your searches and the date range |
+| Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |
+
+- The page address, cookies and raw HTML are never sent to either service.
+- Opening **Catch me up since...** sends nothing if there is no Gemini key, no usable publication date, or the page looks private or confidential. The tab says which.
+- That private-page check is a safety net, not a guarantee, and only this tab has it. Use FlipShorts on public pages only.
+- Each key is sent only to its own service, in a request header.
+- Results stay in the reader's memory until you refresh, leave or close the page.
+- Google's [API terms](https://aistudio.google.com/docs/terms) explain how it may use what you send on the free tier.
+
+## Limits
+
+- **AI can be wrong.** Cards can leave out or misstate details. Read the original when accuracy matters.
+- **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
+- **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
+- **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
+- **Gemini's search suggestions are tested only with mocked responses.** Their quality on real articles hasn't been measured yet.
 
 ## Develop and test
 
-No build or package install is required. From the repository root, using a current Node.js and Chrome:
+The extension is plain JavaScript, CSS and SVG, with no build step and no packages to install. From the repository root, with a current Node.js and Chrome:
 
 ```sh
 node --test test-stream.mjs
 node test-chrome.mjs
 ```
 
-The Chrome test loads the unpacked extension in a disposable profile, serves local articles, and mocks Gemini using fixture keys. Set `FLIPSHORTS_CHROME` to your Chrome executable if it isn't installed at the default Windows path. No live API key is needed.
+The Chrome test loads the extension in a throwaway profile, serves local pages and mocks both services, so no key is needed. If Chrome isn't in the default Windows location, set `FLIPSHORTS_CHROME` to its path.
 
-See the [extension guide](FlipShorts/README.md) for detailed instructions, privacy notes, and the offline sample's source.
+Each of these variables, set to `1`, runs one more browser suite instead of the main one:
+
+| Variable | What it tests |
+|---|---|
+| `FLIPSHORTS_WORKFLOWS` | Both tool loops, highlighting and replay |
+| `FLIPSHORTS_SEARCHES` | Theme, suggested searches, refinement and fallbacks |
+| `FLIPSHORTS_DEBUG` | Debug, messages, copying and Gemini's notes |
+| `FLIPSHORTS_COMMENT_SHAPES` | Comment detection on 16 page layouts |
+| `FLIPSHORTS_LINKED_COMMENTS` | Separate comments pages |
+| `FLIPSHORTS_NEWSLETTER` | Newsletter articles |
+
+## More
+
+- [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
+- [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
+- [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
+
+FlipShorts was built with GitHub Copilot. The offline sample paraphrases a credited TechCrunch article. The wordmark is drawn from Wix Madefor Display, used under the SIL Open Font License (see [`WORDMARK-LICENSE.txt`](FlipShorts/WORDMARK-LICENSE.txt)).

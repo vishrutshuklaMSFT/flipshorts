@@ -1,5 +1,7 @@
 # FlipShorts: Two Gemini model runs
 
+**Version covered:** FlipShorts v1.6.7, December 2026. These runs cover the article cards only. They were made before v1.7.0 added the other two tabs, and have not been repeated on later versions.
+
 [Watch the Gemini 3.5 Flash-Lite run on YouTube](https://youtu.be/RiBMRZ6PUow)
 
 **Source:** [Why Microsoft is aiming to make Copilot the ‘OS for work’ (GeekWire)](https://www.geekwire.com/2026/why-microsoft-is-aiming-to-make-copilot-the-os-for-work/)
