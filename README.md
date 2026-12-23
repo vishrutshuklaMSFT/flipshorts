@@ -9,44 +9,43 @@
 </p>
 <h3 align="center">Long reads made easy</h3>
 
-FlipShorts is a Chrome extension that opens beside the article you're reading. It turns the article into up to ten animated cards, finds what happened after it was published, and sums up what readers said in the comments. Gemini does the reading and writing, and TinyFish does the web search. You use your own API keys.
+<p align="center"><b>FlipShorts is a Chrome extension that turns a long article into cards, finds what happened next, and sums up what readers said.</b></p>
 
-![FlipShorts open beside a real article. The second card is showing, and the paragraph it is based on is highlighted in yellow on the page.](docs/images/example/highlight-the-cites.png)
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/images/hero-narrow.png">
+  <img src="docs/images/hero.png" alt="FlipShorts' three tabs side by side. Read it in cards: an illustrated card about how the intruder moved between systems. See what happened next: two dated news cards with source links. Hear what readers said: two cards summing up reader views.">
+</picture>
 
-*The screenshots of the three tabs and of Debug show real runs on [this Hugging Face article](https://huggingface.co/blog/agent-intrusion-technical-timeline), edited to remove photos and names. The Settings and error screenshots use made-up sample data.*
+**A real example:** FlipShorts' author wanted to understand in detail how OpenAI's agents broke into Hugging Face, but [the article explaining it](https://huggingface.co/blog/agent-intrusion-technical-timeline) was a 50,470-character read. FlipShorts turned it into five cards, then looked for what happened next and summed up the comments.
 
-**Demo video:** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
-
-**How the AI works:** [AGENTIC_AI.md](AGENTIC_AI.md) covers the tool loops, prompts, checks, errors and measured results, with [real runs](AGENTIC_AI.md#example-runs).
+*Unless marked as sample data, the screenshots on this page are from that run. Photos and commenters' names were removed.*
 
 ## Three tabs
 
-| Tab | What you get | Keys needed |
-|---|---|---|
-| **Shorts please!** | Up to ten illustrated cards that tell the article's story in order. You can read the first ones while Gemini writes the rest. | Gemini |
-| **Catch me up since...** | A dated timeline of what happened after the article was published. Every card links to its source. | Gemini and TinyFish |
-| **Kya bolti public?** | The distinct views in the reader comments, each tied to the comments behind it. The name is Hindi for "What does the public say?" | Gemini |
-
-| Shorts please! | Catch me up since... | Kya bolti public? |
-|---|---|---|
-| ![Card 3 of 5 about how the intruder moved between systems, with a network illustration and small previews of the previous and next cards](docs/images/example/shorts-panel.png) | ![A timeline of dated cards, each with a link to its source](docs/images/example/catch-me-up-timeline.png) | ![Cards that each sum up a different reader view, with a button to highlight the comments behind them](docs/images/example/kya-bolti-public.png) |
-
 ### Shorts please!
 
-- **Read at your own pace.** Use **Prev**, **Next** or the arrow keys. Cards never advance by themselves.
-- **Check the source.** **Highlight the cites** marks the paragraphs a card is based on, in yellow, on the page itself.
-- **Make it yours.** Choose the language, tone and one of three visual styles. A style change is instant; a new language or tone needs **Regenerate**.
-- **See how it was made.** Replay a card as it was written, or flip it over to see its JSON.
+**Read it in cards.** Gemini turns the article into up to ten illustrated cards, and you can read the first ones while it writes the rest. **Highlight the cites** marks the paragraphs behind a card, in yellow, on the page itself. You choose the language, the tone and one of three visual styles.
+
+![FlipShorts open beside the article. Card 2 is showing, and the paragraph it is based on is highlighted in yellow on the page.](docs/images/example/highlight-the-cites.png)
 
 ### Catch me up since...
 
-Gemini first works out the article's theme and suggests up to three web searches. You can edit, remove or add searches before anything goes to TinyFish. After seeing the results, Gemini either uses them or runs one more round of up to two searches, and tells you why.
+**See what happened next.** Gemini works out the article's theme and suggests up to three web searches, which you can edit. TinyFish runs them, and Gemini writes a dated timeline where every card links to its source. If the results fall short, Gemini can search once more by itself.
 
-<img src="docs/images/example/catch-me-up-searches.png" width="420" alt="The theme of the article, three suggested searches in editable fields, and the steps FlipShorts took">
+<table>
+<tr><th width="50%">You check the searches</th><th width="50%">You get a dated timeline</th></tr>
+<tr><td valign="top"><img src="docs/images/example/catch-me-up-searches.png" alt="The theme of the article, three suggested searches in editable fields, and the steps FlipShorts took"></td><td valign="top"><img src="docs/images/example/timeline-cards.png" alt="Three timeline cards from August 28 to November 6, each with a link to its source"></td></tr>
+</table>
 
 ### Kya bolti public?
 
-FlipShorts finds comments by their shape on the page (a writer, a date, a Reply button and their own text), not from a list of supported sites. It can press the page's own "load more comments" button up to five times, and it can read an article's separate comments page. A run covers up to 30 comments and says how many it read.
+**Hear what readers said.** The name is Hindi for "What does the public say?" Gemini sums up the distinct views in the comments, and each card can highlight the comments it is based on. FlipShorts finds comments by their shape on the page, not from a list of supported sites. It reads up to 30 per run.
+
+![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
+
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [full logs of three real runs](AGENTIC_AI.md#example-runs).
+
+**Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
 ## Install
 
@@ -66,6 +65,8 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Settings
 
+*This screenshot uses sample data.*
+
 <img src="docs/images/reader/settings.png" width="420" alt="The Settings panel with the Gemini key, model choice, Show Gemini's notes switch and TinyFish key">
 
 | Setting | What it does |
@@ -78,9 +79,11 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included.
 
-| A run in Debug | An error in the reader |
-|---|---|
-| ![Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn](docs/images/example/debug-catch-me-up-1.png) | ![A red box saying that TinyFish rejected the Search API key, and to replace it in Settings](docs/images/reader/error.png) |
+<img src="docs/images/example/debug-catch-me-up-1.png" width="420" alt="Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn">
+
+If something fails, the message says what to do next. This one is from a test with sample data:
+
+<img src="docs/images/reader/message-error.png" width="420" alt="Red box with a warning sign: TinyFish rejected the Search API key. Replace it in Settings and try again.">
 
 ## What leaves Chrome, and when
 
@@ -105,7 +108,7 @@ The bug button shows every step of the latest run in the current tab: each Gemin
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Gemini's search suggestions are tested only with mocked responses.** Their quality on real articles hasn't been measured yet.
+- **Gemini's search suggestions haven't been measured.** They have been tried on one real article, and the tests use mocked answers.
 
 ## Develop and test
 
