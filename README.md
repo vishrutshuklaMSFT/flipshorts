@@ -11,13 +11,13 @@
 
 FlipShorts is a Chrome extension that opens beside the article you're reading. It turns the article into up to ten animated cards, finds what happened after it was published, and sums up what readers said in the comments. Gemini does the reading and writing, and TinyFish does the web search. You use your own API keys.
 
-![FlipShorts open beside an article. The second card is showing, and the paragraph it is based on is highlighted in yellow on the page.](docs/images/reader/overview.png)
+![FlipShorts open beside a real article. The second card is showing, and the paragraph it is based on is highlighted in yellow on the page.](docs/images/example/highlight-the-cites.png)
 
-*Every reader screenshot on this page shows v1.8.11 with sample data: a made-up article, comments and search results.*
+*The screenshots of the three tabs show a real run on [this Hugging Face article](https://huggingface.co/blog/agent-intrusion-technical-timeline), edited to remove photos and names. The Settings, Debug and error screenshots use made-up sample data.*
 
 **Demo video:** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
-**How the AI works:** [AGENTIC_AI.md](AGENTIC_AI.md) covers the tool loops, prompts, checks, errors and measured results.
+**How the AI works:** [AGENTIC_AI.md](AGENTIC_AI.md) covers the tool loops, prompts, checks, errors and measured results, with [real runs](AGENTIC_AI.md#example-runs).
 
 ## Three tabs
 
@@ -29,7 +29,7 @@ FlipShorts is a Chrome extension that opens beside the article you're reading. I
 
 | Shorts please! | Catch me up since... | Kya bolti public? |
 |---|---|---|
-| ![A card about renovation costs with a balance illustration, and small previews of the previous and next cards](docs/images/reader/shorts-please.png) | ![Follow-up activity listing each search step, above the start of a dated timeline](docs/images/reader/catch-me-up-timeline.png) | ![Three cards, each summing up a different reader view, with a note from Gemini below](docs/images/reader/kya-bolti-public.png) |
+| ![Card 3 of 5 about how the intruder moved between systems, with a network illustration and small previews of the previous and next cards](docs/images/example/shorts-panel.png) | ![A timeline of dated cards, each with a link to its source](docs/images/example/catch-me-up-timeline.png) | ![Cards that each sum up a different reader view, with a button to highlight the comments behind them](docs/images/example/kya-bolti-public.png) |
 
 ### Shorts please!
 
@@ -42,7 +42,7 @@ FlipShorts is a Chrome extension that opens beside the article you're reading. I
 
 Gemini first works out the article's theme and suggests up to three web searches. You can edit, remove or add searches before anything goes to TinyFish. After seeing the results, Gemini either uses them or runs one more round of up to two searches, and tells you why.
 
-<img src="docs/images/reader/catch-me-up-searches.png" width="420" alt="The theme of the article and three suggested searches in editable fields, above the Search with TinyFish button">
+<img src="docs/images/example/catch-me-up-searches.png" width="420" alt="The theme of the article, three suggested searches in editable fields, and the steps FlipShorts took">
 
 ### Kya bolti public?
 
@@ -101,7 +101,7 @@ The bug button shows every step of the latest run in the current tab: each Gemin
 
 ## Limits
 
-- **AI can be wrong.** Cards can leave out or misstate details. Read the original when accuracy matters.
+- **AI can be wrong.** Cards can leave out or misstate details. In a [real run](AGENTIC_AI.md#what-the-checks-missed), one timeline card was older than the article and another was about a different story. Read the sources when accuracy matters.
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
