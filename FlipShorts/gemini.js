@@ -107,7 +107,7 @@ export async function* readEvents(body, signal, activity = () => {}) {
   }
 }
 
-async function readAttempt(url, body, key, outerSignal, emit, fetcher, language, withThoughts, report) {
+async function readAttempt(url, body, key, outerSignal, emit, fetcher, language, withThoughts, report, article) {
   const timeout = new AbortController();
   const signal = AbortSignal.any([outerSignal, timeout.signal, AbortSignal.timeout(attemptTimeout)]);
   let idle;
@@ -120,7 +120,7 @@ async function readAttempt(url, body, key, outerSignal, emit, fetcher, language,
     const milestone = event.type === 'draft' ? 'firstDraftMs' : 'firstCardMs';
     report[milestone] ??= performance.now() - started;
     emit(event);
-  });
+  }, undefined, article);
   const checks = report.checks;
   function publish() {
     emit({ type: 'diagnostic', report: { ...report, capture: parser.capture, checks: { ...checks } } });
@@ -282,7 +282,7 @@ export async function streamSummary({ article, language, tone, key, model = defa
     const result = await readAttempt(url, {
       systemInstruction: { parts: [{ text: instructions + repair }] },
       contents, generationConfig
-    }, simulate ? undefined : key, signal, (event) => emit({ ...event, attempt }), fetcher, requestedLanguage, withThoughts, report);
+    }, simulate ? undefined : key, signal, (event) => emit({ ...event, attempt }), fetcher, requestedLanguage, withThoughts, report, article.text);
     if (result.deck) return { deck: result.deck, attempt, ...(result.followUp === undefined ? {} : { followUp: result.followUp }) };
     if (result.unavailable) {
       if (result.midstream) {

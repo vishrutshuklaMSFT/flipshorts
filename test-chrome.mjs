@@ -509,7 +509,7 @@ try {
     await until(() => evaluate(reader, `!document.querySelector('#summarize').disabled`), 'article ready');
     await click('#tab-catchup');
     assert.equal(await evaluate(reader, `document.querySelector('#tab-catchup').textContent`), 'Catch me up since...');
-    const searchFields = () => evaluate(reader, `[...document.querySelectorAll('.search-list input')].map(n=>n.value)`);
+    const searchFields = () => evaluate(reader, `[...document.querySelectorAll('.search-list textarea')].map(n=>n.value)`);
     const setSearch = (value) => evaluate(reader, `(() => {
       const field=document.querySelector('#catchup-search-1');field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('input'));
     })()`);
@@ -668,7 +668,9 @@ try {
     await until(() => evaluate(reader, `document.querySelectorAll('#comments-panel .workflow-card').length===2`), 'two viewpoints from the loaded Responses panel');
     await assertSettings('comments');
     await click('#comments-panel .workflow-card button');
-    await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-panel .workflow-status').textContent)`), 'one response highlighted');
+    await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-brief').textContent)`), 'one response highlighted');
+    assert.match(await evaluate(reader, `document.querySelector('#comments-status').textContent`), /2 distinct views/, 'a highlight does not replace the result of the run');
+    assert.match(await evaluate(reader, `document.querySelector('#workflow-debug').textContent`), /2 distinct views/, 'nor does it in Debug');
     assert.equal(await evaluate(worker, 'workflowBodies.length'), 8);
     assert.equal(await evaluate(worker, `/HIDDEN_COMMENT_MARKER|HIDDEN_RESPONSE_MARKER|DRAFT_RESPONSE_MARKER|AUTHOR_BIO_MARKER|AUTHOR_METADATA_MARKER|QUOTED_ARTICLE_MARKER|TRUNCATED_RESPONSE_MARKER|NO_PERMALINK_MARKER|NO_REPLY_MARKER|UNRELATED_DIALOG_MARKER|Top reader|Yesterday|Responses \\(16\\)/.test(JSON.stringify(workflowBodies))`), false);
     const citedText = await evaluate(worker, `(async()=> {
@@ -693,7 +695,7 @@ try {
         await click(`#tab-${tab}`);
         if (tab === 'comments') {
           await click('#comments-panel .workflow-card button');
-          await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-status').textContent)`), 'actual cited comment has a yellow highlight');
+          await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-brief').textContent)`), 'actual cited comment has a yellow highlight');
           await evaluate(page, `globalThis.screenshotStyle=document.createElement('style');screenshotStyle.textContent=\`
             body {margin:36px;font:16px/1.5 "Segoe UI",sans-serif;background:#f8faff;color:#27344c}
             article h1::before {content:"CONTROLLED ARTICLE FIXTURE";display:block;font:700 12px/2 "Segoe UI",sans-serif;letter-spacing:1px;color:#1756bd}
@@ -792,16 +794,16 @@ try {
       const field=document.querySelector('#catchup-search-1'), css=getComputedStyle(field), rect=field.getBoundingClientRect();
       const panel=document.querySelector('#catchup-panel').getBoundingClientRect();
       const before=field.value;
-      field.value='Search focus long enough to make text scroll inside this single-line input rather than expand it';
-      const widthAfter=field.getBoundingClientRect().width;
+      field.value='Search focus long enough to need several lines in this narrow panel, all of them visible at once';
+      const widthAfter=field.getBoundingClientRect().width, wraps=field.scrollWidth<=field.clientWidth && field.scrollHeight<=field.clientHeight && field.clientHeight>60;
       field.value=before;
       return {inline:parseFloat(css.paddingInlineStart), end:parseFloat(css.paddingInlineEnd), block:parseFloat(css.paddingBlockStart),
         height:rect.height, contained:rect.left>=panel.left && rect.right<=panel.right && rect.right<innerWidth,
-        stable:rect.width===widthAfter, visibleFocus:css.outlineStyle!=='none' && parseFloat(css.outlineWidth)>=2,
+        stable:rect.width===widthAfter, wraps, visibleFocus:css.outlineStyle!=='none' && parseFloat(css.outlineWidth)>=2,
         label:field.labels.length, placeholder:getComputedStyle(field,'::placeholder').opacity};
     })()`);
     assert(inset.inline>=12 && inset.end>=12 && inset.block>=8 && inset.height>=44);
-    assert(inset.contained && inset.stable && inset.visibleFocus && inset.label === 1 && inset.placeholder === '1', JSON.stringify(inset));
+    assert(inset.contained && inset.stable && inset.wraps && inset.visibleFocus && inset.label === 1 && inset.placeholder === '1', JSON.stringify(inset));
     await click('#gear');
     await until(() => settings(reader, `doc?.querySelector('#clear-tinyfish-key')?.disabled===false`), 'TinyFish key clear control remains available');
     await settings(reader, `doc.querySelector('#clear-tinyfish-key').focus()`);
@@ -856,7 +858,7 @@ try {
     await until(() => evaluate(reader, `/2 distinct views.*7 loaded comments/.test(document.querySelector('#comments-status').textContent)`),
       'inline-only notes become cited comments');
     await click('#comments-panel .workflow-card button');
-    await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-status').textContent)`), 'short reaction cited through the reader');
+    await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-brief').textContent)`), 'short reaction cited through the reader');
     assert.deepEqual(await evaluate(page, `[...CSS.highlights.get('flipshorts-citations')].map(range=>
       [range.startContainer.parentElement.id,range.toString()])`), [['inline-short', 'Too costly.']]);
     await evaluate(page, `(() => {
@@ -909,7 +911,7 @@ try {
       'one See all action and five progressive batches with real new rows');
     assert.deepEqual(await evaluate(page, 'fixtureClicks'), { open: 1, load: 5, other: 0 });
     await click('#comments-panel .workflow-card button');
-    await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-status').textContent)`), 'expanded reply remains citable');
+    await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-brief').textContent)`), 'expanded reply remains citable');
     await click('#comments-panel .workflow-controls button:last-child');
     await until(() => evaluate(reader, `/Replay/.test(document.querySelector('#comments-status').textContent)`), 'replay started');
     await click('#comments-panel .workflow-controls button:last-child');
@@ -1051,7 +1053,7 @@ try {
       entry.targetId !== reloadFrame.targetId && entry.url.startsWith(`${origin}/reader.html`)), 'fresh reader after navigation');
     const nextReader = await attach(nextFrame.targetId);
     await until(() => evaluate(nextReader, `document.querySelector('#article-title')?.textContent==='Desert observatory' &&
-      !document.querySelector('.search-list input') && document.querySelector('#catchup-theme').hidden`),
+      !document.querySelector('.search-list textarea') && document.querySelector('#catchup-theme').hidden`),
       'the new page starts without the previous theme or searches');
     assert.equal(await evaluate(worker, 'themeCalls'), 1, 'one theme call for one page, and none until the tab is opened');
     assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [43, 6]);
@@ -1126,7 +1128,8 @@ try {
     const read = await sent();
     assert.equal(read.length, 30, 'cap');
     assert.deepEqual(read.map(({ id }) => id), Array.from({ length: 30 }, (_, i) => `C${i + 1}`));
-    assert(read[0].text === read[1].text && read[0].text.startsWith('The garden plan'), 'different comments that share a long opening both remain');
+    assert.deepEqual(read.slice(0, 2).map(({ text, cut }) => [text, cut]), [[`${sharedOpening}Rain barrels would help.`, undefined], [`${sharedOpening}A mains connection would help.`, undefined]],
+      'comments over 600 characters are read to their end, so a shared opening does not hide the difference');
     assert.deepEqual(read.slice(2, 6).map(({ text }) => text),
       ['Could the school share its rain tank?', 'The school offered last spring.', 'Agreed!', 'Agreed!'], 'replies and separate short comments each count once');
     assert.doesNotMatch(JSON.stringify(await evaluate(worker, 'commentBodies')), /_FILTERED|Edited|Comment deleted|\/p\/garden|NEVER_SEND_COOKIE/);
@@ -1139,7 +1142,7 @@ try {
       [true], [true, ['C3 ↗', '/p/garden/comment/103', '_blank', 'noopener noreferrer']], [false, ['C4 ↗', '/p/garden/comment/104', '_blank', 'noopener noreferrer']]
     ], 'only comments in this document can be highlighted');
     await garden.click('#comments-panel .workflow-card:nth-child(2) button.icon');
-    await until(async () => /Highlighted 1 passage on the source page\. 1 more cite is on the comments page/.test(await garden.status()), 'partial highlight is stated');
+    await until(async () => /Highlighted 1 passage on the source page\. 1 more cite is on the comments page/.test(await evaluate(garden.session, `document.querySelector('#comments-brief').textContent`)), 'partial highlight is stated');
     assert.equal(await evaluate(page, `[...CSS.highlights.get('flipshorts-citations')].every(range=>range.startContainer.parentElement.closest('.comment').querySelector('#comment-102'))`), true);
     await garden.click('#comments-panel .workflow-controls button:last-child');
     await until(async () => /Replay/.test(await garden.status()), 'replay started');
@@ -1190,6 +1193,21 @@ try {
       } else if (read.empty?.kind !== 'none') failures.push({ name, empty: read.empty });
     }
     assert.deepEqual(failures, [], JSON.stringify(failures, null, 1));
+    // More comments than one run reads, one of them long, under an article with links.
+    const views = Array.from({ length: 40 }, (_, i) => `View number ${i + 1} on the harbor plan. ${i === 2 ? 'This reader explains the tides, the cranes and the costs at length. '.repeat(40) : 'It is short.'}`.trim());
+    await evaluate(page, `document.body.innerHTML=${JSON.stringify(`<main><article><h1>Harbor plan</h1><p>${prose[0]} <a href="https://maker.example.com/statement?a=1#top">Statement</a></p><p>${prose[1]} <a href="mailto:x@example.com">Mail</a> <a href="https://maker.example.com/statement?a=1">Again</a></p><p>${prose[2]}</p>
+      <nav><a href="https://menu.example.com/">Menu</a></nav></article><section id="comments"><h2>Comments</h2>${views.map((text, i) => `<div class="c"><a href="/user/r${i}">reader${i}</a> <time datetime="2026-09-05T10:${String(i).padStart(2, '0')}:00Z">Sep 5</time><p>${text}</p><button>Reply</button></div>`).join('')}</section></main>`)}`);
+    assert.deepEqual((await isolated({})).links, ['https://maker.example.com/statement?a=1'], 'links in the article body only, once each');
+    const crowd = await isolated({ mode: 'comments' });
+    assert.deepEqual([crowd.comments.length, crowd.foundOnPage], [30, 40]);
+    assert.deepEqual(crowd.comments.map(({ text }) => text).toSpliced(2, 1), views.slice(0, 30).toSpliced(2, 1));
+    const long = crowd.comments[2];
+    assert(long.cut && long.text.length > 1450 && long.text.length <= 1500 && views[2].startsWith(`${long.text} `), 'cut at a word');
+    for (const text of [long.text, long.text.slice(0, long.text.lastIndexOf(' ', 700))]) {
+      assert.equal((await isolated({ mode: 'highlight-comments', matches: [{ id: long.id, text, cut: true }] })).highlighted, 1);
+      assert.equal(await evaluate(page, `[...CSS.highlights.get('flipshorts-citations')].map(String).join('')`), text, 'exactly what was read');
+    }
+    assert.equal((await isolated({ mode: 'highlight-comments', matches: [{ id: long.id, text: 'View number 3 on another plan.', cut: true }] })).highlighted, 0);
     console.log(`PASS: ${version.product} ${Object.keys(shapes).length} comment layouts and traps read by shape, with exact highlights.`);
   } else if (process.env.FLIPSHORTS_DEBUG) {
     const cards = ['The council approves the plan', 'Costs are not settled', 'Public input remains open'].map((heading) =>
@@ -1337,7 +1355,7 @@ try {
     assert.equal(await read(`document.featurePolicy.allowsFeature('clipboard-write')`), true, 'an ordinary page allows the clipboard');
     const text = await checkCopies(reader, page, targetId);
     const total = list.length;
-    assert.match(text, /^FLIPSHORTS RUN HISTORY\n\nTab: Kya bolti public\?\nArticle: .+\nURL: http.+\nModel: gemini-3\.5-flash-lite\nStarted: .+\nDuration: [\d.]+ s\nTokens: Input 60, Answer 40, Thinking 20, Total 120\nEstimated cost: \$/);
+    assert.match(text, /^FLIPSHORTS RUN HISTORY\n\nFlipShorts version: \d+\.\d+\.\d+\nTab: Kya bolti public\?\nArticle: .+\nURL: http.+\nModel: gemini-3\.5-flash-lite\nStarted: .+\nDuration: [\d.]+ s\nTokens: Input 60, Answer 40, Thinking 20, Total 120\nEstimated cost: \$/);
     assert.equal(text.match(/^STEP \d+ of \d+ \| /gm).length, total);
     assert.match(text, new RegExp(`STEP ${total} of ${total} \\| PLUGIN \\| FlipShorts \\| \\+[\\d.]+ s \\| Run ended`));
     assert.match(text, /\| THINKING \| Gemini \| .+\n-+\nI weighed the <i>evidence<\/i> first\.\n\nThinking tokens: 5\n/);
@@ -1424,8 +1442,8 @@ try {
           await cdp('Extensions.triggerAction', { id, targetId: opened.targetId });
           await until(async () => await shown() !== before && (before || await read(`document.activeElement.id==='reader-body'`)), 'the toolbar button toggles the reader');
         },
-        fields: () => read(`[...document.querySelectorAll('.search-list input')].map(n=>n.value)`), text: (selector) => read(`document.querySelector('${selector}').textContent`),
-        ready: () => until(() => read(`document.querySelector('.search-list input') && document.querySelector('.search-loading').hidden`), 'suggestions shown') };
+        fields: () => read(`[...document.querySelectorAll('.search-list textarea')].map(n=>n.value)`), text: (selector) => read(`document.querySelector('${selector}').textContent`),
+        ready: () => until(() => read(`document.querySelector('.search-list textarea') && document.querySelector('.search-loading').hidden`), 'suggestions shown') };
     }
 
     // One call per page, however fast the tabs change. Closing cancels it, and reopening on the tab asks again.
@@ -1580,7 +1598,7 @@ try {
         panel.querySelector('.eyebrow').textContent='DEMO FIXTURE / NO LIVE REQUEST';
         panel.querySelector('.workflow-status').textContent=${JSON.stringify(tab === 'catchup'
           ? '3 supported updates · 6 example sources reviewed' : '3 distinct views · 6 example comments reviewed')};
-        panel.querySelectorAll('input,.workflow-controls button').forEach(n=>n.hidden=!n.textContent.includes('Replay'));
+        panel.querySelectorAll('textarea,.workflow-controls button').forEach(n=>n.hidden=!n.textContent.includes('Replay'));
         })()`);
       await frameTick(reader);
       const { left: x, top: y, width, height } = await overlayBox(page);

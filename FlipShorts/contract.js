@@ -79,6 +79,7 @@ export const requestSchema = {
 export const answerLimit = 24000;
 // The most of Gemini's thinking summary that FlipShorts keeps for one call.
 export const summaryLimit = 20000;
+const quoteLimit = 180;
 export const requestCaptureLimit = 512000;
 export const nestingLimit = 16;
 export const draftLimits = { heading: 82, copy: 500 };
@@ -92,7 +93,7 @@ export const validationRules = {
   parse: `The complete answer must parse as JSON. The answer capture/parse limit is ${answerLimit.toLocaleString('en-US')} UTF-16 code units.`,
   incremental: `The streaming tokenizer checks JSON syntax, rejects duplicate object keys, limits nesting to ${nestingLimit}, and validates each closed card before it becomes a preview.`,
   schema: 'At the end of the stream, FlipShorts checks the JSON Schema below, also sent to Gemini for structured output. followUp is the exception: it only suggests searches for Catch me up since..., so a missing or broken one never affects the cards.',
-  local: `At least ${minCards} card. Title ≤ ${titleLimit}, heading ≤ ${draftLimits.heading}, copy ≤ ${draftLimits.copy}, and each label ≤ ${labelLimit} UTF-16 code units. These fields must be nonblank, well-formed plain text without ASCII control characters or bidi embedding/override characters. languageTag must be a canonicalizable BCP 47 tag. For known language names and recognized short-base locales, the tag must match the language and any explicit script (inferred if omitted by the model). This does not check translation accuracy.`
+  local: `At least ${minCards} card. Title ≤ ${titleLimit}, heading ≤ ${draftLimits.heading}, copy ≤ ${draftLimits.copy}, and each label ≤ ${labelLimit} UTF-16 code units. Quotes over ${quoteLimit} are shortened or dropped and never fail a card. These fields must be nonblank, well-formed plain text without ASCII control characters or bidi embedding/override characters. languageTag must be a canonicalizable BCP 47 tag. For known language names and recognized short-base locales, the tag must match the language and any explicit script (inferred if omitted by the model). This does not check translation accuracy.`
 };
 const bounded = (value, max) => typeof value === 'string' && value.trim().length > 0 &&
   value.length <= max && value.isWellFormed() && !invalidCardText.test(value);
@@ -133,6 +134,22 @@ export function cardProblem(card, path = '$') {
   return localError && `${path}.${localError}`;
 }
 
+// Quotes only drive highlighting, so one that cannot be used never costs the card. A long one is shortened at a word if the
+// article still contains it, and dropped otherwise.
+export function repairCites(card, article = '') {
+  if (!card || typeof card !== 'object' || !Object.hasOwn(card, 'cites')) return { card, repaired: 0 };
+  const given = Array.isArray(card.cites) ? card.cites : [null];
+  const cites = given.flatMap((quote) => {
+    if (bounded(quote, quoteLimit)) return [quote];
+    if (typeof quote !== 'string' || quote.length <= quoteLimit) return [];
+    const start = quote.slice(0, quoteLimit);
+    const short = (/\s/u.test(quote[quoteLimit]) ? start : start.replace(/\s+\S*$/u, '')).trimEnd();
+    return bounded(short, quoteLimit) && article.split('\n\n').some((paragraph) => paragraph.includes(short)) ? [short] : [];
+  }).slice(0, responseSchema.properties.cards.items.properties.cites.maxItems);
+  const repaired = given.filter((quote) => !cites.includes(quote)).length;
+  return repaired ? { card: { ...card, cites }, repaired } : { card, repaired };
+}
+
 export const validCard = (card) => cardProblem(card) === null;
 
 export function deckProblem(value, requestedLanguage = '') {
@@ -145,7 +162,7 @@ function localCardProblem(card) {
   for (let index = 0; index < card.labels.length; index++) {
     if (!bounded(card.labels[index], labelLimit)) return `labels[${index}]`;
   }
-  if (card.cites?.some((quote) => !bounded(quote, 180))) return 'cites';
+  if (card.cites?.some((quote) => !bounded(quote, quoteLimit))) return 'cites';
   return null;
 }
 

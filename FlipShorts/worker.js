@@ -290,8 +290,8 @@ async function handle(message, sender) {
     const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: readArticle });
     if (!result?.result) return { error: 'FlipShorts could not read the article page.' };
     if (result.result.error) return { ...result.result, kind: 'notice' };
-    const { title, subtitle, text, date, dateSource, dateIssue, href } = result.result;
-    const snapshot = { documentId: result.documentId, href, source, title, subtitle, text, date, dateSource, dateIssue };
+    const { title, subtitle, text, date, dateSource, dateIssue, links, href } = result.result;
+    const snapshot = { documentId: result.documentId, href, source, title, subtitle, text, date, dateSource, dateIssue, links };
     snapshots.set(tabId, snapshot);
     const language = await detectArticleLanguage(result.result, (sample) => chrome.i18n.detectLanguage(sample));
     return { article: { title, text, date, dateIssue, source, documentId: result.documentId }, language };
@@ -313,7 +313,7 @@ async function handle(message, sender) {
       matches = [...new Set(quotes)];
     } else if (message.kind === 'comments') {
       matches = message.ids.filter((entry) => /^C[1-9]\d?$/.test(entry?.id) &&
-        typeof entry.text === 'string' && entry.text.length > 0 && entry.text.length <= 600);
+        typeof entry.text === 'string' && entry.text.length > 0 && entry.text.length <= 1500);
     }
     if (!matches?.length) return { kind: 'notice', message: 'No matching source text was verified for this card.' };
     const target = { tabId, documentIds: [snapshot.documentId] };
@@ -347,8 +347,8 @@ async function pageSnapshot(tabId, message, source, href) {
   const [current] = await chrome.scripting.executeScript({ target: { tabId, documentIds: [message.documentId] }, func: readArticle });
   if (!current?.result || current.result.error || current.result.href !== href) return null;
   const data = current.result;
-  const { title, subtitle, text, date, dateSource, dateIssue } = data;
-  const restored = { documentId: current.documentId, href, source, title, subtitle, text, date, dateSource, dateIssue };
+  const { title, subtitle, text, date, dateSource, dateIssue, links } = data;
+  const restored = { documentId: current.documentId, href, source, title, subtitle, text, date, dateSource, dateIssue, links };
   snapshots.set(tabId, restored);
   return restored;
 }
@@ -373,7 +373,7 @@ async function readDiscussion(tabId, snapshot, signal) {
   });
   const loaded = await loadDiscussion(inspect, deadline);
   const { linkedDiscussion: link, comments } = loaded;
-  const result = (found, linked) => ({ ...loaded, comments: found.map(({ id, text, url }) => ({ id, text, url })), linked });
+  const result = (found, linked) => ({ ...loaded, comments: found.map(({ id, text, url, cut }) => ({ id, text, url, cut })), found: loaded.foundOnPage, linked });
   if (!link || loaded.discussionControls.signIn) return result(comments);
   if (comments.length >= 30) return result(comments, { ...link, status: 'not-needed' });
   const cancel = () => chrome.scripting.executeScript({ target, func: fetchCommentsPage, args: [{ cancel: true }] })

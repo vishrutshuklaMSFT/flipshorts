@@ -36,17 +36,17 @@ export function createSearchEditor(parent, { describedBy, retry }) {
   const addSearch = button('Add a search', () => addField('').focus());
   const restore = button('Restore suggestions', () => {
     fill(suggested);
-    list.querySelector('input')?.focus();
+    list.querySelector('textarea')?.focus();
   });
   const again = button('Ask Gemini again', (event) => { if (event.isTrusted) retry(); });
   let suggested = [];
   let edited = false;
 
-  const inputs = () => [...list.querySelectorAll('input')];
+  const inputs = () => [...list.querySelectorAll('textarea')];
   const values = () => inputs().map(({ value }) => value.trim());
   function update() {
     for (const [i, row] of [...list.children].entries()) {
-      const input = row.querySelector('input');
+      const input = row.querySelector('textarea');
       input.id = `catchup-search-${i + 1}`;
       row.querySelector('label').htmlFor = input.id;
       row.querySelector('label').textContent = `Search ${i + 1}`;
@@ -59,15 +59,18 @@ export function createSearchEditor(parent, { describedBy, retry }) {
   function addField(value) {
     const row = add(list, 'li');
     add(row, 'label');
-    const input = add(row, 'input');
-    input.type = 'text';
+    // A text area wraps, so the whole search stays visible. It still holds a single line.
+    const input = add(row, 'textarea');
+    input.rows = 1;
     input.maxLength = 100;
     input.autocomplete = 'off';
     input.dir = 'auto';
     input.placeholder = 'e.g. Reading room opening delay';
     input.value = value;
     input.setAttribute('aria-describedby', `${describedBy} ${status.id}`);
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });
     input.addEventListener('input', () => {
+      if (/[\r\n]/.test(input.value)) input.value = input.value.replace(/\s*[\r\n]+\s*/g, ' ');
       edited = true;
       input.removeAttribute('aria-invalid');
       update();
@@ -80,7 +83,7 @@ export function createSearchEditor(parent, { describedBy, retry }) {
       const next = row.nextElementSibling ?? row.previousElementSibling;
       row.remove();
       update();
-      (next?.querySelector('input') ?? addSearch).focus();
+      (next?.querySelector('textarea') ?? addSearch).focus();
     });
     update();
     return input;

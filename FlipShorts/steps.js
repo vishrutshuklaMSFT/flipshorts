@@ -150,12 +150,13 @@ export function createSteps(parent) {
   };
 }
 
+const version = () => globalThis.chrome?.runtime?.getManifest?.().version ?? 'unknown';
 const rule = (mark) => mark.repeat(72);
 
 // The whole run as plain text, holding the same redacted content as the screen.
 export function runText({ tab, title, url, model, started, duration, usage, cost, outcome, notes, steps, dropped = 0 }) {
   const counts = Object.entries(usageFields).flatMap(([key, label]) => Number.isInteger(usage?.[key]) ? [`${label} ${usage[key].toLocaleString('en-US')}`] : []);
-  const head = ['FLIPSHORTS RUN HISTORY', '',
+  const head = ['FLIPSHORTS RUN HISTORY', '', `FlipShorts version: ${version()}`,
     `Tab: ${tab}`, `Article: ${title}`, `URL: ${url}`, `Model: ${model ?? 'Not reached'}`,
     `Started: ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' }).format(started)}`,
     `Duration: ${Number.isFinite(duration) ? seconds(duration) : 'In progress'}`,

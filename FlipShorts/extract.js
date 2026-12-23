@@ -45,7 +45,7 @@ export async function fetchCommentsPage({ href, url, cancel }) {
   }
 }
 
-export function readArticle({ mode, matches, known, href, commentAction, expires, limit = 30 } = {}) {
+export function readArticle({ mode, matches, known, href, commentAction, expires, limit = 30, textLimit = 1500 } = {}) {
   if (href && location.href !== href) return { error: 'The page changed. Reopen FlipShorts.' };
   const marker = 'flipshorts-citations';
   const linked = mode === 'linked-comments';
@@ -130,6 +130,8 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     const matchedOnPage = new Set();
     const seen = new Set();
     const taken = new Set();
+    // Comments found after the limit was reached. Their number is reported, not their text.
+    let unread = 0;
     const articlePath = location.pathname.replace(/\/+$/, '');
     function sameSite(value) {
       const base = linked ? fetched.url : location.href;
@@ -138,8 +140,11 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
       return url.origin === location.origin && !url.username && !url.password ? url : null;
     }
     const reactionCounter = /^(?:[\d,.]+[kmb]?\s*(?:responses?|comments?|repl(?:y|ies)|likes?|claps?|reactions?|votes?)|(?:responses?|comments?|repl(?:y|ies)|likes?|claps?|reactions?|votes?)\s*[:(]?\s*[\d,.]+[kmb]?\)?|(?:reply|like|clap|share|report|subscribe|follow|comments?|responses?|discussion|replies|load more|read more|show more|see more|view replies|write a response|add a comment|leave a reply)(?:[.!…])?)$/iu;
-    function add(el, blocks, raw, { full = raw, clipped = false, link } = {}) {
-      const text = clean(raw).slice(0, 600).toWellFormed();
+    function add(el, blocks, raw, { full = raw, clipped = false, cut = false, link } = {}) {
+      const whole = clean(raw);
+      cut ||= whole.length > textLimit;
+      let text = whole.slice(0, textLimit).toWellFormed();
+      if (cut) text = text.replace(/\s+\S*$/u, '');
       if (/^\W*edited\W*$/i.test(text)) return false;
       if (!/\p{L}.*\p{L}|[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ||
           reactionCounter.test(text) || /^\[link omitted\](?:\s+\[link omitted\])*$/i.test(text) ||
@@ -154,9 +159,17 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
       if (copy >= 0) {
         comments[copy].link ??= link;
         if (copy < onPage) matchedOnPage.add(copy);
-      } else if (comments.length < limit) comments.push({ el, blocks, text, key, clipped, link });
+      } else if (comments.length < limit) comments.push({ el, blocks, raw, text, key, clipped, cut: cut || clipped, link });
+      else unread++;
       blocks?.forEach(({ node }) => taken.add(node));
       return true;
+    }
+    // A long comment may have been shortened before it was cited. Mark only the part that was read.
+    function readPart(comment, text) {
+      if ((comment.text === text && !comment.cut) || !comment.blocks) return comment;
+      let size = Math.floor(text.length / 2);
+      while (size < comment.raw.length && !clean(comment.raw.slice(0, size)).startsWith(text)) size++;
+      return { ...comment, blocks: comment.blocks.filter(({ at }) => at < size).map((block) => ({ ...block, end: Math.min(block.end, block.start + size - block.at) })) };
     }
     const options = 'button[aria-label="Response options" i]';
     const nonBody = 'aside, blockquote, footer, header, nav, [role="menu"], [role="toolbar"], [class*="author-bio" i], [class*="social-share" i], [class*="comment-meta" i], .comment-author, .comment-metadata, [class*="recommendation" i]';
@@ -217,7 +230,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
         if (node.nodeType === Node.ELEMENT_NODE) {
           return node.matches(`${proseExcluded}, ${rowSelector}${nestedReply}`) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
         }
-        const value = normalize(node.data.slice(0, 900));
+        const value = normalize(node.data.slice(0, textLimit * 1.5));
         return value && (!paragraphs || paragraphs.includes(node.parentElement.closest('p'))) && !reactionCounter.test(value) &&
           !/^(?:more|author|top reader|[·•…]+|\d+(?:[,.]\d+)*\s*[kmb]?|(?:\d+\s+)?(?:minutes?|hours?|days?|weeks?|months?|years?) ago|today|yesterday)$/i.test(value) &&
           !(blocks.length ? /^(?:expand|show|read|see) (?:the )?(?:full|entire) (?:comment|response|reply)$/i : /^\(?edited\)?$/i).test(value) &&
@@ -227,23 +240,26 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     }
     function collect(next, blocks, details) {
       const chunks = [];
-      let remaining = 600;
+      let remaining = textLimit;
+      let cut = false;
       let full = '';
       for (let node; full.length < 8000 && (node = next());) {
         full += node.data.slice(0, 8000);
-        if (blocks.length >= 75 || remaining <= 0) continue;
-        const raw = node.data.slice(0, 900);
+        if (blocks.length >= 75 || remaining <= 0) { cut = true; continue; }
+        const raw = node.data.slice(0, textLimit * 1.5);
         const start = raw.length - raw.trimStart().length;
         const chunk = raw.trim().slice(0, remaining).toWellFormed();
+        cut ||= chunk.length < node.data.trim().length;
         blocks.push({ node, start, end: start + chunk.length });
         const previous = blocks.at(-2)?.node.parentElement;
         const container = node.parentElement;
         const flow = (el) => el?.closest('p, div, li, dd, section, article');
         const prefix = previous && (flow(previous) !== flow(container) || /^\s/.test(raw) || /\s$/.test(blocks.at(-2).node.data)) ? ' ' : '';
+        blocks.at(-1).at = chunks.join('').length + prefix.length;
         chunks.push(prefix + chunk);
         remaining -= chunk.length + prefix.length;
       }
-      return blocks.length > 0 && add(blocks[0].node.parentElement, blocks, chunks.join(''), { ...details, full });
+      return blocks.length > 0 && add(blocks[0].node.parentElement, blocks, chunks.join(''), { ...details, cut, full });
     }
     const discussionName = /^(?:(?:reader|user|article)\s+)?(?:comments?|responses?|discussion|replies|reactions)(?:\s*\(\s*[\d,]+\s*\)|\s+[\d,]+)?$/i;
     const headings = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
@@ -273,7 +289,6 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     }
     let shape = detectByShape(false);
     for (const row of [...page.querySelectorAll(rowSelector)].slice(0, 250)) {
-      if (comments.length >= limit) break;
       // Like and reply buttons often carry the comment's id too.
       if (!visible(row) || row.closest(`${nonDiscussion}, ${controls}`)) continue;
       const typed = row.matches(semanticRow);
@@ -287,7 +302,6 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
       }
     }
     for (const body of [...page.querySelectorAll(bodySelector)].slice(0, 250)) {
-      if (comments.length >= limit) break;
       const scope = inlineScope(body);
       if (seen.has(body) || !scope || excludedWithin(body, scope) || body.closest(nonDiscussion) || !visible(body) ||
           body.closest(rowSelector) || !body.matches('.comment-content, .comment-body, .wp-block-comment-content, [data-comment-body], [data-response-body]')) continue;
@@ -758,13 +772,14 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
           if (prose < 200 && (!separated || (writer && between.some(({ at }) => at.own === writer)))) first.topic = true;
         }
         let kept = 0;
+        const unreadBefore = unread;
         const usual = cluster.evidence.date >= .7;
         for (const unit of units) {
           // An author profile can share the comments' design, but it has no date, link or reply control of its own.
           if (usual && units.length > 2 && !unit.dates.length && !unit.replies.length && !unit.permalink) continue;
           if (unit.topic) runs.slice(unit.root.first, unit.root.last).forEach(({ node, at }) => { if (owner[at.i] === unit.i) taken.add(node); });
           // A block that wraps marked-up comments is their container, not a comment.
-          if (!unit.parts || unit.topic || comments.length >= limit ||
+          if (!unit.parts || unit.topic ||
               judged.has(unit.root) || unit.parts.some(({ el }) => el.querySelector(rowSelector))) continue;
           const own = (unit.text ?? unit.parts.flatMap((part) => runs.slice(part.first, part.last))).filter(({ at }) => owner[at.i] === unit.i && !inNote[at.i] &&
             !at.el.closest(`button, [role="button"], aside, blockquote, time, [class*="signature" i]${titles ? ', h1, h2, h3, h4, h5, h6' : ''}`) && !inReplyForm(unit, at) && !reactionCounter.test(at.own));
@@ -777,7 +792,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
           own.forEach(({ node }) => taken.add(node));
         }
         if (kept) for (const { root } of units) judged.add(root);
-        if (kept) accepted.push({ kind: cluster.kind, blocks: units.length, read: kept, score: Math.round(cluster.score * 10) / 10, region, units });
+        if (kept) accepted.push({ kind: cluster.kind, blocks: units.length, read: kept - (unread - unreadBefore), score: Math.round(cluster.score * 10) / 10, region, units });
       }
       for (const { region } of accepted) if (region.up) inline.add(region.el);
       return { accepted: accepted.map(({ kind, blocks, read, score }) => ({ kind, blocks, read, score })), candidates: found.length,
@@ -831,8 +846,10 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     }
     if (!comments.length && !panels.size && !signIn && page.querySelector('dialog, [role="dialog"]')) shape = detectByShape(true);
     const indexed = comments.map((entry, i) => ({ ...entry, id: `C${i + 1}` }));
-    if (mode === 'highlight-comments') return highlight(indexed.filter(({ id, text }) =>
-      matches.some((item) => item.id === id && item.text === text)));
+    if (mode === 'highlight-comments') return highlight(indexed.flatMap((comment) => {
+      const cited = matches.find(({ id, text, cut }) => id === comment.id && (text === comment.text || (cut && comment.text.startsWith(text))));
+      return cited ? [readPart(comment, cited.text)] : [];
+    }));
     const providers = [['Disqus', /(?:^|\.)disqus\.com/], ['Facebook Comments', /facebook\.com\/(?:v[\d.]+\/)?plugins\/(?:feedback|comments)/], ['giscus', /giscus\.app/],
       ['utterances', /utteranc\.es/], ['Commento', /commento\.io/], ['Hyvor Talk', /hyvor\.com/], ['Coral', /coral(?:project)?\./], ['OpenWeb', /spot\.im|openweb\.com/],
       ['Viafoura', /viafoura/], ['FastComments', /fastcomments\.com/], ['GraphComment', /graphcomment\.com/], ['Cusdis', /cusdis\.com/], ['Remark42', /remark42/], ['IntenseDebate', /intensedebate\.com/],
@@ -878,7 +895,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
           if (listed !== undefined) break;
         }
       }
-      return { comments: indexed.map(({ id, text, link }, i) => ({ id, text, ...(i < onPage ? {} : { url: link ?? fetched.url }) })),
+      return { comments: indexed.map(({ id, text, cut, link }, i) => ({ id, text, cut, ...(i < onPage ? {} : { url: link ?? fetched.url }) })),
         added: comments.length - onPage, alreadyOnPage: matchedOnPage.size, listed };
     }
     // Some sites link the rest of a discussion to the article's own comments page rather than loading it in place.
@@ -920,8 +937,8 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
       candidates.values().next().value.click();
       return { action: 'clicked' };
     }
-    return { comments: indexed.map(({ id, text, key, clipped, link }) => ({ id, text, key, clipped, link })),
-      structure, discussionControls, linkedDiscussion, shape, ...(comments.length < 2 ? { empty: whyEmpty() } : {}) };
+    return { comments: indexed.map(({ id, text, key, clipped, cut, link }) => ({ id, text, key, clipped, cut, link })),
+      ...(unread ? { foundOnPage: comments.length + unread } : {}), structure, discussionControls, linkedDiscussion, shape, ...(comments.length < 2 ? { empty: whyEmpty() } : {}) };
   }
   const candidates = [...document.querySelectorAll(
     '[itemprop="articleBody"], .article-content, .entry-content, .post-content, .wp-block-post-content, article, main, [role="main"]'
@@ -1064,7 +1081,13 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     }
     return {};
   }
+  // Only compared with search results on this device. These pages existed before the article, so they are not later news.
+  function articleLinks() {
+    const links = [...best.root.querySelectorAll('a[href]')].slice(0, 2000)
+      .filter((anchor) => /^https?:$/.test(anchor.protocol) && anchor.href.length <= 2048 && !anchor.closest(ignore)).map((anchor) => anchor.href.split('#')[0]);
+    return [...new Set(links)].slice(0, 400);
+  }
   return { title: title || 'Untitled article', subtitle: subtitle ? clean(subtitle.innerText).slice(0, 240) : undefined,
-    text, ...publishDate(), href: location.href,
+    text, links: articleLinks(), ...publishDate(), href: location.href,
     articleLang: lang(declared), documentLang: lang(document.documentElement) };
 }

@@ -16,8 +16,8 @@ html, body { margin: 0; min-height: 100%; }
 body { background: var(--cp-bg); color: var(--cp-text); font: 15px/1.5 var(--cp-ui-font); }
 h1, h2, p, figure { margin: 0; }
 a { color: var(--cp-link); text-underline-offset: .19em; }
-button, input, select { font: inherit; }
-button, select, input {
+button, input, select, textarea { font: inherit; }
+button, select, input, .search-list textarea {
   color: var(--cp-text); background: var(--cp-surface); border: 1px solid var(--cp-border);
   border-radius: .625rem;
 }
@@ -25,7 +25,7 @@ button, select { min-height: 40px; }
 button { cursor: pointer; padding: 7px 12px; font-weight: 650; }
 button:enabled:hover, select:hover { border-color: var(--cp-accent); }
 button:disabled { cursor: default; opacity: .53; }
-button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--cp-accent); outline-offset: 3px;
 }
 .primary { color: var(--cp-accent-fg); background: var(--cp-accent); border-color: var(--cp-accent); }

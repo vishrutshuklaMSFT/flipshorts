@@ -149,6 +149,19 @@ export function publicSource(value) {
   return url;
 }
 
+// A page the article already links to. Unlike the duplicate check, this keeps ?v= and ?id= pages of one site apart.
+function linkedPage(url, links) {
+  const query = ({ searchParams }) => [...searchParams].filter(([name]) => !/^(?:_.+|utm_.+|ref|source|src|cmp|cmpid|ncid|smid|fbclid|gclid|mc_cid|mc_eid)$/i.test(name))
+    .map(([name, value]) => `${name}=${value}`).sort().join('&');
+  const picksPage = (text) => /(?:^|&)(?:v|p|id|\w*_?id|t|q|page|post|story|article)=/i.test(text);
+  const own = query(url);
+  return links.some((link) => {
+    if (sourceIdentity(link) !== sourceIdentity(url)) return false;
+    const other = query(link);
+    return own === other || ((!own || !other) && !picksPage(own || other));
+  });
+}
+
 function sourceIdentity(url) {
   return url.hostname.replace(/^www\.|\.$/g, '') + url.pathname.replace(/\/$/, '');
 }
@@ -158,7 +171,7 @@ function printable(value, size) {
     ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, size) : '';
 }
 
-export async function searchTinyFish({ key, topic, since, today, originalUrl, fetcher, signal, trace: record, redact, name = '' }) {
+export async function searchTinyFish({ key, topic, since, today, originalUrl, articleLinks = [], fetcher, signal, trace: record, redact, name = '' }) {
   const trace = (kind, actor, title, ...rest) => record(kind, actor, name ? `${name} · ${title}` : title, ...rest);
   const request = new URL(endpoint);
   request.search = new URLSearchParams({ query: topic, after_date: since, before_date: nextDate(today), domain_type: 'news' });
@@ -207,7 +220,8 @@ export async function searchTinyFish({ key, topic, since, today, originalUrl, fe
   const seen = new Set();
   if (original) seen.add(sourceIdentity(original));
   const sources = [];
-  const excluded = { date: 0, address: 0, duplicate: 0, empty: 0 };
+  const links = articleLinks.map((link) => publicSource(typeof link === 'string' ? link.replace(/^http:/, 'https:') : link)).filter(Boolean);
+  const excluded = { date: 0, address: 0, linkedInArticle: 0, duplicate: 0, empty: 0 };
   for (const hit of data.results.slice(0, 60)) {
     const publicationDate = sourceDate(hit?.date);
     if (!publicationDate || publicationDate <= since || publicationDate > today) { excluded.date++; continue; }
@@ -215,6 +229,7 @@ export async function searchTinyFish({ key, topic, since, today, originalUrl, fe
     const decoded = url?.href.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
     if (!url || redact(url.href) !== url.href || /%(?![0-9a-f]{2})/i.test(url.href) ||
         redact(decoded) !== decoded) { excluded.address++; continue; }
+    if (linkedPage(url, links)) { excluded.linkedInArticle++; continue; }
     const identity = sourceIdentity(url);
     if (seen.has(identity)) { excluded.duplicate++; continue; }
     const title = redact(printable(hit.title, 180)), snippet = redact(printable(hit.snippet, 650));

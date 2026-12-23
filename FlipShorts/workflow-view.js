@@ -161,6 +161,12 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     showMessage(view.status, kind, text, options);
     showMessage(view.debugStatus, kind, text);
   }
+  // Passing messages get their own line, so the result of the run stays in the tab and in Debug.
+  function say(view, kind = 'info', text = '') {
+    showMessage(view.brief, kind, text);
+    view.brief.hidden = !text;
+    if (text) view.brief.scrollIntoView({ block: 'nearest' });
+  }
   // The note belongs to the cards on screen, so a rerun does not replace it until its own cards arrive.
   function showNote(view) {
     const { notes, missing } = view.savedNote ?? view;
@@ -240,9 +246,10 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const original = recorded.filter(({ early }) => !early);
     if (!original.length || port) return;
     if (!motion()) {
-      setStatus(view, 'info', `${view.final.text} Recorded steps are available in Debug; motion is disabled.`);
+      say(view, 'info', 'Motion is off, so there is nothing to replay. The recorded steps are in Debug.');
       return;
     }
+    say(view);
     view.play.textContent = 'Stop replay';
     view.debugReplay.textContent = 'Stop replay';
     clearActivity(view);
@@ -335,6 +342,10 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const status = add(panel, 'p', '', 'workflow-status');
     status.id = `${kind}-status`;
     status.setAttribute('role', 'status');
+    const brief = add(panel, 'p', '', 'workflow-brief');
+    brief.id = `${kind}-brief`;
+    brief.setAttribute('role', 'status');
+    brief.hidden = true;
     if (editor) editor.box.addEventListener('change', () => { start.disabled = !editor.values.some(Boolean) || Boolean(views[kind]?.cancelRun); });
     const reading = {};
     let preview;
@@ -370,7 +381,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     debugReplay.hidden = true;
     legend(debugGroup);
     const trace = createSteps(debugGroup);
-    views[kind] = { ...reading, start, cancel, saved, restored, editor, play: playButton, status, preview, results, debug: debugGroup,
+    views[kind] = { ...reading, start, cancel, saved, restored, editor, play: playButton, status, brief, preview, results, debug: debugGroup,
       debugStatus, debugTime, debugNotes, debugReplay, trace, note, notes: [], sentSearches: [] };
     if (editor) start.disabled = true;
   }
@@ -451,13 +462,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   function run(kind) {
     const view = views[kind];
     stopReplay();
-    const refuse = (kind, text) => {
-      setStatus(view, kind, text);
-      view.status.scrollIntoView({ block: 'nearest' });
-    };
+    const refuse = (kind, text) => say(view, kind, text);
     if (port) { refuse('notice', 'Another workflow is running. Return to its tab to cancel it, or wait and try again.'); return; }
     if (!article()) { refuse('error', 'Could not verify the originating article. Reopen FlipShorts on a supported public page.'); return; }
     const started = performance.now();
+    say(view);
     view.restored.hidden = true;
     view.trace.clear();
     if (kind === 'catchup') for (const event of themeEvents) view.trace.add(event);
@@ -523,7 +532,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           if (event.result.cards?.length) {
             view.results.replaceChildren();
             renderWorkflow(view.results, kind, event.result, (ids, linked) =>
-              highlight('comments', ids, article(), (outcome, message) => setStatus(view, outcome, linked
+              highlight('comments', ids, article(), (outcome, message) => say(view, outcome, linked
                 ? `${message} ${linked} more ${linked === 1 ? 'cite is' : 'cites are'} on the comments page. Use the ${linked === 1 ? 'link' : 'links'} on the card.`
                 : message)));
             view.saved.hidden = false;

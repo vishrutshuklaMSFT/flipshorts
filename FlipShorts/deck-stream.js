@@ -1,4 +1,4 @@
-import { answerLimit, cardProblem, deckLanguageProblem, draftLimits, invalidCardText, localDeckProblem, maxCards, nestingLimit, schemaProblem } from './contract.js';
+import { answerLimit, cardProblem, deckLanguageProblem, draftLimits, invalidCardText, localDeckProblem, maxCards, nestingLimit, repairCites, schemaProblem } from './contract.js';
 
 const space = /[ \t\r\n]/;
 const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -21,10 +21,13 @@ export class DeckStream {
   #cardProblem;
   #cardsEnd;
   #settled = false;
+  #article;
+  #repaired = 0;
 
-  constructor(emit, validateCard = cardProblem) {
+  constructor(emit, validateCard = cardProblem, article = '') {
     this.emit = emit;
     this.#cardProblem = validateCard;
+    this.#article = article;
   }
 
   #fail(problem = 'JSON syntax') {
@@ -114,6 +117,9 @@ export class DeckStream {
       if (error instanceof SyntaxError) return this.#fail();
       throw error;
     }
+    const checked = repairCites(card, this.#article);
+    card = checked.card;
+    this.#repaired += checked.repaired;
     const problem = this.#cardProblem(card, `$.cards[${path[1]}]`);
     if (problem) return this.#fail(problem);
     this.#flush();
@@ -124,10 +130,15 @@ export class DeckStream {
   push(text) {
     const room = answerLimit - this.#text.length;
     this.#text += text.slice(0, room);
+    this.#read();
+    // Read what fits first, so that the first problem is the same however the answer was split.
     if (text.length > room) {
       this.#truncated = true;
-      return this.#fail('answer length');
+      if (!this.#problem) this.#fail('answer length');
     }
+  }
+
+  #read() {
     if (this.#problem) return;
     for (; this.#offset < this.#text.length && !this.#problem; this.#offset++) {
       const ch = this.#text[this.#offset];
@@ -207,13 +218,17 @@ export class DeckStream {
       : `Passed — ${this.#formed} cards validated during streaming.`;
     if (this.#truncated && !this.#settled) {
       checks.parse = 'Skipped — answer exceeded the capture and parse limit.';
-      return { problem: 'answer length' };
+      return { problem: streamProblem ?? 'answer length' };
     }
     let deck, followUp;
     try {
       deck = JSON.parse(this.#settled ? `${this.#text.slice(0, this.#cardsEnd)}}` : this.#text);
       if (this.#settled) {
         try { ({ followUp } = JSON.parse(this.#text)); } catch { /* A broken followUp leaves the cards as they are. */ }
+      } else if (deck && typeof deck === 'object') {
+        // It is checked apart from the cards, also when a card already failed.
+        ({ followUp } = deck);
+        delete deck.followUp;
       }
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
@@ -221,12 +236,14 @@ export class DeckStream {
       return { problem: streamProblem ?? 'JSON syntax' };
     }
     checks.parse = 'Passed';
+    if (Array.isArray(deck?.cards)) deck.cards = deck.cards.map((card) => repairCites(card, this.#article).card);
     const schemaError = schemaProblem(deck);
     checks.schema = schemaError ? `Failed — ${schemaError}` : 'Passed';
-    if (schemaError) return { problem: schemaError };
+    if (schemaError) return { problem: streamProblem ?? schemaError };
     const localError = localDeckProblem(deck, language);
-    checks.local = localError ? `Failed — ${localError}` : 'Passed';
-    const problem = localError ?? streamProblem;
+    checks.local = localError ? `Failed — ${localError}` : this.#repaired
+      ? `Passed — ${this.#repaired} ${this.#repaired === 1 ? 'quote was' : 'quotes were'} shortened or dropped. This only affects highlighting.` : 'Passed';
+    const problem = streamProblem ?? localError;
     return problem ? { problem } : { deck, ...(followUp === undefined ? {} : { followUp }) };
   }
 }

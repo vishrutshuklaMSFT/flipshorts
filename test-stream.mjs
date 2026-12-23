@@ -7,8 +7,8 @@ import { streamSummary } from './FlipShorts/gemini.js';
 import { formatJsonSource } from './FlipShorts/json-display.js';
 import { recordCadence } from './FlipShorts/card-replay.js';
 import { detectArticleLanguage } from './FlipShorts/article-language.js';
-import { runWorkflow, sourceDate, suggestSearches } from './FlipShorts/workflow.js';
-import { checkFollowUp } from './FlipShorts/searches.js';
+import { fitComments, runWorkflow, sourceDate, suggestSearches } from './FlipShorts/workflow.js';
+import { checkFollowUp, usableSearches } from './FlipShorts/searches.js';
 import { articleSearchFocus, publicSearchFocus, searchTinyFish } from './FlipShorts/tinysearch.js';
 
 test('prefer reliable article text over the page template, then fall back to valid language metadata', async () => {
@@ -641,6 +641,41 @@ test('Shorts returns searches after the cards, and a missing or broken block nev
   }
 });
 
+test('an over-long quote is shortened or dropped, and never costs a card or a retry', async () => {
+  const sentence = 'The council approved the plan after months of consultation with residents and local groups, although renovation costs could still rise before the building opens to the public and no construction timetable has been set for the reading room.';
+  const text = `${sentence}\n\n${'More details about the plan follow here. '.repeat(10)}`;
+  const cites = [sentence, `Not in the article: ${'x '.repeat(100)}`, 'after months of consultation with residents'];
+  const wordy = { ...deck, cards: [{ ...card, cites }, ...deck.cards.slice(1).map((other) => ({ ...other, cites: 'not a list' }))] };
+  let calls = 0;
+  const result = await streamSummary({ ...request, article: { ...request.article, text } }, { fetcher: async () => { calls++; return response(answer(JSON.stringify({ ...wordy, followUp: good }))); } });
+  assert.equal(calls, 1);
+  assert.equal(result.deck.cards.length, wordy.cards.length);
+  const [short, exact, ...rest] = result.deck.cards[0].cites;
+  assert.deepEqual([exact, rest.length], [cites[2], 0]);
+  assert(short.length <= 180 && short.length > 150 && sentence.startsWith(`${short} `), 'cut at a word');
+  assert.deepEqual(result.followUp, good);
+});
+
+test('the first real problem is reported the same way however the answer is split, and Gemini is told that one', async () => {
+  const wrong = JSON.stringify({ ...deck, cards: [{ ...card, scene: 'unknown' }, ...deck.cards], followUp: good });
+  const tail = `${JSON.stringify({ ...deck, cards: [{ ...card, scene: 'unknown' }] }).slice(0, -1)},"extra":"${'x'.repeat(answerLimit)}"}`;
+  for (const [text, sizes, expected] of [[wrong, Array.from({ length: 60 }, (_, i) => 1 + i * 7).concat(wrong.length), '$.cards[0].scene: value not allowed'],
+    [tail, [97, 4000, tail.length], '$.cards[0].scene: value not allowed']]) {
+    for (const size of sizes) {
+      const parser = new DeckStream(() => {}), checks = {};
+      for (let i = 0; i < text.length; i += size) parser.push(text.slice(i, i + size));
+      assert.equal(parser.finish('hi', checks).problem, expected, `pieces of ${size}`);
+      assert.doesNotMatch(checks.schema ?? '', /unexpected field/);
+    }
+  }
+  const prompts = [];
+  await streamSummary(request, { fetcher: async (_url, { body }) => {
+    prompts.push(JSON.parse(body).systemInstruction.parts[0].text);
+    return response(answer(prompts.length === 1 ? wrong : json));
+  } });
+  assert.match(prompts[1], /did not validate \(\$\.cards\[0\]\.scene: value not allowed\)/);
+});
+
 test('the article is sent once for its theme, and not at all from private, undated or keyless pages', async () => {
   const base = { ...noted, article: story, signal: new AbortController().signal };
   const never = () => assert.fail('No request expected');
@@ -732,4 +767,49 @@ test('one failed search is reported and the others still count', async () => {
   assert.match(result.message, /1 supported update · 10 dated TinyFish sources\. 1 of 2 searches failed/);
   assert.equal(events.find(({ title }) => title === 'Retained public sources').data.failed[0].search, good.searches[1]);
   await assert.rejects(follow({ tiny: () => new Response(null, { status: 401 }), decide: use }), /TinyFish rejected the Search API key/);
+});
+
+test('in a long article, a suggested search needs two shared words or a central name', () => {
+  const filler = 'Researchers described how the window for a safe transfer of files closed before anyone noticed the intrusion. '.repeat(70);
+  const article = { title: 'Timeline of an intrusion', text: `Harborline Systems found the breach.\n\n${filler}` };
+  const kept = (search, about = article) => usableSearches([search], { article: about, specifics: ['Harborline Systems'] }).kept.length;
+  for (const search of ['Harborline Systems security overhaul progress', 'intrusion investigation researchers findings report']) assert.equal(kept(search), 1, search);
+  assert.equal(kept('chocolate transfer sheet baking recipes'), 0, 'one accidental word is not enough');
+  assert.equal(kept('council vote on library staffing', { title: 'Old depot plan', text: 'The council approved a public reading room.' }), 1, 'in a short article one word counts');
+  assert.equal(usableSearches(['जाँच रिपोर्ट सुरक्षा बदलाव'], { article: { title: 'सुरक्षा', text: 'जाँच और सुरक्षा पर रिपोर्ट। '.repeat(400) } }).kept.length, 1);
+});
+
+test('pages the article already links to are not later news, but other pages of the same site are', async () => {
+  let excluded;
+  const hit = (url) => ({ title: `Report at ${url}`, snippet: 'A later report.', date: '2026-10-01', url });
+  const sources = await searchTinyFish({ key: 'k', topic: 'x', since: '2026-09-01', today: '2026-12-01', originalUrl: 'https://news.example.com/a', signal: new AbortController().signal, redact: (value) => value,
+    articleLinks: ['https://maker.example.com/index/statement/', 'http://www.blog.example.com/post?utm_source=x', 'https://video.example.com/watch?v=one', 'https://city.example.com/', 'not a link'],
+    trace: (_kind, _actor, title, data) => { if (title === 'Evidence filter') ({ excluded } = data); },
+    fetcher: async () => Response.json({ results: ['https://www.maker.example.com/index/statement?_sm_nck=1', 'https://blog.example.com/post/', 'https://video.example.com/watch?v=one&utm_source=y',
+      'https://video.example.com/watch?v=two', 'https://city.example.com/?p=12', 'https://maker.example.com/index/new'].map(hit) }) });
+  assert.equal(excluded.linkedInArticle, 3);
+  assert.deepEqual(sources.map(({ url }) => url), ['https://video.example.com/watch?v=two', 'https://city.example.com/?p=12', 'https://maker.example.com/index/new']);
+});
+
+test('comments share one budget, cuts are marked, and the run says what was not read', async () => {
+  const long = (n) => `Comment ${n} ${'explains its view in detail '.repeat(60)}`.slice(0, 1500).trim();
+  assert.deepEqual(fitComments([{ id: 'C1', text: long(1) }, { id: 'C2', text: 'Short.' }]), [{ id: 'C1', text: long(1) }, { id: 'C2', text: 'Short.' }], 'a few long comments stay whole');
+  const comments = Array.from({ length: 30 }, (_, i) => ({ id: `C${i + 1}`, text: i % 3 ? long(i) : 'Short and whole.' }));
+  const bodies = [];
+  const result = await runWorkflow({ ...noted, kind: 'comments', article: { title: 'Public article' }, signal: new AbortController().signal, emit: () => {},
+    readComments: () => ({ comments, found: 49 }), fetcher: async (_url, { body }) => {
+      bodies.push(JSON.parse(body));
+      const name = bodies.at(-1).tools?.[0].functionDeclarations[0].name;
+      return say(name ? [{ functionCall: { name, id: name, args: name === 'check_comment_references' ? { ids: ['C1', 'C2', 'C77'] } : {} } }]
+        : [{ text: JSON.stringify({ cards: [{ heading: 'One view', copy: 'A view.', keyword: 'View', ids: ['C2'] }] }) }]);
+    } });
+  const [read, checked, coverage] = [2, 4, 6].map((i) => bodies[3].contents[i].parts[0].functionResponse.response);
+  assert(read.comments.reduce((n, { text }) => n + text.length, 0) <= 20000);
+  assert.deepEqual(read.comments[0], { id: 'C1', text: 'Short and whole.' });
+  const { text, cut } = read.comments[1];
+  assert(cut && text.length > 600 && comments[1].text.startsWith(`${text} `));
+  assert.deepEqual(checked, { matched: ['C1', 'C2'], unknown: ['C77'] }, 'the text is already in the history');
+  assert.deepEqual([coverage.loaded, coverage.foundOnPage, coverage.notRead, coverage.cutShort], [30, 49, 19, 20]);
+  assert.match(result.message, /^1 distinct view · 30 of about 49 comments found on this page reviewed\./);
+  assert.equal(result.cards[0].citations[0].text, text, 'the highlight looks for exactly what was read');
 });
