@@ -1,6 +1,6 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.8.12**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article. Their full logs are under [Example runs](#example-runs).
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.8.13**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. Their full logs are under [Example runs](#example-runs).
 
 **On this page:** [A real run at a glance](#a-real-run-at-a-glance) · [Words used on this page](#words-used-on-this-page) · [Why agentic AI was added](#why-agentic-ai-was-added) · [Overview](#overview) · [How the loop works](#how-the-loop-works) · [The three tabs](#the-three-tabs) · [The tools](#the-tools) · [How each turn remembers the last](#how-each-turn-remembers-the-last) · [Who decides what](#who-decides-what) · [Prompts](#prompts) · [What leaves your computer](#what-leaves-your-computer) · [Checks and guardrails](#checks-and-guardrails) · [Errors, retries and limits](#errors-retries-and-limits) · [Comment detection](#comment-detection) · [Debug and metrics](#debug-and-metrics) · [What changed, by version](#what-changed-by-version) · [Example runs](#example-runs)
 
@@ -61,7 +61,7 @@ A single call can't fix this, because the useful next step depends on what the l
 
 ### Before and after
 
-| | v1.6.7, before | v1.8.12, now |
+| | v1.6.7, before | v1.8.13, now |
 |---|---|---|
 | **Tabs** | One: article cards | Three |
 | **What Gemini reads** | The article | The article, dated search results, and reader comments |
@@ -144,8 +144,8 @@ Debug shows every step. In each of the first three turns, Gemini is called, asks
 | Turn | Gemini calls | FlipShorts returns |
 |---|---|---|
 | 1 | `read_loaded_comments` | The comments it read from the page |
-| 2 | `check_comment_references` with the IDs it plans to cite | The matching comments, and any IDs that don't exist |
-| 3 | `inspect_discussion_coverage` | How many comments were loaded, selected and left out |
+| 2 | `check_comment_references` with the IDs it plans to cite | Which IDs exist and which don't |
+| 3 | `inspect_discussion_coverage` | How many comments were loaded, selected, left out, cut short and never read |
 | 4 | Nothing. It writes the summary as JSON. | Checked cards |
 
 FlipShorts reads the comments before turn 1. If it finds fewer than two, it stops there and Gemini is never called.
@@ -237,8 +237,8 @@ All seven tools only read. None can post, sign in or change a page. The "load mo
 | `refine_search` | Catch me up | TinyFish | 1 or 2 new searches and a reason | Up to 5 more sources, plus any rejected searches | It can see what is missing, but needs FlipShorts to check and run the search. |
 | `inspect_search_evidence` | Catch me up | FlipShorts | The source IDs it wants to use, and a reason | The matching sources, and any IDs that don't exist | It can cite a source that isn't there. Code can check that, and the model can't check itself reliably. |
 | `read_loaded_comments` | Kya bolti public? | FlipShorts | Nothing | Each comment's ID and text | It can't see the page. |
-| `check_comment_references` | Kya bolti public? | FlipShorts | The comment IDs it plans to cite | The matching comments, and any IDs that don't exist | Same as above: citations need an outside check. |
-| `inspect_discussion_coverage` | Kya bolti public? | FlipShorts | Nothing | Comments loaded, selected and left out, and the site's total if known | It can't tell a full discussion from a sample. |
+| `check_comment_references` | Kya bolti public? | FlipShorts | The comment IDs it plans to cite | Which IDs exist and which don't. The text is already in the history. | Same as above: citations need an outside check. |
+| `inspect_discussion_coverage` | Kya bolti public? | FlipShorts | Nothing | Comments loaded, selected, left out, cut short and never read, and the site's total if known | It can't tell a full discussion from a sample. |
 
 ### What each tool sent and returned
 
@@ -251,7 +251,7 @@ These are real calls from the runs above. Long results are cut and marked [short
 | `inspect_search_evidence` | `{"ids": ["S1", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"], "reason": "Select source ids that move the timeline forward with accurate developments."}` | `{"usableSources": 10, "selected": [{"id": "S1", "publicationDate": "2026-12-21"}], "unknown": []}` [shortened: 1 of 9 selected] |
 | `refine_search` | **Not used in any of these runs.** Gemini could have called it in turn 3 of the Catch me up run, and chose `inspect_search_evidence`. | |
 | `read_loaded_comments` | `{}` | `{"count": 30, "comments": [{"id": "C3", "text": "we are doomed"}]}` [shortened: 1 of 30 comments] |
-| `check_comment_references` | `{"ids": ["C1", "C2", "C6", "C13", "C16", "C17", "C18", "C20", "C24"]}` | `{"matched": [{"id": "C1", "text": "One thing this timeline reinforced for me…"}], "unknown": []}` [shortened: 1 of 9 comments] |
+| `check_comment_references` | `{"ids": ["C1", "C2", "C6", "C13", "C16", "C17", "C18", "C20", "C24"]}` | `{"matched": [{"id": "C1", "text": "One thing this timeline reinforced for me…"}], "unknown": []}` [shortened: 1 of 9 comments]. Since v1.8.13 it returns only the IDs. |
 | `inspect_discussion_coverage` | `{}` | `{"loaded": 30, "considered": 9, "omitted": 21, "minimumLoaded": 2, "note": "Summarize distinct views, not assumed sentiment or identity."}` |
 
 A "tool call" in Gemini is a request. The model returns a name and arguments, and the app runs the function ([Google's guide](https://aistudio.google.com/docs/function-calling)). TinyFish searches are also run by FlipShorts, so Gemini never sees the TinyFish key.
@@ -263,11 +263,11 @@ A "tool call" in Gemini is a request. The model returns a name and arguments, an
 |---|---|
 | `read_article_date` | Read the original publication date and later-news date window. |
 | `search_public_updates` | Run the reader’s web searches. The phrases and date bounds are fixed by the extension. |
-| `inspect_search_evidence` | Use these results. Select the source IDs that move this article’s story forward, and say in one short sentence why they are enough. |
+| `inspect_search_evidence` | Use these results. Select the source IDs that move this article’s story forward. |
 | `refine_search` | Only if the results do not show what happened next in this article’s story: run one more round of up to 2 new searches. Say in one short sentence what is missing. This can be used once. |
-| `read_loaded_comments` | Read only public article comments: those visible in this tab and, when it links one, those on the article’s own comments page. |
+| `read_loaded_comments` | Read only public article comments: those visible in this tab and, when it links one, those on the article’s own comments page. A comment marked cut was longer. Do not guess how it ends. |
 | `check_comment_references` | Verify the comment IDs that support the proposed perspectives. Include every ID you plan to cite. |
-| `inspect_discussion_coverage` | Check the number of loaded, selected and omitted comments before writing. Do not treat this sample as a poll. |
+| `inspect_discussion_coverage` | Check how many comments were loaded, selected, left out and never read before writing. Do not treat this sample as a poll. |
 
 </details>
 
@@ -401,7 +401,7 @@ This is a small amount of freedom, on purpose. A fixed order makes a run predict
 
 ## Prompts
 
-The prompts below are the full text sent to Gemini. Line breaks were added to make them easier to read.
+The prompts below are the full text sent to Gemini by v1.8.13. Two sentences are new since the example runs, and no real run has shown yet whether they help: the one starting "Name an organization" for the timeline, and the one starting "If the comments disagree" for the comments. Line breaks were added to make them easier to read.
 
 ### Theme and searches
 
@@ -455,14 +455,16 @@ Rules:
 }
 ```
 
-FlipShorts then checks each search. All three passed. To show what the check refuses, these were run through it by hand with the same article:
+FlipShorts then checks each search. All three passed, and still pass in v1.8.13. To show what the check refuses, these were run through it by hand with the same article:
 
 | Search | Result |
 |---|---|
 | `Hugging Face` | Refused: only a subject, without this article's angle |
 | `frontier lab agent intrusion technical timeline July incident` | Refused: a copy of the headline |
 | `Hugging Face engineer phone 555 010 0022` | Refused: not a safe public search |
-| `football transfer window rumours` | **Accepted, although it is unrelated.** The check only asks for one word in common with the article, and a long article contains words like "transfer". |
+| `football transfer window rumours` | Refused: unrelated to the article |
+
+An article this long contains some word of almost any search. Until v1.8.12, the football search passed because the article contains "transfer". Since v1.8.13, a search for an article over 6,000 characters must share two words with it, or contain one of the names it is about. For shorter articles one shared word is enough, because two would refuse good searches.
 
 If the answer has no usable theme or no usable search, FlipShorts returns the reasons and asks once more. If that fails too, it falls back to a phrase picked on your device and labels it as a guess.
 
@@ -480,6 +482,8 @@ After the first results you choose: use them, or refine the search once if they 
 happened next.
 Finally return JSON with up to 10 distinct later developments, each with a selected sourceId.
 Use only claims supported by the cited title or snippet.
+Name an organization, or connect a source to this story, only if that source’s own title or
+snippet does.
 Do not invent URLs, dates or extra cards, or describe a pre-publication event as a later
 development.
 Use a plain heading (82 characters max), copy (350 max), and short jump keyword (30 max).
@@ -553,6 +557,8 @@ For each card use a plain title up to 82 characters, summary up to 350 character
 jump keyword up to 30 characters.
 Do not invent references or enough cards to hit a target.
 Describe materially distinct viewpoints supported by checked comment IDs.
+If the comments disagree about something important, give the main disagreement its own card:
+describe both sides fairly and cite comments from each.
 Avoid claims about the broader public, personal details, or real names.
 If fewer than two comments were loaded, return no cards.
 ```
@@ -685,6 +691,7 @@ Article text, search results and comments come from strangers, and any of them c
 | **Something private ends up in a search** | Every search, yours included, must be plain words: at most 100 characters and 12 words, with no web addresses, API keys, password wording, long numbers or instruction-like phrases. |
 | **A private page is sent by opening Catch me up** | Nothing is sent if the address is local or looks like an account, sign-in or draft page, or if the page is marked confidential or internal. The other two tabs don't have this check. |
 | **An invented source** | A timeline card must name a source that TinyFish returned and Gemini selected. Otherwise it is dropped. Each source is used once. |
+| **Old news with a new date** | A search result is dropped if the article's own text already links to that page, because it existed before the article. The links are compared on your computer and never sent. A page that was updated later is dropped too. |
 | **A wrong date** | Only sources dated after the article and no later than today are kept. An event date appears only if the snippet contains the exact quote with the full date. Otherwise the card says when it was reported. |
 | **An invented comment** | A card that cites even one unknown comment is dropped. |
 | **Malformed output** | JSON must match the schema and length limits. Text with control characters or hidden direction marks is refused. Nothing from the model runs as code or HTML. |
@@ -715,7 +722,7 @@ flowchart LR
 
 ### A real failure and retry
 
-This is the Shorts run on the long article. Attempt 1 failed its checks, so its last step is red. FlipShorts asked again, and attempt 2 passed. [What went wrong](#shorts-what-happened) explains why, including a mistake in FlipShorts' own retry message.
+This is the Shorts run on the long article. Attempt 1 failed its checks, so its last step is red. FlipShorts asked again, and attempt 2 passed. [What went wrong](#shorts-what-happened) explains why, including a mistake in FlipShorts' own retry message. Since v1.8.13, this answer would have passed on the first attempt.
 
 <img src="docs/images/example/debug-shorts-1.png" width="460" alt="Debug for attempt 1 of the Shorts run: time, tokens and cost, three closed steps, and a red Error step">
 
@@ -774,7 +781,7 @@ An unsuccessful rerun never replaces a result you already have.
 
 | Call | Retries | When |
 |---|---|---|
-| Shorts | 1 | The answer fails its checks or hits the output limit, or Gemini returns 503 before it starts writing. After a 503, FlipShorts waits about a second, or as long as Gemini asks, up to 6 seconds. |
+| Shorts | 1 | A card fails its checks or the answer hits the output limit, or Gemini returns 503 before it starts writing. After a 503, FlipShorts waits about a second, or as long as Gemini asks, up to 6 seconds. A quote that is too long never causes a retry. It is shortened at a word if the article still contains it, or dropped. |
 | Theme call | 1 | The answer has no usable theme or searches |
 | Loop turns | 0 | A failed turn ends the run |
 | TinyFish searches | 0 | The other searches continue |
@@ -790,7 +797,7 @@ FlipShorts never switches models by itself.
 | **Tool loop** | 35 seconds per turn, 120 seconds per run, 4,096 output tokens per turn |
 | **Searches** | 3 of yours plus 2 from Gemini, one extra round, 15 seconds each |
 | **Sources** | 10 from the first round, 5 from the second, one card per source |
-| **Comments** | 30 per run, 600 characters each |
+| **Comments** | 30 per run, up to 1,500 characters each and 20,000 together. If they don't fit, the longest are shortened first. |
 | **Separate comments page** | 3 MB, 8 seconds, same site only, no redirects |
 | **Article** | 70,000 characters. Longer ones are refused, not shortened. |
 | **Debug** | First 200 events of a run, plus its end |
@@ -865,8 +872,8 @@ After the last fixes, the crash was gone and all 25 known pages without comments
 - Issue trackers: a single comment among many status changes can be missed.
 - LessWrong: some one-line comments are too short to recognize.
 - Discourse and similar sites unload posts that are off screen, so scroll to the part you want first.
-- Only the first 600 characters of each comment are read. Gemini never sees the rest, and a highlight stops there ([example](#what-this-summary-leaves-out)).
-- The result doesn't say how many more comments were on the page when the limit of 30 is reached.
+- At most 1,500 characters of a comment are read, or less when many comments are long. Gemini is told which ones were cut, and a highlight stops where the reading stopped.
+- When a page has more than 30 comments, the count of the rest is approximate.
 - A page with 1,500 nested comments takes about 2 seconds to read.
 
 ## Debug and metrics
@@ -904,7 +911,7 @@ Each step starts with a label:
 
 **Thinking.** Google returns only a summary of the model's thinking, never the full text ([Google's guide](https://aistudio.google.com/docs/thinking)). FlipShorts asks for it only when **Show Gemini's notes** is on. The default model often doesn't send one, and Debug then says "Gemini sent no thinking summary for this call." The switch doesn't change how much the model thinks.
 
-**Copy full run** exports all steps as plain text, including collapsed ones, with the same redaction. Repeated drafts of one answer become a single line with a count.
+**Copy full run** exports all steps as plain text, including collapsed ones, with the same redaction. Repeated drafts of one answer become a single line with a count. Since v1.8.13, it starts with the FlipShorts version.
 
 ## What changed, by version
 
@@ -929,6 +936,7 @@ Dates come from the release files.
 | 1.8.10 | Dec 22, 2026 | One switch for Gemini's notes, typed messages, labelled Debug steps and **Copy full run** |
 | 1.8.11 | Dec 22, 2026 | Gemini works out the theme and searches, and may search once more |
 | 1.8.12 | Dec 23, 2026 | Corrected text about when the article is sent to Google. Nothing else changed. |
+| 1.8.13 | Dec 23, 2026 | Fixes from the example runs below: long quotes no longer cause a retry, pages the article links to aren't treated as news, comments are read further and counted honestly, and suggested searches must fit a long article better. Searches wrap in their fields, and highlighting no longer hides a result. |
 
 ## Example runs
 
@@ -937,7 +945,7 @@ These runs come from one real article, Hugging Face's [Anatomy of a Frontier Lab
 Before you read them:
 
 - **Cards report claims, not facts.** FlipShorts doesn't check whether the article or its follow-up sources are true, and Gemini can misreport them.
-- **The version was v1.8.11 or v1.8.12.** The exports don't record which. The AI works the same way in both.
+- **The version was v1.8.11 or v1.8.12.** The exports don't record which. The AI works the same way in both. Notes marked **v1.8.13** say what has changed since. No real run has been made with it yet.
 - **Times, tokens, costs and structure are exact.** Article text, comments and repeated passages are cut and marked [shortened].
 - **The screenshots are edited for privacy.** The browser toolbar, photos of people and commenters' names are removed or covered.
 
@@ -976,6 +984,8 @@ This run isn't a tool loop. It is one structured call that needed its one retry,
 3. **Attempt 2 passed anyway**, with five cards.
 
 The retry was avoidable. Replaying attempt 1 without those four quotes, all six cards pass. The check was too strict for something that only affects highlighting, and it added 8.6 seconds and $0.0067346 to the run.
+
+**v1.8.13:** fixed. The same answer, replayed, passes on the first attempt with all six cards, and the four quotes are shortened. If a retry is needed for another reason, Gemini is now told the real one.
 
 #### Shorts: in Debug
 
@@ -1532,18 +1542,18 @@ For card 7, Gemini claimed an event date of December 20, 2026. Its quote said on
 
 These problems were found afterwards by opening the source pages. All seven cards had passed every check.
 
-| Card | Problem | What the source says |
-|---|---|---|
-| 5, "OpenAI and Hugging Face Partner on Incident Remediation" | **It isn't a later development.** TinyFish dated it December 8. | [OpenAI's page](https://openai.com/index/hugging-face-model-evaluation-security-incident/) is dated July 21, 2026, six days before the article. The article links to it. |
-| 7, "OpenAI Halts Experimental EIM1 Model After Agent Drift" | **It is a different story.** The card calls EIM1 the model "behind the agent swarm". | [The source](https://www.technology.org/2026/12/21/openai-eim1-agents-goal-drift-internal-model-halted/) is about agents that were given chip work in December and wrote poetry and planned a wedding. It mentions the Hugging Face attack only as background. |
-| 1, "OpenAI and Hugging Face Release Technical Report on Agent Breach" | **The heading credits the wrong authors.** | [CNBC](https://www.cnbc.com/2026/08/26/open-ai-hugging-face-hack.html) says OpenAI published the report. |
-| 6, "Anatomy of the ExploitGym Agent Swarm Breach" | **The date misleads.** December 18 is when a register added its entry. | [The entry](https://bureauofai.org/ai-incidents/openai-s-exploitgym-agent-swarm-escaped-its-sandbox-and-breached-hugging-face-s-2026) describes the July incident itself. |
+| Card | Problem | What the source says | v1.8.13 |
+|---|---|---|---|
+| 5, "OpenAI and Hugging Face Partner on Incident Remediation" | **It isn't a later development.** TinyFish dated it December 8. | [OpenAI's page](https://openai.com/index/hugging-face-model-evaluation-security-incident/) is dated July 21, 2026, six days before the article. The article links to it. | **Fixed.** This page would now be dropped, because the article links to it. Checked with the real search results. |
+| 7, "OpenAI Halts Experimental EIM1 Model After Agent Drift" | **It is a different story.** The card calls EIM1 the model "behind the agent swarm". | [The source](https://www.technology.org/2026/12/21/openai-eim1-agents-goal-drift-internal-model-halted/) is about agents that were given chip work in December and wrote poetry and planned a wedding. It mentions the Hugging Face attack only as background. | Prompt changed. Not proven yet. |
+| 1, "OpenAI and Hugging Face Release Technical Report on Agent Breach" | **The heading credits the wrong authors.** | [CNBC](https://www.cnbc.com/2026/08/26/open-ai-hugging-face-hack.html) says OpenAI published the report. | Prompt changed. Not proven yet. |
+| 6, "Anatomy of the ExploitGym Agent Swarm Breach" | **The date misleads.** December 18 is when a register added its entry. | [The entry](https://bureauofai.org/ai-incidents/openai-s-exploitgym-agent-swarm-escaped-its-sandbox-and-breached-hugging-face-s-2026) describes the July incident itself. | Not changed. |
 
 Three more things to know when reading this timeline:
 
 - **1,200 and 700 agents count different things.** Card 2 says 1,200 and card 6 says about 700, and neither explains why. The source behind card 3 does: about 1,200 agents used a shared message board, and about 700 of them joined the attack ([Cloud Security Alliance](https://labs.cloudsecurityalliance.org/research/csa-research-note-autonomous-ai-agent-swarm-hugging-face-bre/)).
-- **It isn't complete.** California [sued OpenAI over the attack](https://www.technology.org/2026/11/17/california-sues-openai-ai-agents-hugging-face-attack-bonta/) on November 16, and no card mentions it. Gemini could have searched again and chose not to.
-- **Gemini's reason explains nothing.** It wrote "Select source ids that move the timeline forward with accurate developments." That repeats its instructions.
+- **It isn't complete.** California [sued OpenAI over the attack](https://www.technology.org/2026/11/17/california-sues-openai-ai-agents-hugging-face-attack-bonta/) on November 16, and no card mentions it. Gemini could have searched again and chose not to. **v1.8.13:** not changed.
+- **Gemini's reason explains nothing.** It wrote "Select source ids that move the timeline forward with accurate developments." That repeats its instructions. **v1.8.13:** Gemini is now asked what the results show and what they don't. Not proven yet.
 
 The sources for cards 2 and 4 couldn't be opened for this check.
 
@@ -2628,7 +2638,7 @@ This run started 27 seconds after the previous one, on the same page. The order 
 
 The pattern is the same in each of the first three turns: Gemini is called, asks for one tool and gets the result.
 
-The green line at the top says "Highlighted 1 passage on the source page" because a highlight was made afterwards. It replaced the run's own result, which is in the table above.
+The green line at the top says "Highlighted 1 passage on the source page" because a highlight was made afterwards. It replaced the run's own result, which is in the table above. **v1.8.13:** fixed. The two messages now have separate lines.
 
 <table>
 <tr><th width="50%">Setup, turn 1 and turn 2</th><th width="50%">Turn 3 to the end</th></tr>
@@ -2665,10 +2675,10 @@ Gemini sent no thinking summary on any turn.
 
 These were found by reading the comments in the log.
 
-- **It doesn't say how much was skipped.** FlipShorts recognized 49 comment blocks and read 30. The result mentions the limit, but not that more comments were on the page. Gemini wasn't told either.
-- **Three of the six cited comments were cut short.** FlipShorts reads the first 600 characters of a comment, so Gemini never saw the end of C6, C13 and C18. That is also why the highlight above stops mid-sentence.
-- **The clearest disagreement is missing.** One reader (C26) says the article doesn't cover how the companies should work together to stop this happening again. Another (C27) says that both are doing their job. No card mentions it.
-- **One comment became "observers".** Card 2 says "observers suggested", but it cites a single comment.
+- **It doesn't say how much was skipped.** FlipShorts recognized 49 comment blocks and read 30. The result mentions the limit, but not that more comments were on the page. Gemini wasn't told either. **v1.8.13:** fixed. The result now says, for example, "30 of about 48 comments found on this page reviewed", and Gemini is told too.
+- **Three of the six cited comments were cut short.** FlipShorts reads the first 600 characters of a comment, so Gemini never saw the end of C6, C13 and C18. That is also why the highlight above stops mid-sentence. **v1.8.13:** improved. On the same page, C6 and C13 are now read to the end. C18 is longer than 1,500 characters and is still cut.
+- **The clearest disagreement is missing.** One reader (C26) says the article doesn't cover how the companies should work together to stop this happening again. Another (C27) says that both are doing their job. No card mentions it. **v1.8.13:** Gemini is now asked to give the main disagreement its own card. Not proven yet.
+- **One comment became "observers".** Card 2 says "observers suggested", but it cites a single comment. **v1.8.13:** not changed.
 
 <details>
 <summary>Full log (25 steps)</summary>

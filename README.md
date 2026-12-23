@@ -104,7 +104,7 @@ If something fails, the message says what to do next. This one is from a test wi
 
 ## Limits
 
-- **AI can be wrong.** Cards can leave out or misstate details. In a [real run](AGENTIC_AI.md#what-the-checks-missed), one timeline card was older than the article and another was about a different story. Read the sources when accuracy matters.
+- **AI can be wrong.** Cards can leave out or misstate details. In a [real run](AGENTIC_AI.md#what-the-checks-missed), one timeline card was older than the article and another was about a different story. FlipShorts now drops older pages that the article links to, but other mistakes can still happen. Read the sources when accuracy matters.
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
@@ -128,7 +128,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 | `FLIPSHORTS_WORKFLOWS` | Both tool loops, highlighting and replay |
 | `FLIPSHORTS_SEARCHES` | Theme, suggested searches, refinement and fallbacks |
 | `FLIPSHORTS_DEBUG` | Debug, messages, copying and Gemini's notes |
-| `FLIPSHORTS_COMMENT_SHAPES` | Comment detection on 16 page layouts |
+| `FLIPSHORTS_COMMENT_SHAPES` | Comment detection on 16 page layouts, long comments and crowded pages |
 | `FLIPSHORTS_LINKED_COMMENTS` | Separate comments pages |
 | `FLIPSHORTS_NEWSLETTER` | Newsletter articles |
 
