@@ -1048,10 +1048,16 @@ Duration: 14.1 s
 Tokens: Input 24,732, Cached input 10,409, Answer 2,476, Total 27,208
 Estimated cost: $0.01079917 (Standard list price, not an actual charge)
 Outcome: Verified — the completed edition passed all checks.
+```
 
-========================================================================
-STEP 1 of 9 | MODEL CALL | Gemini | +0.0 s | Attempt 1 · Request JSON
-------------------------------------------------------------------------
+🔵 Model call · 🟣 Thinking · ⚪ Plugin · 🔴 Error
+
+<details>
+<summary><b>Attempt 1</b>: steps 1 to 4</summary>
+
+🔵 **STEP 1 of 9 | MODEL CALL | Gemini | +0.0 s | Attempt 1 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -1187,21 +1193,26 @@ STEP 1 of 9 | MODEL CALL | Gemini | +0.0 s | Attempt 1 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 2 of 9 | THINKING | Gemini | +5.5 s | Attempt 1 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 2 of 9 | THINKING | Gemini | +5.5 s | Attempt 1 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 3 of 9 | MODEL CALL | Gemini | +5.5 s | Attempt 1 · Response and metrics
-------------------------------------------------------------------------
+🔵 **STEP 3 of 9 | MODEL CALL | Gemini | +5.5 s | Attempt 1 · Response and metrics**
+
+```text
 gemini-3.5-flash-lite · Elapsed: 5.5 s · Response headers: 2.3 s · First draft: 2.4 s · First card: Not reached
 Gemini tokens · Input: 12,350 · Cached input: 10,409 · Answer: 1,268 · Total: 13,618
 Attempt estimate: $0.00406457
 Complete capture of the non-thought answer.
+```
+
+```json
 {
   "title": "Anatomy of a Frontier Lab Agent Intrusion: Technical Timeline",
   "languageTag": "en",
@@ -1305,20 +1316,30 @@ Complete capture of the non-thought answer.
     ]
   }
 }
+```
 
-========================================================================
-STEP 4 of 9 | ERROR | FlipShorts | +5.5 s | Attempt 1 · Validation
-------------------------------------------------------------------------
+🔴 **STEP 4 of 9 | ERROR | FlipShorts | +5.5 s | Attempt 1 · Validation**
+
+```text
 Stream completion: Pass (STOP and clean stream end.)
 Full JSON parse: Pass
 Streaming and preview checks: Fail ($.cards[0].cites; 0 cards validated before it.)
 Provider schema: Fail ($: unexpected field)
 Additional deck and language rules: Skipped (a previous check prevented this check from running.)
+```
 
-========================================================================
-STEP 5 of 9 | MODEL CALL | Gemini | +5.5 s | Attempt 2 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Attempt 2</b>: steps 5 to 8</summary>
+
+🔵 **STEP 5 of 9 | MODEL CALL | Gemini | +5.5 s | Attempt 2 · Request JSON**
+
+```text
 Retry instruction included in request: The previous draft did not validate ($: unexpected field). Generate a new complete JSON answer using the same schema and original article. Shorten wording if needed.
+```
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -1346,21 +1367,26 @@ Retry instruction included in request: The previous draft did not validate ($: u
     }
   }
 }
+```
 
-========================================================================
-STEP 6 of 9 | THINKING | Gemini | +14.1 s | Attempt 2 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 6 of 9 | THINKING | Gemini | +14.1 s | Attempt 2 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 7 of 9 | MODEL CALL | Gemini | +14.1 s | Attempt 2 · Response and metrics
-------------------------------------------------------------------------
+🔵 **STEP 7 of 9 | MODEL CALL | Gemini | +14.1 s | Attempt 2 · Response and metrics**
+
+```text
 gemini-3.5-flash-lite · Elapsed: 8.6 s · Response headers: 5.4 s · First draft: 5.6 s · First card: 6.1 s
 Gemini tokens · Input: 12,382 · Answer: 1,208 · Total: 13,590
 Attempt estimate: $0.0067346
 Complete capture of the non-thought answer.
+```
+
+```json
 {
   "title": "Anatomy of a Frontier Lab Agent Intrusion: Technical Timeline",
   "languageTag": "en",
@@ -1452,21 +1478,30 @@ Complete capture of the non-thought answer.
     ]
   }
 }
+```
 
-========================================================================
-STEP 8 of 9 | PLUGIN | FlipShorts | +14.1 s | Attempt 2 · Validation
-------------------------------------------------------------------------
+⚪ **STEP 8 of 9 | PLUGIN | FlipShorts | +14.1 s | Attempt 2 · Validation**
+
+```text
 Stream completion: Pass (STOP and clean stream end.)
 Full JSON parse: Pass
 Streaming and preview checks: Pass (5 cards validated during streaming.)
 Provider schema: Pass
 Additional deck and language rules: Pass
+```
 
-========================================================================
-STEP 9 of 9 | PLUGIN | FlipShorts | +14.1 s | Run ended
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Result</b>: step 9</summary>
+
+⚪ **STEP 9 of 9 | PLUGIN | FlipShorts | +14.1 s | Run ended**
+
+```text
 Verified — the completed edition passed all checks.
 ```
+
+</details>
 
 </details>
 
@@ -1528,8 +1563,8 @@ The closed steps are shown under [How the loop works](#the-same-loop-in-a-real-r
 | 15 to 20 | +9.5 to +12.1 s | Web search, plugin | TinyFish, FlipShorts | 10 results each. FlipShorts drops 2, 2 and 3 for their dates. |
 | 21, 22 | +12.1 s | Plugin, tool result | FlipShorts, TinyFish | 10 mixed sources kept and returned to Gemini |
 | 23 to 25 | +12.1 to +13.2 s | Model call | Gemini | Turn 3: selects 9 of the 10 sources |
-| 26 to 28 | +13.2 s | Tool call, plugin, result | FlipShorts | All 9 IDs exist. No second round. |
-| 29 to 33 | +13.2 to +16.0 s | Plugin, model call | FlipShorts, Gemini | Turn 4: seven cards, streamed in 13 updates |
+| 26 to 29 | +13.2 s | Tool call, plugin, result | FlipShorts | All 9 IDs exist. No second round. FlipShorts asks for the timeline. |
+| 30 to 33 | +13.2 to +16.0 s | Model call | Gemini | Turn 4: seven cards, streamed in 13 updates |
 | 34, 35 | +16.0 s | Plugin | FlipShorts | Seven cards checked and kept. Run ended. |
 
 Gemini sent no thinking summary on any turn.
@@ -1572,10 +1607,16 @@ Duration: 16.0 s
 Tokens: Input 3,994, Answer 681, Total 4,675
 Estimated cost: $0.0029007 (Standard list price, not an actual charge)
 Outcome: 7 supported updates · 10 dated TinyFish sources.
+```
 
-========================================================================
-STEP 1 of 35 | PLUGIN | FlipShorts | before the run | Theme reused from Shorts
-------------------------------------------------------------------------
+🔵 Model call · 🟣 Thinking · 🟢 Tool call · 🟩 Tool result · 🟠 Web search · ⚪ Plugin
+
+<details>
+<summary><b>Theme</b>: step 1</summary>
+
+⚪ **STEP 1 of 35 | PLUGIN | FlipShorts | before the run | Theme reused from Shorts**
+
+```json
 {
   "theme": "OpenAI and Hugging Face investigate autonomous AI agent infrastructure security following multi-day platform intrusion incident.",
   "specifics": [
@@ -1592,18 +1633,30 @@ STEP 1 of 35 | PLUGIN | FlipShorts | before the run | Theme reused from Shorts
   ],
   "geminiCalled": false
 }
+```
 
-========================================================================
-STEP 2 of 35 | PLUGIN | FlipShorts | +0.0 s | Original publication date · Source
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Setup</b>: step 2</summary>
+
+⚪ **STEP 2 of 35 | PLUGIN | FlipShorts | +0.0 s | Original publication date · Source**
+
+```json
 {
   "publicationDate": "2026-07-27",
   "source": "article metadata"
 }
+```
 
-========================================================================
-STEP 3 of 35 | MODEL CALL | Gemini | +0.0 s | Model turn 1 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 1</b>: steps 3 to 7 · <code>read_article_date</code></summary>
+
+🔵 **STEP 3 of 35 | MODEL CALL | Gemini | +0.0 s | Model turn 1 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -1647,17 +1700,19 @@ STEP 3 of 35 | MODEL CALL | Gemini | +0.0 s | Model turn 1 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 4 of 35 | THINKING | Gemini | +2.5 s | Model turn 1 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 4 of 35 | THINKING | Gemini | +2.5 s | Model turn 1 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 5 of 35 | MODEL CALL | Gemini | +2.5 s | Model turn 1 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 5 of 35 | MODEL CALL | Gemini | +2.5 s | Model turn 1 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 2455.100000143051,
@@ -1686,15 +1741,17 @@ STEP 5 of 35 | MODEL CALL | Gemini | +2.5 s | Model turn 1 · Response JSON and 
     ]
   }
 }
+```
 
-========================================================================
-STEP 6 of 35 | TOOL CALL | FlipShorts | +2.5 s | read_article_date
-------------------------------------------------------------------------
+🟢 **STEP 6 of 35 | TOOL CALL | FlipShorts | +2.5 s | read_article_date**
+
+```json
 {}
+```
 
-========================================================================
-STEP 7 of 35 | TOOL RESULT | FlipShorts | +2.5 s | read_article_date
-------------------------------------------------------------------------
+🟩 **STEP 7 of 35 | TOOL RESULT | FlipShorts | +2.5 s | read_article_date**
+
+```json
 {
   "output": {
     "publicationDate": "2026-07-27",
@@ -1703,10 +1760,16 @@ STEP 7 of 35 | TOOL RESULT | FlipShorts | +2.5 s | read_article_date
   },
   "elapsedMs": 0
 }
+```
 
-========================================================================
-STEP 8 of 35 | MODEL CALL | Gemini | +2.5 s | Model turn 2 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 2</b>: steps 8 to 22 · <code>search_public_updates</code></summary>
+
+🔵 **STEP 8 of 35 | MODEL CALL | Gemini | +2.5 s | Model turn 2 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -1781,17 +1844,19 @@ STEP 8 of 35 | MODEL CALL | Gemini | +2.5 s | Model turn 2 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 9 of 35 | THINKING | Gemini | +5.1 s | Model turn 2 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 9 of 35 | THINKING | Gemini | +5.1 s | Model turn 2 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 10 of 35 | MODEL CALL | Gemini | +5.1 s | Model turn 2 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 10 of 35 | MODEL CALL | Gemini | +5.1 s | Model turn 2 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 2585.5,
@@ -1820,15 +1885,17 @@ STEP 10 of 35 | MODEL CALL | Gemini | +5.1 s | Model turn 2 · Response JSON and
     ]
   }
 }
+```
 
-========================================================================
-STEP 11 of 35 | TOOL CALL | TinyFish | +5.1 s | search_public_updates
-------------------------------------------------------------------------
+🟢 **STEP 11 of 35 | TOOL CALL | TinyFish | +5.1 s | search_public_updates**
+
+```json
 {}
+```
 
-========================================================================
-STEP 12 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 1 · Request
-------------------------------------------------------------------------
+🟠 **STEP 12 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 1 · Request**
+
+```json
 {
   "topic": "OpenAI official incident report autonomous agent security evaluation findings",
   "originalDateExclusive": "2026-07-27",
@@ -1837,10 +1904,11 @@ STEP 12 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 1 · Request
   "before_date": "2026-12-23",
   "domain_type": "news"
 }
+```
 
-========================================================================
-STEP 13 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 2 · Request
-------------------------------------------------------------------------
+🟠 **STEP 13 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 2 · Request**
+
+```json
 {
   "topic": "Hugging Face security remediation updates post AI agent intrusion",
   "originalDateExclusive": "2026-07-27",
@@ -1849,10 +1917,11 @@ STEP 13 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 2 · Request
   "before_date": "2026-12-23",
   "domain_type": "news"
 }
+```
 
-========================================================================
-STEP 14 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 3 · Request
-------------------------------------------------------------------------
+🟠 **STEP 14 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 3 · Request**
+
+```json
 {
   "topic": "ExploitGym benchmark vulnerability exploitation investigation outcome",
   "originalDateExclusive": "2026-07-27",
@@ -1861,18 +1930,20 @@ STEP 14 of 35 | WEB SEARCH | TinyFish | +5.1 s | Search 3 · Request
   "before_date": "2026-12-23",
   "domain_type": "news"
 }
+```
 
-========================================================================
-STEP 15 of 35 | WEB SEARCH | TinyFish | +9.5 s | Search 2 · Response status
-------------------------------------------------------------------------
+🟠 **STEP 15 of 35 | WEB SEARCH | TinyFish | +9.5 s | Search 2 · Response status**
+
+```json
 {
   "httpStatus": 200,
   "headersMs": 4482
 }
+```
 
-========================================================================
-STEP 16 of 35 | PLUGIN | FlipShorts | +9.5 s | Search 2 · Evidence filter
-------------------------------------------------------------------------
+⚪ **STEP 16 of 35 | PLUGIN | FlipShorts | +9.5 s | Search 2 · Evidence filter**
+
+```json
 {
   "returned": 10,
   "usable": 8,
@@ -1884,18 +1955,20 @@ STEP 16 of 35 | PLUGIN | FlipShorts | +9.5 s | Search 2 · Evidence filter
   },
   "elapsedMs": 4482.900000095367
 }
+```
 
-========================================================================
-STEP 17 of 35 | WEB SEARCH | TinyFish | +9.6 s | Search 1 · Response status
-------------------------------------------------------------------------
+🟠 **STEP 17 of 35 | WEB SEARCH | TinyFish | +9.6 s | Search 1 · Response status**
+
+```json
 {
   "httpStatus": 200,
   "headersMs": 4559.100000143051
 }
+```
 
-========================================================================
-STEP 18 of 35 | PLUGIN | FlipShorts | +9.6 s | Search 1 · Evidence filter
-------------------------------------------------------------------------
+⚪ **STEP 18 of 35 | PLUGIN | FlipShorts | +9.6 s | Search 1 · Evidence filter**
+
+```json
 {
   "returned": 10,
   "usable": 8,
@@ -1907,18 +1980,20 @@ STEP 18 of 35 | PLUGIN | FlipShorts | +9.6 s | Search 1 · Evidence filter
   },
   "elapsedMs": 4563
 }
+```
 
-========================================================================
-STEP 19 of 35 | WEB SEARCH | TinyFish | +12.1 s | Search 3 · Response status
-------------------------------------------------------------------------
+🟠 **STEP 19 of 35 | WEB SEARCH | TinyFish | +12.1 s | Search 3 · Response status**
+
+```json
 {
   "httpStatus": 200,
   "headersMs": 7037
 }
+```
 
-========================================================================
-STEP 20 of 35 | PLUGIN | FlipShorts | +12.1 s | Search 3 · Evidence filter
-------------------------------------------------------------------------
+⚪ **STEP 20 of 35 | PLUGIN | FlipShorts | +12.1 s | Search 3 · Evidence filter**
+
+```json
 {
   "returned": 10,
   "usable": 7,
@@ -1930,10 +2005,11 @@ STEP 20 of 35 | PLUGIN | FlipShorts | +12.1 s | Search 3 · Evidence filter
   },
   "elapsedMs": 7039.400000095367
 }
+```
 
-========================================================================
-STEP 21 of 35 | PLUGIN | FlipShorts | +12.1 s | Retained public sources
-------------------------------------------------------------------------
+⚪ **STEP 21 of 35 | PLUGIN | FlipShorts | +12.1 s | Retained public sources**
+
+```json
 {
   "searches": [
     "OpenAI official incident report autonomous agent security evaluation findings",
@@ -2023,10 +2099,11 @@ STEP 21 of 35 | PLUGIN | FlipShorts | +12.1 s | Retained public sources
     }
   ]
 }
+```
 
-========================================================================
-STEP 22 of 35 | TOOL RESULT | TinyFish | +12.1 s | search_public_updates
-------------------------------------------------------------------------
+🟩 **STEP 22 of 35 | TOOL RESULT | TinyFish | +12.1 s | search_public_updates**
+
+```json
 {
   "output": {
     "count": 10,
@@ -2035,10 +2112,16 @@ STEP 22 of 35 | TOOL RESULT | TinyFish | +12.1 s | search_public_updates
   },
   "elapsedMs": 7041.400000095367
 }
+```
 
-========================================================================
-STEP 23 of 35 | MODEL CALL | Gemini | +12.1 s | Model turn 3 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 3</b>: steps 23 to 29 · <code>inspect_search_evidence</code></summary>
+
+🔵 **STEP 23 of 35 | MODEL CALL | Gemini | +12.1 s | Model turn 3 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -2190,17 +2273,19 @@ STEP 23 of 35 | MODEL CALL | Gemini | +12.1 s | Model turn 3 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 24 of 35 | THINKING | Gemini | +13.2 s | Model turn 3 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 24 of 35 | THINKING | Gemini | +13.2 s | Model turn 3 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 25 of 35 | MODEL CALL | Gemini | +13.2 s | Model turn 3 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 25 of 35 | MODEL CALL | Gemini | +13.2 s | Model turn 3 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 1082.4000000953674,
@@ -2242,10 +2327,11 @@ STEP 25 of 35 | MODEL CALL | Gemini | +13.2 s | Model turn 3 · Response JSON an
     ]
   }
 }
+```
 
-========================================================================
-STEP 26 of 35 | TOOL CALL | FlipShorts | +13.2 s | inspect_search_evidence
-------------------------------------------------------------------------
+🟢 **STEP 26 of 35 | TOOL CALL | FlipShorts | +13.2 s | inspect_search_evidence**
+
+```json
 {
   "ids": [
     "S1",
@@ -2260,18 +2346,20 @@ STEP 26 of 35 | TOOL CALL | FlipShorts | +13.2 s | inspect_search_evidence
   ],
   "reason": "Select source ids that move the timeline forward with accurate developments."
 }
+```
 
-========================================================================
-STEP 27 of 35 | PLUGIN | FlipShorts | +13.2 s | Refinement decision
-------------------------------------------------------------------------
+⚪ **STEP 27 of 35 | PLUGIN | FlipShorts | +13.2 s | Refinement decision**
+
+```json
 {
   "refined": false,
   "reason": "Select source ids that move the timeline forward with accurate developments."
 }
+```
 
-========================================================================
-STEP 28 of 35 | TOOL RESULT | FlipShorts | +13.2 s | inspect_search_evidence
-------------------------------------------------------------------------
+🟩 **STEP 28 of 35 | TOOL RESULT | FlipShorts | +13.2 s | inspect_search_evidence**
+
+```json
 {
   "output": {
     "usableSources": 10,
@@ -2318,17 +2406,24 @@ STEP 28 of 35 | TOOL RESULT | FlipShorts | +13.2 s | inspect_search_evidence
   },
   "elapsedMs": 0.10000014305114746
 }
+```
 
-========================================================================
-STEP 29 of 35 | PLUGIN | FlipShorts | +13.2 s | Asking for the timeline
-------------------------------------------------------------------------
+⚪ **STEP 29 of 35 | PLUGIN | FlipShorts | +13.2 s | Asking for the timeline**
+
+```json
 {
   "selectedSources": 9
 }
+```
 
-========================================================================
-STEP 30 of 35 | MODEL CALL | Gemini | +13.2 s | Model turn 4 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 4</b>: steps 30 to 33</summary>
+
+🔵 **STEP 30 of 35 | MODEL CALL | Gemini | +13.2 s | Model turn 4 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -2542,22 +2637,25 @@ STEP 30 of 35 | MODEL CALL | Gemini | +13.2 s | Model turn 4 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 31 of 35 | MODEL CALL | Gemini | +16.0 s | Model turn 4 · Streamed draft JSON
-------------------------------------------------------------------------
+🔵 **STEP 31 of 35 | MODEL CALL | Gemini | +16.0 s | Model turn 4 · Streamed draft JSON**
+
+```text
 Streamed drafts: 13 updates, +14.6 s to +16.0 s. The full response follows.
+```
 
-========================================================================
-STEP 32 of 35 | THINKING | Gemini | +16.0 s | Model turn 4 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 32 of 35 | THINKING | Gemini | +16.0 s | Model turn 4 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 33 of 35 | MODEL CALL | Gemini | +16.0 s | Model turn 4 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 33 of 35 | MODEL CALL | Gemini | +16.0 s | Model turn 4 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 1366.3999998569489,
@@ -2579,22 +2677,31 @@ STEP 33 of 35 | MODEL CALL | Gemini | +16.0 s | Model turn 4 · Response JSON an
     ]
   }
 }
+```
 
-========================================================================
-STEP 34 of 35 | PLUGIN | FlipShorts | +16.0 s | Timeline validation
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Result</b>: steps 34 to 35</summary>
+
+⚪ **STEP 34 of 35 | PLUGIN | FlipShorts | +16.0 s | Timeline validation**
+
+```json
 {
   "retainedCards": 7,
   "availableSources": 10
 }
+```
 
-========================================================================
-STEP 35 of 35 | PLUGIN | FlipShorts | +16.0 s | Run ended
-------------------------------------------------------------------------
+⚪ **STEP 35 of 35 | PLUGIN | FlipShorts | +16.0 s | Run ended**
+
+```json
 {
   "message": "7 supported updates · 10 dated TinyFish sources."
 }
 ```
+
+</details>
 
 </details>
 
@@ -2695,15 +2802,22 @@ Duration: 11.3 s
 Tokens: Input 8,857, Answer 450, Total 9,307
 Estimated cost: $0.0037821 (Standard list price, not an actual charge)
 Outcome: 4 distinct views · 30 loaded comments reviewed. FlipShorts reads up to 30 comments per run.
+```
 
-========================================================================
-STEP 1 of 25 | PLUGIN | FlipShorts | +0.0 s | Checking readable discussion
-------------------------------------------------------------------------
+🔵 Model call · 🟣 Thinking · 🟢 Tool call · 🟩 Tool result · ⚪ Plugin
+
+<details>
+<summary><b>Setup</b>: steps 1 to 4</summary>
+
+⚪ **STEP 1 of 25 | PLUGIN | FlipShorts | +0.0 s | Checking readable discussion**
+
+```json
 {}
+```
 
-========================================================================
-STEP 2 of 25 | PLUGIN | FlipShorts | +0.1 s | Comment detection
-------------------------------------------------------------------------
+⚪ **STEP 2 of 25 | PLUGIN | FlipShorts | +0.1 s | Comment detection**
+
+```json
 {
   "accepted": [
     {
@@ -2716,20 +2830,22 @@ STEP 2 of 25 | PLUGIN | FlipShorts | +0.1 s | Comment detection
   "candidates": 8,
   "rejected": []
 }
+```
 
-========================================================================
-STEP 3 of 25 | PLUGIN | FlipShorts | +0.1 s | Discussion structure
-------------------------------------------------------------------------
+⚪ **STEP 3 of 25 | PLUGIN | FlipShorts | +0.1 s | Discussion structure**
+
+```json
 {
   "visibleResponsePanels": 0,
   "visibleResponsePermalinks": 0,
   "matchedResponseRows": 0,
   "visibleInlineThreads": 0
 }
+```
 
-========================================================================
-STEP 4 of 25 | PLUGIN | FlipShorts | +0.1 s | Discussion loading
-------------------------------------------------------------------------
+⚪ **STEP 4 of 25 | PLUGIN | FlipShorts | +0.1 s | Discussion loading**
+
+```json
 {
   "openAttempts": 0,
   "loadAttempts": 0,
@@ -2737,10 +2853,16 @@ STEP 4 of 25 | PLUGIN | FlipShorts | +0.1 s | Discussion loading
   "stop": "row-limit",
   "readable": 30
 }
+```
 
-========================================================================
-STEP 5 of 25 | MODEL CALL | Gemini | +0.1 s | Model turn 1 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 1</b>: steps 5 to 9 · <code>read_loaded_comments</code></summary>
+
+🔵 **STEP 5 of 25 | MODEL CALL | Gemini | +0.1 s | Model turn 1 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -2784,17 +2906,19 @@ STEP 5 of 25 | MODEL CALL | Gemini | +0.1 s | Model turn 1 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 6 of 25 | THINKING | Gemini | +5.4 s | Model turn 1 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 6 of 25 | THINKING | Gemini | +5.4 s | Model turn 1 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 7 of 25 | MODEL CALL | Gemini | +5.4 s | Model turn 1 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 7 of 25 | MODEL CALL | Gemini | +5.4 s | Model turn 1 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 5257.200000047684,
@@ -2823,15 +2947,17 @@ STEP 7 of 25 | MODEL CALL | Gemini | +5.4 s | Model turn 1 · Response JSON and 
     ]
   }
 }
+```
 
-========================================================================
-STEP 8 of 25 | TOOL CALL | FlipShorts | +5.4 s | read_loaded_comments
-------------------------------------------------------------------------
+🟢 **STEP 8 of 25 | TOOL CALL | FlipShorts | +5.4 s | read_loaded_comments**
+
+```json
 {}
+```
 
-========================================================================
-STEP 9 of 25 | TOOL RESULT | FlipShorts | +5.4 s | read_loaded_comments
-------------------------------------------------------------------------
+🟩 **STEP 9 of 25 | TOOL RESULT | FlipShorts | +5.4 s | read_loaded_comments**
+
+```json
 {
   "output": {
     "count": 30,
@@ -2960,10 +3086,16 @@ STEP 9 of 25 | TOOL RESULT | FlipShorts | +5.4 s | read_loaded_comments
   },
   "elapsedMs": 0.10000014305114746
 }
+```
 
-========================================================================
-STEP 10 of 25 | MODEL CALL | Gemini | +5.4 s | Model turn 2 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 2</b>: steps 10 to 14 · <code>check_comment_references</code></summary>
+
+🔵 **STEP 10 of 25 | MODEL CALL | Gemini | +5.4 s | Model turn 2 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -3054,17 +3186,19 @@ STEP 10 of 25 | MODEL CALL | Gemini | +5.4 s | Model turn 2 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 11 of 25 | THINKING | Gemini | +6.4 s | Model turn 2 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 11 of 25 | THINKING | Gemini | +6.4 s | Model turn 2 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 12 of 25 | MODEL CALL | Gemini | +6.4 s | Model turn 2 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 12 of 25 | MODEL CALL | Gemini | +6.4 s | Model turn 2 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 990.2000000476837,
@@ -3105,10 +3239,11 @@ STEP 12 of 25 | MODEL CALL | Gemini | +6.4 s | Model turn 2 · Response JSON and
     ]
   }
 }
+```
 
-========================================================================
-STEP 13 of 25 | TOOL CALL | FlipShorts | +6.4 s | check_comment_references
-------------------------------------------------------------------------
+🟢 **STEP 13 of 25 | TOOL CALL | FlipShorts | +6.4 s | check_comment_references**
+
+```json
 {
   "ids": [
     "C1",
@@ -3122,10 +3257,11 @@ STEP 13 of 25 | TOOL CALL | FlipShorts | +6.4 s | check_comment_references
     "C24"
   ]
 }
+```
 
-========================================================================
-STEP 14 of 25 | TOOL RESULT | FlipShorts | +6.4 s | check_comment_references
-------------------------------------------------------------------------
+🟩 **STEP 14 of 25 | TOOL RESULT | FlipShorts | +6.4 s | check_comment_references**
+
+```json
 {
   "output": {
     "matched": "[shortened: the full text of these 9 comments again: C1, C2, C6, C13, C16, C17, C18, C20, C24]",
@@ -3133,10 +3269,16 @@ STEP 14 of 25 | TOOL RESULT | FlipShorts | +6.4 s | check_comment_references
   },
   "elapsedMs": 0
 }
+```
 
-========================================================================
-STEP 15 of 25 | MODEL CALL | Gemini | +6.4 s | Model turn 3 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 3</b>: steps 15 to 19 · <code>inspect_discussion_coverage</code></summary>
+
+🔵 **STEP 15 of 25 | MODEL CALL | Gemini | +6.4 s | Model turn 3 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -3252,17 +3394,19 @@ STEP 15 of 25 | MODEL CALL | Gemini | +6.4 s | Model turn 3 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 16 of 25 | THINKING | Gemini | +9.0 s | Model turn 3 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 16 of 25 | THINKING | Gemini | +9.0 s | Model turn 3 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 17 of 25 | MODEL CALL | Gemini | +9.0 s | Model turn 3 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 17 of 25 | MODEL CALL | Gemini | +9.0 s | Model turn 3 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 2639.2999999523163,
@@ -3291,15 +3435,17 @@ STEP 17 of 25 | MODEL CALL | Gemini | +9.0 s | Model turn 3 · Response JSON and
     ]
   }
 }
+```
 
-========================================================================
-STEP 18 of 25 | TOOL CALL | FlipShorts | +9.0 s | inspect_discussion_coverage
-------------------------------------------------------------------------
+🟢 **STEP 18 of 25 | TOOL CALL | FlipShorts | +9.0 s | inspect_discussion_coverage**
+
+```json
 {}
+```
 
-========================================================================
-STEP 19 of 25 | TOOL RESULT | FlipShorts | +9.0 s | inspect_discussion_coverage
-------------------------------------------------------------------------
+🟩 **STEP 19 of 25 | TOOL RESULT | FlipShorts | +9.0 s | inspect_discussion_coverage**
+
+```json
 {
   "output": {
     "loaded": 30,
@@ -3310,10 +3456,16 @@ STEP 19 of 25 | TOOL RESULT | FlipShorts | +9.0 s | inspect_discussion_coverage
   },
   "elapsedMs": 0.20000004768371582
 }
+```
 
-========================================================================
-STEP 20 of 25 | MODEL CALL | Gemini | +9.0 s | Model turn 4 · Request JSON
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Turn 4</b>: steps 20 to 23</summary>
+
+🔵 **STEP 20 of 25 | MODEL CALL | Gemini | +9.0 s | Model turn 4 · Request JSON**
+
+```json
 {
   "systemInstruction": {
     "parts": [
@@ -3487,22 +3639,25 @@ STEP 20 of 25 | MODEL CALL | Gemini | +9.0 s | Model turn 4 · Request JSON
     }
   }
 }
+```
 
-========================================================================
-STEP 21 of 25 | MODEL CALL | Gemini | +11.3 s | Model turn 4 · Streamed draft JSON
-------------------------------------------------------------------------
+🔵 **STEP 21 of 25 | MODEL CALL | Gemini | +11.3 s | Model turn 4 · Streamed draft JSON**
+
+```text
 Streamed drafts: 5 updates, +10.3 s to +11.3 s. The full response follows.
+```
 
-========================================================================
-STEP 22 of 25 | THINKING | Gemini | +11.3 s | Model turn 4 · Thinking summary
-------------------------------------------------------------------------
+🟣 **STEP 22 of 25 | THINKING | Gemini | +11.3 s | Model turn 4 · Thinking summary**
+
+```text
 Gemini sent no thinking summary for this call.
 
 Thinking tokens: not reported
+```
 
-========================================================================
-STEP 23 of 25 | MODEL CALL | Gemini | +11.3 s | Model turn 4 · Response JSON and metrics
-------------------------------------------------------------------------
+🔵 **STEP 23 of 25 | MODEL CALL | Gemini | +11.3 s | Model turn 4 · Response JSON and metrics**
+
+```json
 {
   "model": "gemini-3.5-flash-lite",
   "headersMs": 1300.2999999523163,
@@ -3524,21 +3679,30 @@ STEP 23 of 25 | MODEL CALL | Gemini | +11.3 s | Model turn 4 · Response JSON an
     ]
   }
 }
+```
 
-========================================================================
-STEP 24 of 25 | PLUGIN | FlipShorts | +11.3 s | Comment summary · Validation
-------------------------------------------------------------------------
+</details>
+
+<details>
+<summary><b>Result</b>: steps 24 to 25</summary>
+
+⚪ **STEP 24 of 25 | PLUGIN | FlipShorts | +11.3 s | Comment summary · Validation**
+
+```json
 {
   "retainedCards": 4,
   "reviewed": 30
 }
+```
 
-========================================================================
-STEP 25 of 25 | PLUGIN | FlipShorts | +11.3 s | Run ended
-------------------------------------------------------------------------
+⚪ **STEP 25 of 25 | PLUGIN | FlipShorts | +11.3 s | Run ended**
+
+```json
 {
   "message": "4 distinct views · 30 loaded comments reviewed. FlipShorts reads up to 30 comments per run."
 }
 ```
+
+</details>
 
 </details>
