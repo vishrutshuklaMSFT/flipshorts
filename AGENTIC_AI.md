@@ -749,6 +749,23 @@ This run isn't a tool loop. It is one structured call that needed its one retry,
 
 The retry was avoidable. Replaying attempt 1 without those four quotes, all six cards pass. The check was too strict for something that only affects highlighting, and it added 8.6 seconds and $0.0067346 to the run.
 
+#### Shorts: in Debug
+
+The failed attempt ends in red. The amber box in attempt 2 shows the retry message with the wrong reason, `$: unexpected field`.
+
+| Attempt 1 | Attempt 2 |
+|---|---|
+| ![Debug for attempt 1: time, tokens and cost, three closed steps, and a red Error step for the validation rules](docs/images/example/debug-shorts-1.png) | ![Debug for attempt 2: an amber retry message naming the wrong field, then four steps, none of them red](docs/images/example/debug-shorts-2.png) |
+
+<details>
+<summary>The same run with steps open</summary>
+
+| Attempt 2: prompt | Attempt 2: answer and checks |
+|---|---|
+| ![Attempt 2 with its prompt open, starting with the instructions sent to Gemini](docs/images/example/debug-shorts-expanded-1.png) | ![The JSON answer of attempt 2, and all five checks marked Pass](docs/images/example/debug-shorts-expanded-2.png) |
+
+</details>
+
 #### Shorts: step by step
 
 | Step | Time | Type | Run by | What happened |
@@ -1243,6 +1260,23 @@ This run started 43 seconds after the Shorts run above, on the same page. It is 
 | 4 | Wrote the timeline | 1,626 | 578 | 2.8 s | $0.0019328 |
 
 Input grows from 392 to 1,626 tokens because [every turn sends the whole history again](#how-each-turn-remembers-the-last). The jump at turn 3 is mostly the ten search results.
+
+#### Catch me up: in Debug
+
+This is the whole loop on one page. In each of the first three turns, Gemini is called, asks for a tool and gets the result. In turn 2, all three searches start at +5.1 s and overlap, so search 2 returns first. In turn 3, **Refinement decision** records that Gemini didn't search again.
+
+| Theme to the three searches | Search results to the end |
+|---|---|
+| ![Debug steps from the reused theme through turn 1 and the start of three web searches in turn 2](docs/images/example/debug-catch-me-up-1.png) | ![Debug steps from the search results through the refinement decision in turn 3, the timeline in turn 4 and the end of the run](docs/images/example/debug-catch-me-up-2.png) |
+
+<details>
+<summary>The same run with steps open</summary>
+
+| Setup and turn 1 | End of turn 1 and turn 2 |
+|---|---|
+| ![Publication date, and turn 1 with its request, missing thinking summary and response with token counts](docs/images/example/debug-catch-me-up-expanded-1.png) | ![The read_article_date call and its result, then the turn 2 request](docs/images/example/debug-catch-me-up-expanded-2.png) |
+
+</details>
 
 #### Catch me up: step by step
 
@@ -2362,6 +2396,25 @@ This run started 27 seconds after the previous one, on the same page. The order 
 | 2 | Called `check_comment_references` with 9 IDs | 2,180 | 65 | 1.0 s | $0.0008165 |
 | 3 | Called `inspect_discussion_coverage` | 3,227 | 12 | 2.6 s | $0.0009981 |
 | 4 | Wrote the summary | 3,248 | 361 | 2.3 s | $0.0018769 |
+
+#### Kya bolti public?: in Debug
+
+The pattern is the same in each of the first three turns: Gemini is called, asks for one tool and gets the result.
+
+The green line at the top says "Highlighted 1 passage on the source page" because a highlight was made afterwards. It replaced the run's own result, which is in the table above.
+
+| Setup, turn 1 and turn 2 | Turn 3 to the end |
+|---|---|
+| ![Debug steps from finding the comments through turns 1 and 2, each with a tool call and a tool result](docs/images/example/debug-kya-bolti-public-1.png) | ![Debug steps for turn 3, the summary in turn 4 and the end of the run](docs/images/example/debug-kya-bolti-public-2.png) |
+
+<details>
+<summary>The same run with steps open</summary>
+
+| Turns 1 and 2 | Turns 2 and 3 |
+|---|---|
+| ![The comments returned to Gemini in turn 1, starting with C1, then the turn 2 request and response](docs/images/example/debug-kya-bolti-public-expanded-1.png) | ![check_comment_references returning the full text of the comments again, then the turn 3 request](docs/images/example/debug-kya-bolti-public-expanded-2.png) |
+
+</details>
 
 #### Kya bolti public?: step by step
 

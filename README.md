@@ -13,7 +13,7 @@ FlipShorts is a Chrome extension that opens beside the article you're reading. I
 
 ![FlipShorts open beside a real article. The second card is showing, and the paragraph it is based on is highlighted in yellow on the page.](docs/images/example/highlight-the-cites.png)
 
-*The screenshots of the three tabs show a real run on [this Hugging Face article](https://huggingface.co/blog/agent-intrusion-technical-timeline), edited to remove photos and names. The Settings, Debug and error screenshots use made-up sample data.*
+*The screenshots of the three tabs and of Debug show real runs on [this Hugging Face article](https://huggingface.co/blog/agent-intrusion-technical-timeline), edited to remove photos and names. The Settings and error screenshots use made-up sample data.*
 
 **Demo video:** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -80,7 +80,7 @@ The bug button shows every step of the latest run in the current tab: each Gemin
 
 | A run in Debug | An error in the reader |
 |---|---|
-| ![Debug steps with colored labels. One step is open and shows why Gemini asked for another search](docs/images/reader/debug.png) | ![A red box saying that TinyFish rejected the Search API key, and to replace it in Settings](docs/images/reader/error.png) |
+| ![Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn](docs/images/example/debug-catch-me-up-1.png) | ![A red box saying that TinyFish rejected the Search API key, and to replace it in Settings](docs/images/reader/error.png) |
 
 ## What leaves Chrome, and when
 
