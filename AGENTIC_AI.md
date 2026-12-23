@@ -2,24 +2,7 @@
 
 This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.8.12**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article. Their full logs are under [Example runs](#example-runs).
 
-- [In short](#in-short)
-- [A real run at a glance](#a-real-run-at-a-glance)
-- [Words used on this page](#words-used-on-this-page)
-- [Why agentic AI was added](#why-agentic-ai-was-added)
-- [Overview](#overview)
-- [How the loop works](#how-the-loop-works)
-- [The three tabs](#the-three-tabs)
-- [The tools](#the-tools)
-- [How each turn remembers the last](#how-each-turn-remembers-the-last)
-- [Who decides what](#who-decides-what)
-- [Prompts](#prompts)
-- [What leaves your computer](#what-leaves-your-computer)
-- [Checks and guardrails](#checks-and-guardrails)
-- [Errors, retries and limits](#errors-retries-and-limits)
-- [Comment detection](#comment-detection)
-- [Debug and metrics](#debug-and-metrics)
-- [What changed, by version](#what-changed-by-version)
-- [Example runs](#example-runs)
+**On this page:** [A real run at a glance](#a-real-run-at-a-glance) · [Words used on this page](#words-used-on-this-page) · [Why agentic AI was added](#why-agentic-ai-was-added) · [Overview](#overview) · [How the loop works](#how-the-loop-works) · [The three tabs](#the-three-tabs) · [The tools](#the-tools) · [How each turn remembers the last](#how-each-turn-remembers-the-last) · [Who decides what](#who-decides-what) · [Prompts](#prompts) · [What leaves your computer](#what-leaves-your-computer) · [Checks and guardrails](#checks-and-guardrails) · [Errors, retries and limits](#errors-retries-and-limits) · [Comment detection](#comment-detection) · [Debug and metrics](#debug-and-metrics) · [What changed, by version](#what-changed-by-version) · [Example runs](#example-runs)
 
 ## In short
 
@@ -30,7 +13,7 @@ This page explains how the AI features in FlipShorts work, why they were built t
 
 ## A real run at a glance
 
-A reader wanted to understand in detail how OpenAI's agents got into Hugging Face. [The article](https://huggingface.co/blog/agent-intrusion-technical-timeline) explaining it is 50,470 characters long. They ran all three tabs on it, one after another.
+FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face. [The article](https://huggingface.co/blog/agent-intrusion-technical-timeline) explaining it is 50,470 characters long. All three tabs were run on it, one after another.
 
 <table>
 <tr><th width="50%">The searches Gemini suggested, and what it did</th><th width="50%">Part of the timeline it wrote</th></tr>
@@ -949,7 +932,7 @@ Dates come from the release files.
 
 ## Example runs
 
-These runs come from one real article, Hugging Face's [Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident](https://huggingface.co/blog/agent-intrusion-technical-timeline). The reader wanted to understand in detail how OpenAI's agents got into Hugging Face, but it was a long read: 50,470 characters.
+These runs come from one real article, Hugging Face's [Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident](https://huggingface.co/blog/agent-intrusion-technical-timeline). FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face, but it was a long read: 50,470 characters.
 
 Before you read them:
 
