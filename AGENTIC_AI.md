@@ -1,6 +1,6 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.8.13**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. Their full logs are under [Example runs](#example-runs).
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.8.13**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their complete logs are in [run-logs](run-logs/).
 
 **On this page:** [A real run at a glance](#a-real-run-at-a-glance) · [Words used on this page](#words-used-on-this-page) · [Why agentic AI was added](#why-agentic-ai-was-added) · [Overview](#overview) · [How the loop works](#how-the-loop-works) · [The three tabs](#the-three-tabs) · [The tools](#the-tools) · [How each turn remembers the last](#how-each-turn-remembers-the-last) · [Who decides what](#who-decides-what) · [Prompts](#prompts) · [What leaves your computer](#what-leaves-your-computer) · [Checks and guardrails](#checks-and-guardrails) · [Errors, retries and limits](#errors-retries-and-limits) · [Comment detection](#comment-detection) · [Debug and metrics](#debug-and-metrics) · [What changed, by version](#what-changed-by-version) · [Example runs](#example-runs)
 
@@ -29,7 +29,8 @@ FlipShorts' author wanted to understand in detail how OpenAI's agents got into H
 | **Web searches** | 0 | 3 | 0 |
 | **Tokens** | 27,208 | 4,675 | 9,307 |
 | **Estimated cost** | $0.0108 | $0.0029 | $0.0038 |
-| **Details and full log** | [Shorts run](#real-run-shorts-please) | [Catch me up run](#real-run-catch-me-up-since) | [Comments run](#real-run-kya-bolti-public) |
+| **Details** | [Shorts run](#real-run-shorts-please) | [Catch me up run](#real-run-catch-me-up-since) | [Comments run](#real-run-kya-bolti-public) |
+| **Complete log** | [shorts-please.txt](run-logs/shorts-please.txt) | [catch-me-up-since.txt](run-logs/catch-me-up-since.txt) | [kya-bolti-public.txt](run-logs/kya-bolti-public.txt) |
 
 Together: 41.4 seconds, 10 Gemini calls, 6 tool calls and about $0.017.
 
@@ -946,7 +947,8 @@ Before you read them:
 
 - **Cards report claims, not facts.** FlipShorts doesn't check whether the article or its follow-up sources are true, and Gemini can misreport them.
 - **The version was v1.8.11 or v1.8.12.** The exports don't record which. The AI works the same way in both. Notes marked **v1.8.13** say what has changed since. No real run has been made with it yet.
-- **Times, tokens, costs and structure are exact.** Article text, comments and repeated passages are cut and marked [shortened].
+- **Times, tokens, costs and structure are exact.** On this page, article text, comments and repeated passages are cut and marked [shortened].
+- **The complete logs are in the [run-logs](run-logs/) folder.** Only the article's text is removed, from the Shorts log.
 - **The screenshots are edited for privacy.** The browser toolbar, photos of people and commenters' names are removed or covered.
 
 ### Real run: Shorts please!
@@ -1033,8 +1035,10 @@ The failed attempt ends in red. The amber box in attempt 2 shows the retry messa
 
 </details>
 
+**Complete log:** [run-logs/shorts-please.txt](run-logs/shorts-please.txt). Only the article's text is removed. The version below is shortened.
+
 <details>
-<summary>Full log (9 steps)</summary>
+<summary>Shortened log (9 steps)</summary>
 
 ```text
 FLIPSHORTS RUN HISTORY
@@ -1592,8 +1596,10 @@ Three more things to know when reading this timeline:
 
 The sources for cards 2 and 4 couldn't be opened for this check.
 
+**Complete log:** [run-logs/catch-me-up-since.txt](run-logs/catch-me-up-since.txt). The version below is shortened.
+
 <details>
-<summary>Full log (35 steps)</summary>
+<summary>Shortened log (35 steps)</summary>
 
 ```text
 FLIPSHORTS RUN HISTORY
@@ -2787,8 +2793,10 @@ These were found by reading the comments in the log.
 - **The clearest disagreement is missing.** One reader (C26) says the article doesn't cover how the companies should work together to stop this happening again. Another (C27) says that both are doing their job. No card mentions it. **v1.8.13:** Gemini is now asked to give the main disagreement its own card. Not proven yet.
 - **One comment became "observers".** Card 2 says "observers suggested", but it cites a single comment. **v1.8.13:** not changed.
 
+**Complete log:** [run-logs/kya-bolti-public.txt](run-logs/kya-bolti-public.txt). The version below is shortened.
+
 <details>
-<summary>Full log (25 steps)</summary>
+<summary>Shortened log (25 steps)</summary>
 
 ```text
 FLIPSHORTS RUN HISTORY

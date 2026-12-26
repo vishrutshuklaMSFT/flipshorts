@@ -43,7 +43,7 @@
 
 ![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
 
-**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [full logs of three real runs](AGENTIC_AI.md#example-runs).
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [three real runs](AGENTIC_AI.md#example-runs). Their complete logs, one per tab, are in [run-logs](run-logs/).
 
 **Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -135,6 +135,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 ## More
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
+- [run-logs](run-logs/): complete logs of three real runs, one per tab
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
 
