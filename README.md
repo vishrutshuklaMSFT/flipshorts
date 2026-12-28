@@ -100,7 +100,7 @@ If something fails, the message says what to do next. This one is from a test wi
 | Open FlipShorts, or change the visual style | Nothing | Nothing |
 | Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
 | **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already returned the searches for this page | Nothing |
-| Select **Search with TinyFish** | Title, theme, searches, dates, and the titles and snippets TinyFish found | Your searches and the date range |
+| Select **Search with TinyFish** | Title, theme, searches, dates, the titles and snippets TinyFish found, and a short list of facts the article already covers | Your searches and the date range |
 | **Do nothing for 7 seconds** when Gemini suggests extra searches, or select **Search now** | The same, plus the new searches and results | **The extra searches**, up to 3, and the date range |
 | Select **Skip**, or close the reader while they wait | Nothing more | Nothing more |
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |

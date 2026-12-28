@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { testResults } from './FlipShorts/checks.js';
 import * as followup from './FlipShorts/followup.js';
+import { searchPrompt } from './FlipShorts/searches.js';
 import { runWorkflow } from './FlipShorts/workflow.js';
 import { cardFor, cases, realCards, replay } from './replay/cases.mjs';
 
@@ -34,6 +35,6 @@ test('without a review, the cards stay and Gemini’s tests are not run', async 
 });
 
 test('no prompt mentions anything from this article', () => {
-  const prompts = [followup.timelinePrompt, followup.reviewPrompt, followup.recheckPrompt].join(' ');
+  const prompts = [searchPrompt, followup.timelinePrompt, followup.reviewPrompt(true), followup.recheckPrompt(true)].join(' ');
   assert.doesNotMatch(prompts, /openai|hugging|california|lawsuit|legal|regulat|EIM1|swarm|exploit/i);
 });

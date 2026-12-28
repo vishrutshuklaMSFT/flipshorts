@@ -440,7 +440,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const found = shorts.followUp();
     if (found?.theme && found.searches.length) {
       begin({ notes: true });
-      plugin('Theme reused from Shorts', { theme: found.theme, specifics: found.specifics, searches: found.searches, geminiCalled: false });
+      plugin('Theme reused from Shorts', { theme: found.theme, specifics: found.specifics, searches: found.searches,
+        alreadyInArticle: found.covered, ...(found.coveredRejected.length ? { pointsRejected: found.coveredRejected } : {}), geminiCalled: false });
       settle(found, 'shorts');
       return;
     }
@@ -689,7 +690,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.preview.hidden = true;
     view.play.hidden = view.debugReplay.hidden = true;
     showStart(view.debugTime, view.info.startedAt);
-    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, theme: known?.theme, specifics: known?.specifics } : {}) });
+    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, theme: known?.theme, specifics: known?.specifics,
+      covered: known?.covered, coveredFrom: known?.from } : {}) });
   }
   select('shorts');
   function exportRun(view, kind) {

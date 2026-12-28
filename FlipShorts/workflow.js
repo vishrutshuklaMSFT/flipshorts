@@ -1,4 +1,4 @@
-import { followUpSchema, schemaProblem } from './contract.js';
+import { followUpSchema, parseBeforeCovered, schemaProblem } from './contract.js';
 import { conflictingDates, isEarlier, noDate, runFollowUp } from './followup.js';
 import { SummaryError } from './gemini.js';
 import { actionWords, canceled, connectionProblem, failure, idList, nothing, object, plain, runTools, sanitized, str, turn } from './model-turn.js';
@@ -70,16 +70,20 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
   const contents = [{ role: 'user', parts: [{ text: JSON.stringify(sanitized({ title: article.title, ...(article.subtitle ? { subtitle: article.subtitle } : {}),
     published: article.date, text: article.text }, secrets)) }] }];
   let problem = 'Gemini’s suggestions could not be used.';
+  let covered = [];
   try {
     for (const attempt of [1, 2]) {
       const { content, text } = await turn({ model, key, signal, fetcher, contents, instructions: searchPrompt, schema: followUpSchema, trace, number: attempt,
-        name: attempt === 1 ? 'Theme call' : 'Theme call, second try', withSummary: includeReasoning === true, secrets });
+        name: attempt === 1 ? 'Theme call' : 'Theme call, second try', withSummary: includeReasoning === true, secrets, enough: (partial) => Boolean(parseBeforeCovered(partial)) });
       signal.throwIfAborted();
       let answer;
-      try { answer = JSON.parse(text); } catch { /* Counts as an answer with nothing usable. */ }
-      const { theme, specifics, searches, rejected } = checkFollowUp(answer, article, secrets);
-      trace('plugin', 'FlipShorts', 'Search check', { theme: theme || null, specifics, usable: searches, rejected });
-      if (searches.length && (theme || attempt === 2)) return { theme, specifics, searches };
+      // An answer with nothing usable is asked for once more. A missing or broken list of covered points alone is not.
+      try { answer = JSON.parse(text); } catch { answer = parseBeforeCovered(text); }
+      const { theme, specifics, searches, rejected, covered: points, coveredRejected } = checkFollowUp(answer, article, secrets);
+      if (points.length) covered = points;
+      trace('plugin', 'FlipShorts', 'Search check', { theme: theme || null, specifics, usable: searches, rejected,
+        alreadyInArticle: points, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}) });
+      if (searches.length && (theme || attempt === 2)) return { theme, specifics, searches, covered };
       contents.push(content, { role: 'user', parts: [{ text: JSON.stringify({ problem: 'FlipShorts could not use this answer. Return a new one that follows every rule.',
         rejected: rejected.length ? rejected : 'The answer had no usable searches.', ...(theme ? {} : { theme: 'missing, too long or a copy of the headline' }) }) }] });
     }
@@ -90,7 +94,7 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
   }
   const guess = articleSearchFocus(article, secrets);
   trace('plugin', 'FlipShorts', 'On-device guess used instead', { guess: guess || null, reason: problem });
-  return { theme: '', specifics: [], searches: guess ? [guess] : [], guess: true, problem };
+  return { theme: '', specifics: [], searches: guess ? [guess] : [], covered, guess: true, problem };
 }
 
 export function runWorkflow({ kind, ...options }) {

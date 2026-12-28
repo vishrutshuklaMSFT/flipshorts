@@ -516,7 +516,7 @@ chrome.runtime.onConnect.addListener((port) => {
         const notes = await notesRequested();
         post({ type: 'run', model, notes });
         ({ state, ...result } = await runWorkflow({ ...shared, kind: message.kind, searches: message.searches, theme: message.theme, specifics: message.specifics,
-          model, includeReasoning: notes, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
+          covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
       }
       if (controller.signal.aborted || await launchedTab(url, sender) !== tabId ||
           snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) {

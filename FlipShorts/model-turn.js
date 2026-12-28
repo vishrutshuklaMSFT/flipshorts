@@ -141,7 +141,7 @@ function timelineDraft(text, secrets, finished) {
   return draft;
 }
 
-export async function turn({ model, key, signal, fetcher, contents, instructions, tools, schema, timeline, trace, number, name = `Model turn ${number}`, withSummary, secrets, outputLimit = 4096 }) {
+export async function turn({ model, key, signal, fetcher, contents, instructions, tools, schema, timeline, trace, number, name = `Model turn ${number}`, withSummary, secrets, outputLimit = 4096, enough = () => false }) {
   const body = {
     systemInstruction: { parts: [{ text: instructions }] }, contents,
     generationConfig: { maxOutputTokens: outputLimit,
@@ -180,7 +180,7 @@ export async function turn({ model, key, signal, fetcher, contents, instructions
     trace('thinking', 'Gemini', `${label} · Thinking summary`, { summary: summary.trim(), cut, turn: number,
       thinkingTokens: tokenUsage(usage)?.thoughtsTokenCount ?? null }, { stage: 'reasoning' });
   }
-  for await (const payload of readEvents(response.body, turnSignal)) {
+  stream: for await (const payload of readEvents(response.body, turnSignal)) {
     let data;
     try { data = JSON.parse(payload); } catch { throw failure('Gemini returned unreadable workflow data. Try again.'); }
     if (data.error || data.promptFeedback?.blockReason || (data.candidates?.length ?? 0) > 1) {
@@ -206,12 +206,17 @@ export async function turn({ model, key, signal, fetcher, contents, instructions
         }
       } else if (typeof part.text === 'string') {
         text += part.text;
-        if (text.length > 16000) throw failure('Gemini exceeded the workflow answer limit.');
+        if (text.length > 16000) {
+          if (!enough(text)) throw failure('Gemini exceeded the workflow answer limit.');
+          terminal = 'MAX_TOKENS';
+          break stream;
+        }
         if (schema) showDraft();
       }
     }
   }
-  if (terminal !== 'STOP') {
+  // `enough` says that an answer cut off at its limit already holds what is needed.
+  if (terminal !== 'STOP' && !(terminal === 'MAX_TOKENS' && enough(text))) {
     showSummary();
     trace('error', 'Gemini', `${label} · Incomplete response`, { finishReason: recognizedFinish(terminal), elapsedMs: performance.now() - start });
     throw failure('Gemini did not finish this response. Try again or switch Gemini models in Settings.');

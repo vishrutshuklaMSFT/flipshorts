@@ -66,11 +66,18 @@ export const followUpSchema = {
   properties: {
     theme: { type: 'string' },
     specifics: { type: 'array', maxItems: 5, items: { type: 'string' } },
-    searches: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' } }
+    searches: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' } },
+    covered: { type: 'array', maxItems: 8, items: { type: 'string' } }
   },
-  required: ['theme', 'specifics', 'searches'],
+  required: ['theme', 'specifics', 'searches', 'covered'],
   additionalProperties: false
 };
+// The covered points come last, so an answer that breaks or stops inside them still gives everything before them.
+export function parseBeforeCovered(text, depth = 1) {
+  const end = text.search(/,\s*"covered"\s*:/);
+  if (end < 0) return undefined;
+  try { return JSON.parse(text.slice(0, end) + '}'.repeat(depth)); } catch { return undefined; }
+}
 export const requestSchema = {
   ...responseSchema,
   properties: { ...responseSchema.properties, followUp: followUpSchema },
@@ -92,7 +99,7 @@ export const validationRules = {
   terminal: 'The SSE stream must finish normally with STOP. MAX_TOKENS allows one retry. An interrupted stream, provider error, block or cancellation cannot be verified.',
   parse: `The complete answer must parse as JSON. The answer capture/parse limit is ${answerLimit.toLocaleString('en-US')} UTF-16 code units.`,
   incremental: `The streaming tokenizer checks JSON syntax, rejects duplicate object keys, limits nesting to ${nestingLimit}, and validates each closed card before it becomes a preview.`,
-  schema: 'At the end of the stream, FlipShorts checks the JSON Schema below, also sent to Gemini for structured output. followUp is the exception: it only suggests searches for Catch me up since..., so a missing or broken one never affects the cards.',
+  schema: 'At the end of the stream, FlipShorts checks the JSON Schema below, also sent to Gemini for structured output. followUp is the exception: it only prepares Catch me up since..., so a missing or broken one never affects the cards.',
   local: `At least ${minCards} card. Title ≤ ${titleLimit}, heading ≤ ${draftLimits.heading}, copy ≤ ${draftLimits.copy}, and each label ≤ ${labelLimit} UTF-16 code units. Quotes over ${quoteLimit} are shortened or dropped and never fail a card. These fields must be nonblank, well-formed plain text without ASCII control characters or bidi embedding/override characters. languageTag must be a canonicalizable BCP 47 tag. For known language names and recognized short-base locales, the tag must match the language and any explicit script (inferred if omitted by the model). This does not check translation accuracy.`
 };
 const bounded = (value, max) => typeof value === 'string' && value.trim().length > 0 &&

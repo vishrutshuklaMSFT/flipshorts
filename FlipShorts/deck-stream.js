@@ -1,4 +1,4 @@
-import { answerLimit, cardProblem, deckLanguageProblem, draftLimits, invalidCardText, localDeckProblem, maxCards, nestingLimit, repairCites, schemaProblem } from './contract.js';
+import { answerLimit, cardProblem, deckLanguageProblem, draftLimits, invalidCardText, localDeckProblem, maxCards, nestingLimit, parseBeforeCovered, repairCites, schemaProblem } from './contract.js';
 
 const space = /[ \t\r\n]/;
 const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -224,7 +224,8 @@ export class DeckStream {
     try {
       deck = JSON.parse(this.#settled ? `${this.#text.slice(0, this.#cardsEnd)}}` : this.#text);
       if (this.#settled) {
-        try { ({ followUp } = JSON.parse(this.#text)); } catch { /* A broken followUp leaves the cards as they are. */ }
+        // A broken followUp leaves the cards as they are, and a broken list at its end leaves the theme and searches.
+        try { ({ followUp } = JSON.parse(this.#text)); } catch { followUp = parseBeforeCovered(this.#text, 2)?.followUp; }
       } else if (deck && typeof deck === 'object') {
         // It is checked apart from the cards, also when a card already failed.
         ({ followUp } = deck);
