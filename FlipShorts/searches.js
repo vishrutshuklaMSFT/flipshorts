@@ -2,7 +2,7 @@ import { invalidCardText } from './contract.js';
 import { fold, instructionText, publicSearchFocus, subjectWord, topicKey } from './tinysearch.js';
 
 export const maxSearches = 3;
-export const maxRefinedSearches = 2;
+export const maxGapSearches = 3;
 const longArticle = 6000;
 
 // Wording approved by the user. The language line is the only addition.

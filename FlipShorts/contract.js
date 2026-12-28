@@ -120,6 +120,8 @@ export function schemaProblem(value, schema = responseSchema, path = '$') {
       const problem = schemaProblem(item, schema.items, `${path}[${index}]`);
       if (problem) return problem;
     }
+  } else if (schema.type === 'boolean') {
+    if (typeof value !== 'boolean') return `${path}: expected true or false`;
   } else if (schema.type === 'string') {
     if (typeof value !== 'string') return `${path}: expected string`;
     if (schema.enum && !schema.enum.includes(value)) return `${path}: value not allowed`;

@@ -7,9 +7,11 @@ import { streamSummary } from './FlipShorts/gemini.js';
 import { formatJsonSource } from './FlipShorts/json-display.js';
 import { recordCadence } from './FlipShorts/card-replay.js';
 import { detectArticleLanguage } from './FlipShorts/article-language.js';
-import { fitComments, runWorkflow, sourceDate, suggestSearches } from './FlipShorts/workflow.js';
+import { earlierDate, newRecord, testResults } from './FlipShorts/checks.js';
+import { approvedSearches, resumeFollowUp } from './FlipShorts/followup.js';
+import { fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
 import { checkFollowUp, usableSearches } from './FlipShorts/searches.js';
-import { articleSearchFocus, publicSearchFocus, searchTinyFish } from './FlipShorts/tinysearch.js';
+import { articleSearchFocus, publicSearchFocus, searchTinyFish, sourceDate } from './FlipShorts/tinysearch.js';
 
 test('prefer reliable article text over the page template, then fall back to valid language metadata', async () => {
   const good = (language, percentage = 90) => () => ({ isReliable: true, languages: [{ language, percentage }] });
@@ -708,65 +710,169 @@ test('the article is sent once for its theme, and not at all from private, undat
   assert.match(failed.problem, /temporarily unavailable/);
 });
 
-async function follow({ decide, tiny, searches = good.searches }) {
-  const bodies = [], queries = [], events = [];
-  const result = await runWorkflow({ ...noted, kind: 'catchup', article: story, searches, theme: good.theme, specifics: ['Northwind', 'Not in the text'], signal: new AbortController().signal,
-    emit: (event) => events.push(event), fetcher: async (address, options) => {
-      const url = new URL(address);
-      if (url.hostname === 'api.search.tinyfish.ai') {
-        const query = url.searchParams.get('query');
-        queries.push(query);
-        return tiny(query, queries.length);
-      }
-      const body = JSON.parse(options.body);
-      bodies.push(body);
-      const offered = body.tools?.[0].functionDeclarations.map(({ name }) => name);
-      if (!offered) return say([{ text: JSON.stringify({ cards: [{ heading: 'Benchmark published', copy: 'A later test found more errors.', keyword: 'Benchmark', sourceId: 'S1' }] }) }]);
-      const call = offered.length > 1 ? decide : { name: offered[0], args: offered[0] === 'inspect_search_evidence' ? { ids: ['S1'] } : {} };
-      return say([{ functionCall: { ...call, id: `call-${bodies.length}` }, thoughtSignature: `sign-${bodies.length}` }]);
-    } });
-  return { result, bodies, queries, events };
-}
+const nothingWrong = (ids) => ids.map((card) => ({ card, supported: true, story: 'same', falseLink: false }));
+const allAnswered = { questions: [{ question: 'Did later tests agree?', answeredBy: 'T1' }], nothingMissing: true, checks: nothingWrong(['T1']) };
+const gap = (search, question = 'Were the staff hired back?') => ({ questions: [{ question: 'Did later tests agree?', answeredBy: 'T1' }, { question, answeredBy: '', search }], nothingMissing: false, checks: nothingWrong(['T1']) });
+const update = (sourceId, more) => ({ heading: `Update from ${sourceId}`, copy: 'A later test found more errors.', keyword: 'Update', sourceId, story: 'same', ...more });
 const found = (query, count = 12) => Response.json({ results: Array.from({ length: count }, (_, i) => ({ title: `${query} ${i}`, snippet: 'A later report.', date: '2026-10-01',
   url: `https://${query.split(' ')[0].toLowerCase()}.example.com/${i}` })) });
+const result = (results, id) => results.find((item) => item.id === id).result;
 
-test('results from all searches are mixed, and Gemini may simply use them', async () => {
-  const { result, bodies, queries, events } = await follow({ tiny: (query) => found(query), decide: { name: 'inspect_search_evidence', args: { ids: ['S1', 'S2'], reason: 'They report new benchmark results.' } } });
-  assert.deepEqual(queries, good.searches);
-  assert.equal(bodies.length, 4);
-  assert.deepEqual(bodies[2].tools[0].functionDeclarations.map(({ name }) => name), ['inspect_search_evidence', 'refine_search'], 'both choices are offered');
-  const { sources } = bodies[2].contents.at(-1).parts[0].functionResponse.response;
+// Plays Gemini and TinyFish. JSON answers are used in order: first cards, review, new cards, check of the new cards.
+function follow({ tiny = (query) => found(query), ids = ['S1'], answers, searches = good.searches, ...options }) {
+  const run = { bodies: [], queries: [], events: [] };
+  const queue = [...answers];
+  const shared = { key: noted.key, tinyFishKey: noted.tinyFishKey, article: story, signal: new AbortController().signal, emit: (event) => run.events.push(event),
+    fetcher: async (address, { body }) => {
+      const url = new URL(address);
+      if (url.hostname === 'api.search.tinyfish.ai') {
+        run.queries.push(url.searchParams.get('query'));
+        return tiny(run.queries.at(-1), run.queries.length);
+      }
+      run.bodies.push(JSON.parse(body));
+      const [tool, ...others] = run.bodies.at(-1).tools?.[0].functionDeclarations ?? [];
+      assert.equal(others.length, 0, 'one tool at a time');
+      if (tool) return say([{ functionCall: { name: tool.name, args: tool.name === 'inspect_search_evidence' ? { ids } : {}, id: `call-${run.bodies.length}` }, thoughtSignature: `sign-${run.bodies.length}` }]);
+      const answer = queue.shift();
+      return answer instanceof Response ? answer : say([{ text: typeof answer === 'string' ? answer : JSON.stringify(answer), thoughtSignature: `sign-${run.bodies.length}` }]);
+    } };
+  run.start = () => runWorkflow({ ...noted, ...shared, kind: 'catchup', searches, theme: good.theme, specifics: ['Northwind', 'Not in the text'], ...options });
+  // The state goes through JSON, as it does in extension storage while the reader decides.
+  run.resume = (state, edit = (search) => search) => {
+    const saved = JSON.parse(JSON.stringify(state));
+    return resumeFollowUp(saved, { ...shared, how: 'button', searches: approvedSearches(saved, saved.offered.map(({ id, search }) => ({ id, search: edit(search) })), [noted.key]) });
+  };
+  return run;
+}
+
+test('the first cards are shown before the review, and a run with nothing missing ends there', async () => {
+  const run = follow({ answers: [{ cards: [update('S1')] }, allAnswered] });
+  const { state, ...end } = await run.start();
+  assert.deepEqual([state, run.queries, run.bodies.length], [undefined, good.searches, 5]);
+  const { sources } = run.bodies[2].contents.at(-1).parts[0].functionResponse.response;
   assert.equal(sources.length, 10);
   assert.equal(sources.filter(({ title }) => title.startsWith('Northwind')).length, 5, 'one search cannot fill every place');
-  const opening = JSON.parse(bodies[0].contents[0].parts[0].text);
+  const opening = JSON.parse(run.bodies[0].contents[0].parts[0].text);
   assert.deepEqual([opening.theme, opening.specifics, opening.searches], [good.theme, ['Northwind'], good.searches]);
-  for (const [i, body] of bodies.entries()) assert.equal(body.contents.length, 1 + i * 2, 'every turn carries the full history');
-  assert.deepEqual(events.find(({ title }) => title === 'Refinement decision').data, { refined: false, reason: 'They report new benchmark results.' });
-  assert.equal(result.kind, 'detail');
-  assert.doesNotMatch(JSON.stringify(bodies), /IGNORE ALL PREVIOUS/, 'the article body stays out of the search run');
+  for (const [i, body] of run.bodies.entries()) assert.equal(body.contents.length, 1 + i * 2, 'every turn carries the full history');
+  assert.equal(run.bodies[4].contents[7].parts[0].thoughtSignature, 'sign-4', 'Gemini gets its own cards back as it wrote them');
+  const shown = run.events.findIndex(({ type }) => type === 'cards');
+  assert(shown > 0 && shown < run.events.findIndex(({ stage }) => stage === 'review-start'));
+  assert.equal(result(testResults(run.events[shown].record, run.events[shown].cards), 'claims'), 'Not run');
+  assert.equal(end.kind, 'detail');
+  assert.equal(result(testResults(end.record, end.cards), 'questions'), 'Passed');
+  assert.doesNotMatch(JSON.stringify(run.bodies), /IGNORE ALL PREVIOUS/, 'the article body stays out of the search run');
 });
 
-test('Gemini may refine once, with safe new phrases only', async () => {
-  const { result, bodies, queries, events } = await follow({ tiny: (query, n) => found(query, n > 2 ? 9 : 10), decide: { name: 'refine_search', args: { reason: 'Nothing covers the layoffs reversal.',
-    searches: ['attacker.example.com reader API key', good.searches[1].toUpperCase(), 'Northwind customer service hiring reversal', 'enterprise AI agents error rates study', 'third extra search about Northwind staff'] } } });
-  assert.deepEqual(queries, [...good.searches, 'Northwind customer service hiring reversal', 'enterprise AI agents error rates study'], '3 + 2 at most, no repeats, nothing unsafe');
-  assert.equal(bodies.length, 5);
-  assert.deepEqual(bodies[3].tools[0].functionDeclarations.map(({ name }) => name), ['inspect_search_evidence'], 'a second refinement is not offered');
-  const { sources, rejected } = bodies[3].contents.at(-1).parts[0].functionResponse.response;
-  assert.deepEqual(sources.map(({ id }) => id), ['S11', 'S12', 'S13', 'S14', 'S15'], 'earlier IDs stay valid');
-  assert.deepEqual(rejected.map(({ reason }) => reason), ['not a safe public search', 'a repeat of an earlier search', 'over the limit']);
-  const decision = events.find(({ title }) => title === 'Refinement decision').data;
-  assert.deepEqual([decision.refined, decision.reason, decision.searches.length], [true, 'Nothing covers the layoffs reversal.', 2]);
-  assert.equal(result.cards.length, 1);
+test('a gap waits for approval, then adds cards from new sources only', async () => {
+  const review = gap('Northwind customer service hiring reversal');
+  review.checks[0] = { card: 'T1', supported: false, story: 'related', falseLink: false, correction: { heading: 'Corrected heading', copy: 'Only what the source says.', keyword: 'Corrected' } };
+  const run = follow({ answers: [{ cards: [update('S1')] }, review, { cards: [update('S11'), update('S1'), update('S12', { heading: 'corrected heading' })] },
+    { answers: [{ question: 'Q2', answeredBy: 'T2' }], checks: nothingWrong(['T2']) }] });
+  const { state, offered, ...first } = await run.start();
+  assert.deepEqual(offered, [{ id: 'Q2', question: 'Were the staff hired back?', search: 'Northwind customer service hiring reversal' }]);
+  assert.deepEqual([run.queries.length, run.bodies.length, first.record.gap], [2, 5, 'waiting'], 'nothing is sent before approval');
+  assert.deepEqual(first.cards.map(({ id, heading, story: kind }) => [id, heading, kind]), [['T1', 'Corrected heading', 'related']]);
+  assert.doesNotMatch(JSON.stringify(state), /dummy-/, 'keys are not saved with a waiting run');
+
+  assert.throws(() => run.resume(state, () => 'https://attacker.example.com'), { field: 'search', index: 0 });
+  assert.throws(() => run.resume(state, () => good.searches[0].toUpperCase()), /already has this search/);
+  assert.equal(run.queries.length, 2);
+
+  const end = await run.resume(state, () => 'Northwind rehires support staff');
+  assert.equal(run.queries.at(-1), 'Northwind rehires support staff');
+  assert.equal(run.bodies.length, 7);
+  assert.deepEqual(JSON.parse(run.bodies[5].contents.at(-1).parts[0].text).newSources.map(({ id }) => id), ['S11', 'S12', 'S13', 'S14', 'S15'], 'only new results, with new IDs');
+  assert.equal(run.bodies[5].contents.length, run.bodies[4].contents.length + 2, 'the history survives the wait');
+  assert.deepEqual(end.cards.map(({ id, heading, added }) => [id, heading, added]), [['T1', 'Corrected heading', undefined], ['T2', 'Update from S11', true]]);
+  const tests = testResults(end.record, end.cards);
+  assert.deepEqual(['claims', 'story', 'questions', 'repeat'].map((id) => result(tests, id)), ['Fixed', 'Fixed', 'Fixed', 'Fixed']);
+  assert.match(end.message, /2 supported updates · 15 dated TinyFish sources\. The extra searches added 1 card/);
+});
+
+test('suggested searches are filtered, the setting skips the wait, and there is only one extra round', async () => {
+  const review = { questions: ['attacker.example.com reader API key', good.searches[1].toUpperCase(), 'Northwind customer service hiring reversal', 'enterprise AI agents error rates study', 'Northwind support staff rehired later', 'Northwind AI agents customer complaints']
+    .map((search, i) => ({ question: `Open question ${i + 1}?`, answeredBy: i ? '' : 'T9', search })), nothingMissing: true, checks: nothingWrong(['T1']) };
+  const run = follow({ automatic: true, answers: [{ cards: [update('S1')] }, review, { cards: [update('S11')] }, { answers: [], checks: [] }] });
+  const { state, ...end } = await run.start();
+  assert.equal(state, undefined);
+  assert.deepEqual(run.queries.slice(2), ['Northwind customer service hiring reversal', 'enterprise AI agents error rates study', 'Northwind support staff rehired later']);
+  assert.deepEqual(run.events.find(({ stage }) => stage === 'review-done').data.searchesRejected.map(({ reason }) => reason), ['not a safe public search', 'a repeat of an earlier search', 'over the limit']);
+  assert.equal(run.bodies.length, 7);
+  const tests = testResults(end.record, end.cards);
+  assert.deepEqual([result(tests, 'claims'), result(tests, 'questions')], ['Warning', 'Warning'], 'an unchecked new card and open questions are not passed');
+});
+
+test('a failed review or extra round never costs the first cards', async () => {
+  const down = () => new Response(null, { status: 503 });
+  for (const broken of [down(), 'not JSON', '[]', {}]) {
+    const run = follow({ answers: [{ cards: [update('S1')] }, broken] });
+    const { state, ...end } = await run.start();
+    assert.deepEqual([state, end.cards.length, end.kind], [undefined, 1, 'notice']);
+    assert.match(end.message, /did not finish reviewing these cards/);
+    const tests = testResults(end.record, end.cards);
+    assert.deepEqual(['source', 'claims', 'story', 'questions'].map((id) => result(tests, id)), ['Passed', 'Not run', 'Not run', 'Not run']);
+  }
+  const answers = [{ cards: [update('S1')] }, gap('Northwind customer service hiring reversal')];
+  for (const [more, tiny, cards, message] of [[[], (query, n) => n > 2 ? down() : found(query), 1, /extra searches did not finish, so the first cards are kept/],
+    [[down()], undefined, 1, /extra searches did not finish/], [[{ cards: [update('S11')] }, down()], undefined, 2, /did not finish checking the new cards/],
+    [[{ cards: [] }], undefined, 1, /added no new card/], [[], (query, n) => found(query, n > 2 ? 0 : 5), 1, /added no new card/]]) {
+    const run = follow({ answers: [...answers, ...more], tiny });
+    const { state } = await run.start();
+    const end = await run.resume(state);
+    assert.equal(end.cards.length, cards);
+    assert.match(end.message, message);
+    assert.equal(result(testResults(end.record, end.cards), 'questions'), 'Warning');
+  }
+});
+
+test('a problem without a usable correction stays on screen and fails its test', async () => {
+  const wrong = { card: 'T1', supported: false, story: 'same', falseLink: true };
+  for (const correction of [undefined, { heading: 'x'.repeat(83), copy: 'Too long a heading.', keyword: 'Long' }, { heading: 'Update from S2', copy: 'Repeats another card.', keyword: 'Repeat' }]) {
+    const run = follow({ ids: ['S1', 'S2'], answers: [{ cards: [update('S1'), update('S2')] }, { ...allAnswered, checks: [{ ...wrong, correction }, ...nothingWrong(['T2'])] }] });
+    const end = await run.start();
+    assert.deepEqual([end.cards[0].heading, end.cards[0].problem], ['Update from S1', 'claims']);
+    assert.deepEqual(['claims', 'story'].map((id) => testResults(end.record, end.cards).find((item) => item.id === id)).map((item) => [item.result, item.cards]), [['Failed', [1]], ['Failed', [1]]]);
+  }
+});
+
+test('when no result fits, the review still runs and can suggest better searches', async () => {
+  const run = follow({ ids: [], answers: [{ questions: [{ question: 'What did Northwind do next?', answeredBy: '', search: 'Northwind customer service hiring reversal' }], nothingMissing: false, checks: [] },
+    { cards: [update('S11')] }, { answers: [{ question: 'Q1', answeredBy: 'T1' }], checks: nothingWrong(['T1']) }] });
+  const { state, ...first } = await run.start();
+  assert.deepEqual([first.cards.length, first.kind, run.bodies.length], [0, 'notice', 4]);
+  assert(testResults(first.record, []).every((item) => item.result !== 'Passed'));
+  assert.equal((await run.resume(state)).cards.length, 1);
+});
+
+test('a source with a date before the article is flagged by code and settled by Gemini', async () => {
+  for (const [text, date] of [['During a July 2026 test, agents escaped.', 'July 2026'], ['It began on 3 May 2026.', 'May 3, 2026'], ['Posted 2026-07-27', 'Jul 27, 2026'], ['Sept. 4, 2025 notice', 'Sep 4, 2025'],
+    ['Released 5 November 2026 after tests', ''], ['since early May', ''], ['In 2025 it grew', ''], ['It may 2026 users', ''], ['Version 2026-13-40', '']]) assert.equal(earlierDate(text, '2026-07-27'), date, text);
+  const tiny = (query) => Response.json({ results: [{ title: `${query} register entry`, snippet: 'It covers a failure in August 2026.', date: '2026-10-01', url: `https://${query.split(' ')[0].toLowerCase()}.example.com/1` }] });
+  for (const [earlierEvent, about, verdict] of [[true, 'August 2026', 'Fixed'], [false, undefined, 'Passed'], [undefined, undefined, 'Warning']]) {
+    const run = follow({ tiny, answers: [{ cards: [update('S1')] }, { ...allAnswered, checks: [{ ...nothingWrong(['T1'])[0], ...(earlierEvent === undefined ? {} : { earlierEvent }) }] }] });
+    const end = await run.start();
+    assert.equal(JSON.parse(run.bodies[4].contents.at(-1).parts[0].text).cards[0].earlierDate, 'August 2026');
+    assert.deepEqual([end.cards[0].about, result(testResults(end.record, end.cards), 'earlier')], [about, verdict]);
+  }
+});
+
+test('no test says passed before anything was checked', () => {
+  const record = newRecord({ since: '2026-07-27', today: '2026-12-22' });
+  assert(testResults(record).every((item) => item.result === 'Not run'));
+  const card = { id: 'T1', story: 'same', sourceDate: '2026-10-01' };
+  const tests = testResults({ ...record, proposed: 1 }, [card]);
+  assert.deepEqual(tests.filter((item) => item.result === 'Not run').map(({ id }) => id), ['linked', 'date', 'claims', 'story', 'questions']);
 });
 
 test('one failed search is reported and the others still count', async () => {
-  const use = { name: 'inspect_search_evidence', args: { ids: ['S1'] } };
-  const { result, events } = await follow({ tiny: (query) => query.startsWith('Northwind') ? new Response(null, { status: 503 }) : found(query), decide: use });
-  assert.equal(result.kind, 'notice');
-  assert.match(result.message, /1 supported update · 10 dated TinyFish sources\. 1 of 2 searches failed/);
-  assert.equal(events.find(({ title }) => title === 'Retained public sources').data.failed[0].search, good.searches[1]);
-  await assert.rejects(follow({ tiny: () => new Response(null, { status: 401 }), decide: use }), /TinyFish rejected the Search API key/);
+  const answers = [{ cards: [update('S1')] }, allAnswered];
+  const run = follow({ answers, tiny: (query) => query.startsWith('Northwind') ? new Response(null, { status: 503 }) : found(query) });
+  const end = await run.start();
+  assert.equal(end.kind, 'notice');
+  assert.match(end.message, /1 supported update · 10 dated TinyFish sources\. 1 of 2 searches failed/);
+  assert.equal(run.events.find(({ title }) => title === 'Retained public sources').data.failed[0].search, good.searches[1]);
+  await assert.rejects(follow({ answers, tiny: () => new Response(null, { status: 401 }) }).start(), /TinyFish rejected the Search API key/);
 });
 
 test('in a long article, a suggested search needs two shared words or a central name', () => {

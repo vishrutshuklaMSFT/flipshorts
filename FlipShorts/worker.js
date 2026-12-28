@@ -2,6 +2,7 @@ import { fetchCommentsPage, readArticle } from './extract.js';
 import { defaultModel, geminiModels } from './contract.js';
 import { streamSummary, CanceledError, SummaryError, UnavailableError } from './gemini.js';
 import { detectArticleLanguage } from './article-language.js';
+import { approvedSearches, resumeFollowUp } from './followup.js';
 import { followUpBlocked, runWorkflow, suggestSearches } from './workflow.js';
 import { checkFollowUp } from './searches.js';
 
@@ -200,6 +201,9 @@ const readerUrl = chrome.runtime.getURL('reader.html');
 const settingsUrl = chrome.runtime.getURL('settings.html');
 const extensionOrigin = `chrome-extension://${chrome.runtime.id}`;
 const launchKey = (tabId) => `reader:${tabId}`;
+// A run that waits for approval is kept here, so the wait can outlast this worker. Only the extension can read it.
+const waitingKey = (tabId) => `waiting:${tabId}`;
+const forget = (tabId) => chrome.storage.session.remove(waitingKey(tabId)).catch(() => console.warn('FlipShorts could not clear a waiting run.'));
 const snapshots = new Map();
 const activeWorkflows = new Map();
 const launching = new Set();
@@ -221,6 +225,7 @@ chrome.action.onClicked.addListener(async (tab) => {
     activeWorkflows.get(tab.id)?.abort();
     activeSuggestions.get(tab.id)?.abort();
     activeStreams.get(tab.id)?.abort(changedPage);
+    await forget(tab.id);
     await chrome.storage.session.set({ [key]: { token, href: tab.url } });
     const [mounted] = await chrome.scripting.executeScript({
       target: { ...target, documentIds: [existing.documentId] },
@@ -245,6 +250,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   snapshots.delete(tabId);
   activeWorkflows.get(tabId)?.abort();
   activeSuggestions.get(tabId)?.abort();
+  forget(tabId);
   chrome.storage.session.remove(launchKey(tabId)).catch(() => console.warn('FlipShorts could not clear an overlay session.'));
 });
 
@@ -265,6 +271,11 @@ async function notesRequested() {
   return (await chrome.storage.local.get('geminiNotes')).geminiNotes === true;
 }
 
+// Off by default: the extra searches of Catch me up since... wait for the reader unless this is on.
+async function searchesAutomatic() {
+  return (await chrome.storage.local.get('autoSearch')).autoSearch === true;
+}
+
 async function handle(message, sender) {
   const url = sender.url ? new URL(sender.url) : null;
   if (sender.id !== chrome.runtime.id || !url || sender.origin !== extensionOrigin) {
@@ -277,11 +288,16 @@ async function handle(message, sender) {
       return { error: 'Open settings from the FlipShorts reader or Chrome extension options.' };
     }
     const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
-    return { hasKey: Boolean(geminiKey), hasTinyFishKey: Boolean(tinyFishKey), model: await configuredModel(), notes: await notesRequested() };
+    return { hasKey: Boolean(geminiKey), hasTinyFishKey: Boolean(tinyFishKey), model: await configuredModel(), notes: await notesRequested(), autoSearch: await searchesAutomatic() };
   }
   const tabId = path === readerUrl && !url.search ? await launchedTab(url, sender) : null;
   if (tabId === null) {
     return { error: 'Open FlipShorts from the Chrome toolbar on the article tab.' };
+  }
+  if (message.type === 'flipshorts:forget-waiting') {
+    const key = waitingKey(tabId);
+    if ((await chrome.storage.session.get(key))[key]?.ticket === message.ticket) await forget(tabId);
+    return {};
   }
   const tab = await chrome.tabs.get(tabId);
   const source = sourcePage(tab.url);
@@ -328,7 +344,7 @@ async function handle(message, sender) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (!['flipshorts:article', 'flipshorts:settings-status', 'flipshorts:key-status', 'flipshorts:highlight'].includes(message?.type)) return;
+  if (!['flipshorts:article', 'flipshorts:settings-status', 'flipshorts:key-status', 'flipshorts:highlight', 'flipshorts:forget-waiting'].includes(message?.type)) return;
   handle(message, sender).then(reply, (error) => reply({
     error: error instanceof SummaryError ? error.message : 'FlipShorts could not access this page or complete the request. Reopen the reader and try again.'
   }));
@@ -432,6 +448,10 @@ async function loadDiscussion(inspect, deadline) {
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   const active = activeStreams.get(tabId);
   if (active && change.url && change.url !== active.href) active.abort(changedPage);
+  if (change.url) chrome.storage.session.get(waitingKey(tabId)).then((stored) => {
+    const waiting = stored[waitingKey(tabId)];
+    if (waiting && waiting.href !== change.url) forget(tabId);
+  }, () => { /* A waiting run is also checked against the page before it continues. */ });
   const snapshot = snapshots.get(tabId);
   if (snapshot && change.url && change.url !== snapshot.href) {
     snapshots.delete(tabId);
@@ -475,19 +495,40 @@ chrome.runtime.onConnect.addListener((port) => {
       controller.signal.throwIfAborted();
       activeWorkflows.set(tabId, controller);
       const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
-      const model = await configuredModel();
-      const notes = await notesRequested();
-      post({ type: 'run', model, notes });
-      const result = await runWorkflow({
-        kind: message.kind, article: snapshot, searches: message.searches, theme: message.theme, specifics: message.specifics, key: geminiKey, tinyFishKey,
-        model, includeReasoning: notes, signal: controller.signal, emit: post,
-        readComments: () => readDiscussion(tabId, snapshot, controller.signal)
-      });
+      const shared = { article: snapshot, key: geminiKey, tinyFishKey, signal: controller.signal, emit: post };
+      let result, state;
+      if (message.kind === 'catchup') {
+        const waiting = (await chrome.storage.session.get(waitingKey(tabId)))[waitingKey(tabId)];
+        if (message.ticket !== undefined) {
+          if (!waiting || waiting.ticket !== message.ticket || waiting.href !== href || waiting.documentId !== snapshot.documentId) {
+            throw new SummaryError('These searches are no longer available. Select Run again.');
+          }
+          if (!geminiKey || !tinyFishKey) throw new SummaryError('A key is missing. Add it in Settings, then select Search now.');
+          const searches = approvedSearches(waiting.state, message.searches, [geminiKey, tinyFishKey]);
+          await forget(tabId);
+          post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes });
+          result = await resumeFollowUp(waiting.state, { ...shared, searches, how: message.how === 'countdown' ? 'countdown' : 'button',
+            waitedMs: Math.max(0, Date.now() - waiting.since) });
+        } else if (waiting) await forget(tabId);
+      }
+      if (!result) {
+        const model = await configuredModel();
+        const notes = await notesRequested();
+        post({ type: 'run', model, notes });
+        ({ state, ...result } = await runWorkflow({ ...shared, kind: message.kind, searches: message.searches, theme: message.theme, specifics: message.specifics,
+          model, includeReasoning: notes, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
+      }
       if (controller.signal.aborted || await launchedTab(url, sender) !== tabId ||
           snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) {
         throw new SummaryError(changedPage);
       }
-      post({ type: 'complete', result });
+      let ticket;
+      if (state) {
+        ticket = crypto.randomUUID();
+        await chrome.storage.session.set({ [waitingKey(tabId)]: { ticket, href: snapshot.href, documentId: snapshot.documentId, since: Date.now(), state } });
+        if (controller.signal.aborted) await forget(tabId);
+      }
+      post({ type: 'complete', result, ticket });
     } catch (error) {
       post({ type: 'error', kind: error instanceof CanceledError ? 'cancelled' : 'error',
         message: error instanceof SummaryError ? error.message : 'FlipShorts could not finish this workflow. Reopen it on the article and try again.',

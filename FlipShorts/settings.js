@@ -37,6 +37,8 @@ try {
   const geminiStatus = form.querySelector('#gemini-status');
   const notes = form.querySelector('#gemini-notes');
   const notesStatus = form.querySelector('#notes-status');
+  const autoSearch = tinyForm.querySelector('#auto-search');
+  const autoSearchStatus = tinyForm.querySelector('#auto-search-status');
   let hasKey = config.hasKey;
   let hasTinyKey = config.hasTinyFishKey;
   let busy = false;
@@ -92,17 +94,20 @@ try {
   for (const [value, label] of Object.entries(geminiModels)) model.add(new Option(label, value));
   model.value = config.model;
   notes.checked = config.notes === true;
-  // Like any switch it takes effect at once, and it does not need a key.
-  notes.addEventListener('change', async () => {
-    const on = notes.checked;
-    try {
-      await chrome.storage.local.set({ geminiNotes: on });
-      showMessage(notesStatus, 'detail', on ? 'On for your next run.' : 'Off for your next run.');
-    } catch {
-      notes.checked = !on;
-      showMessage(notesStatus, 'error', 'Could not save this setting. Reopen Settings and try again.');
-    }
-  });
+  autoSearch.checked = config.autoSearch === true;
+  // Like any switch these take effect at once, and they do not need a key.
+  for (const [control, name, status] of [[notes, 'geminiNotes', notesStatus], [autoSearch, 'autoSearch', autoSearchStatus]]) {
+    control.addEventListener('change', async () => {
+      const on = control.checked;
+      try {
+        await chrome.storage.local.set({ [name]: on });
+        showMessage(status, 'detail', on ? 'On for your next run.' : 'Off for your next run.');
+      } catch {
+        control.checked = !on;
+        showMessage(status, 'error', 'Could not save this setting. Reopen Settings and try again.');
+      }
+    });
+  }
   updateKeyState();
   showMessage(loadStatus, 'info');
   if (inline) key.focus();

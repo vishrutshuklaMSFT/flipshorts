@@ -171,7 +171,7 @@ function printable(value, size) {
     ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, size) : '';
 }
 
-export async function searchTinyFish({ key, topic, since, today, originalUrl, articleLinks = [], fetcher, signal, trace: record, redact, name = '' }) {
+export async function searchTinyFish({ key, topic, since, today, originalUrl, articleLinks = [], fetcher, signal, trace: record, redact, name = '', report = () => {} }) {
   const trace = (kind, actor, title, ...rest) => record(kind, actor, name ? `${name} · ${title}` : title, ...rest);
   const request = new URL(endpoint);
   request.search = new URLSearchParams({ query: topic, after_date: since, before_date: nextDate(today), domain_type: 'news' });
@@ -238,6 +238,7 @@ export async function searchTinyFish({ key, topic, since, today, originalUrl, ar
     sources.push({ id: `S${sources.length + 1}`, title, snippet, publicationDate, url: url.href });
     if (sources.length === sourceLimit) break;
   }
+  report(excluded);
   trace('plugin', 'FlipShorts', 'Evidence filter', { returned: data.results.length, usable: sources.length, excluded,
     elapsedMs: performance.now() - start });
   return sources;

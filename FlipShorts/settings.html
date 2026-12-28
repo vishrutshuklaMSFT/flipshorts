@@ -43,10 +43,16 @@
         <button id="clear-tinyfish-key" type="button">Clear TinyFish key</button>
       </div>
       <p class="settings-feedback" id="tinyfish-status" role="status"></p>
+      <div class="settings-switch">
+        <label for="auto-search">Run extra searches without asking</label>
+        <input id="auto-search" type="checkbox" role="switch" aria-describedby="auto-search-hint">
+        <p class="hint" id="auto-search-hint">After the first cards of Catch me up, Gemini may suggest up to 3 more searches. Off: you get 7 seconds to pause, edit or skip them. On: they go to TinyFish at once.</p>
+        <p class="settings-feedback" id="auto-search-status" role="status"></p>
+      </div>
     </form></template>
     <p class="settings-feedback" id="settings-status" role="status">Checking settings…</p>
     <p class="hint settings-standalone">Create a key in <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. FlipShorts sends an article’s text to Google when you summarize it or open the Catch me up since... tab, and comments when you summarize them. Use public pages and see the <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>.</p>
-    <p class="hint settings-standalone">Create a TinyFish key in the <a href="https://agent.tinyfish.ai/api-keys" target="_blank" rel="noopener noreferrer">TinyFish dashboard</a>.</p>
+    <p class="hint settings-standalone">Create a TinyFish key in the <a href="https://agent.tinyfish.ai/api-keys" target="_blank" rel="noopener noreferrer">TinyFish dashboard</a>. TinyFish gets the searches and dates of Catch me up since..., including up to 3 extra searches that run after 7 seconds unless you pause or skip them.</p>
     <a class="settings-standalone" href="reader.html">Try the bundled offline sample (no key)</a>
   </main>
 </body>

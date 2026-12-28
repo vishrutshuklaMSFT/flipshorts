@@ -404,12 +404,12 @@ try {
       { heading: 'Costs remain unsettled', copy: 'The council has not confirmed the final renovation cost.', scene: 'balance', labels: ['Costs', 'Uncertain'] }
     ] };
     const updates = [
-      { heading: 'New hours announced', copy: 'The library will offer evening hours.', keyword: 'Hours', sourceId: 'S3',
+      { heading: 'New hours announced', copy: 'The library will offer evening hours.', keyword: 'Hours', sourceId: 'S3', story: 'related',
         eventDate: '2026-09-25', eventEvidence: 'This date is invented.' },
-      { heading: 'Library opens', copy: 'The reading room held an opening ceremony.', keyword: 'Opening', sourceId: 'S1',
+      { heading: 'Library opens', copy: 'The reading room held an opening ceremony.', keyword: 'Opening', sourceId: 'S1', story: 'same',
         eventDate: '2026-09-10', eventEvidence: 'The reading room opened on September 10, 2026.' },
-      { heading: 'Council funds books', copy: 'The council approved funds for books.', keyword: 'Funding', sourceId: 'S2' },
-      { heading: 'Unverified extra', copy: 'This card must not render.', keyword: 'Extra', sourceId: 'S9' }
+      { heading: 'Council funds books', copy: 'The council approved funds for books.', keyword: 'Funding', sourceId: 'S2', story: 'same' },
+      { heading: 'Unverified extra', copy: 'This card must not render.', keyword: 'Extra', sourceId: 'S9', story: 'same' }
     ];
     await evaluate(worker, `globalThis.shortCalls=0;globalThis.themeCalls=0;globalThis.workflowBodies=[];globalThis.searchCalls=[];globalThis.searchMode='good';globalThis.commentsMode='good';globalThis.shortCommentId='C1';
       globalThis.holdDraft=true;globalThis.releaseDraft=null;globalThis.fetch=async (url,options)=>{
@@ -442,12 +442,16 @@ try {
         workflowBodies.push(request);
         const turns=request.contents.filter(n=>n.role==='model');
         if(!turns.every((t,i)=>t.parts.some(p=>p.thoughtSignature==='opaque-'+i))) throw Error('Missing opaque history');
-        if(!request.contents.slice(2).filter(t=>t.role==='user').every((t,i)=>t.parts[0].functionResponse.id==='call-'+i)) throw Error('Missing call identity');
+        if(!request.contents.slice(2).filter(t=>t.parts[0].functionResponse).every((t,i)=>t.parts[0].functionResponse.id==='call-'+i)) throw Error('Missing call identity');
         const offered=request.tools?.[0]?.functionDeclarations?.[0]?.name;
         if (offered) {
           parts=[{functionCall:{name:offered,id:'call-'+turns.length,args:offered==='check_comment_references'?{ids:[shortCommentId,'C2']}:
             offered==='inspect_search_evidence'?{ids:['S1','S2','S3']}:{}},
             thoughtSignature:'opaque-'+turns.length}];
+        } else if (request.generationConfig.responseJsonSchema.properties.questions) {
+          const {cards}=JSON.parse(request.contents.at(-1).parts.at(-1).text);
+          parts=[{text:JSON.stringify({questions:[{question:'Did the library open?',answeredBy:cards[0]?.id??''}],nothingMissing:cards.length>0,
+            checks:cards.map(({id,story})=>({card:id,supported:true,story,falseLink:false}))}),thoughtSignature:'opaque-'+turns.length}];
         } else {
           const isCatchup=JSON.parse(request.contents[0].parts[0].text).workflow==='catchup';
           const result=isCatchup ? {cards:${JSON.stringify(updates)}} :
@@ -458,7 +462,7 @@ try {
           const summary=request.generationConfig.thinkingConfig?.includeThoughts
             ? 'The dated sources cover an opening, funding and new hours.' : 'PRIVATE_THOUGHT_DO_NOT_DISPLAY';
           parts=[{thought:true,text:summary,thoughtSignature:'HIDDEN_SIGNATURE'},
-            {text:raw.slice(0,split)},{text:raw.slice(split)}];
+            {text:raw.slice(0,split)},{text:raw.slice(split),thoughtSignature:'opaque-'+turns.length}];
         }
       }
       const packets=parts.map(part=>'data: '+JSON.stringify({candidates:[{content:{role:'model',parts:[part]}}]})+'\\n\\n');
@@ -594,7 +598,7 @@ try {
     await until(() => evaluate(reader, `!document.querySelector('#catchup-panel .workflow-draft').hidden &&
       /Replaying recorded steps/.test(document.querySelector('#catchup-status').textContent)`), 'Catch-up replay shows the recorded draft');
     await click('#catchup-panel .workflow-controls button:last-child');
-    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [4, 1]);
+    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [5, 1]);
     await setNotes(false);
     assert.equal((await targets()).filter(({type}) => type === 'page').length, beforeTimeline);
     const timeline = () => evaluate(reader, `(() => {
@@ -643,7 +647,7 @@ try {
     await click('#workflow-debug button');
     await until(() => evaluate(reader, `/Replay/.test(document.querySelector('#workflow-debug').textContent)`), 'catch-up replay running');
     await click('#workflow-debug button');
-    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [4, 1]);
+    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [5, 1]);
     await click('#debug-toggle');
     await click('#tab-shorts');
     await click('#summarize');
@@ -660,7 +664,7 @@ try {
       await until(() => evaluate(reader, `document.querySelector('#comments-status').textContent.includes(${JSON.stringify(message)}) &&
         !document.querySelector('#comments-panel .primary').disabled`), 'insufficient visible comments');
       assert.equal(await evaluate(reader, `document.querySelectorAll('#comments-panel .workflow-card').length`), 0);
-      assert.equal(await evaluate(worker, 'workflowBodies.length'), 4);
+      assert.equal(await evaluate(worker, 'workflowBodies.length'), 5);
     }
     await evaluate(page, `testComments.forEach(n=>n.hidden=true);document.querySelector('#fixture-response-count').removeAttribute('aria-label');
       const panel=document.querySelector('#responses-fixture');panel.hidden=false;panel.setAttribute('aria-hidden','false')`);
@@ -671,7 +675,7 @@ try {
     await until(() => evaluate(reader, `/Highlighted 1/.test(document.querySelector('#comments-brief').textContent)`), 'one response highlighted');
     assert.match(await evaluate(reader, `document.querySelector('#comments-status').textContent`), /2 distinct views/, 'a highlight does not replace the result of the run');
     assert.match(await evaluate(reader, `document.querySelector('#workflow-debug').textContent`), /2 distinct views/, 'nor does it in Debug');
-    assert.equal(await evaluate(worker, 'workflowBodies.length'), 8);
+    assert.equal(await evaluate(worker, 'workflowBodies.length'), 9);
     assert.equal(await evaluate(worker, `/HIDDEN_COMMENT_MARKER|HIDDEN_RESPONSE_MARKER|DRAFT_RESPONSE_MARKER|AUTHOR_BIO_MARKER|AUTHOR_METADATA_MARKER|QUOTED_ARTICLE_MARKER|TRUNCATED_RESPONSE_MARKER|NO_PERMALINK_MARKER|NO_REPLY_MARKER|UNRELATED_DIALOG_MARKER|Top reader|Yesterday|Responses \\(16\\)/.test(JSON.stringify(workflowBodies))`), false);
     const citedText = await evaluate(worker, `(async()=> {
       const [tab]=await chrome.tabs.query({url:'${base}/*'});
@@ -723,7 +727,7 @@ try {
     await click('#comments-panel .workflow-controls button:last-child');
     await until(() => evaluate(reader, `/Replay/.test(document.querySelector('#comments-panel .workflow-status').textContent)`), 'local replay running');
     await click('#comments-panel .workflow-controls button:last-child');
-    assert.equal(await evaluate(worker, 'workflowBodies.length'), 8);
+    assert.equal(await evaluate(worker, 'workflowBodies.length'), 9);
     await click('#debug-toggle');
     await until(() => evaluate(reader, `!document.querySelector('#workflow-debug').hidden &&
       [...document.querySelectorAll('#workflow-debug summary')].filter(n=>n.querySelector('.step-pill')?.dataset.kind==='tool-call').length===3`), 'three trace actions in debug');
@@ -770,13 +774,13 @@ try {
         await click('#debug-toggle');
       }
     }
-    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [19, 5]);
+    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [22, 5]);
     await evaluate(worker, `searchMode='good'`);
     await setSearch('Library staffing costs');
     await click('#catchup-panel .primary');
     await until(() => evaluate(reader, `/3 supported updates/.test(document.querySelector('#catchup-status').textContent)`), 'search works again after provider errors');
     assert.equal(new URL(await evaluate(worker, 'searchCalls.at(-1)')).searchParams.get('query'), 'Library staffing costs');
-    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [23, 6]);
+    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [27, 6]);
     assert.equal((await targets()).filter(({type}) => type === 'page').length, beforeTimeline);
     await cdp('Emulation.setDeviceMetricsOverride', { width: 330, height: 385, deviceScaleFactor: 1, mobile: false }, page);
     await until(async () => (await overlayBox(page)).right <= 330, 'short settings viewport resize');
@@ -1056,7 +1060,7 @@ try {
       !document.querySelector('.search-list textarea') && document.querySelector('#catchup-theme').hidden`),
       'the new page starts without the previous theme or searches');
     assert.equal(await evaluate(worker, 'themeCalls'), 1, 'one theme call for one page, and none until the tab is opened');
-    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [43, 6]);
+    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [47, 6]);
     console.log(`PASS: ${version.product} article and comment highlighting, sequential workflows, dated timeline, private trace and offline replay.`);
   } else if (process.env.FLIPSHORTS_NEWSLETTER) {
     await cdp('Page.navigate', { url: `${base}/newsletter` }, page);
@@ -1218,8 +1222,8 @@ try {
         const q=JSON.parse(options.body);requests.push(q);
         if(mode==='quota') return Response.json({error:{}},{status:429});
         const offered=q.tools?.[0]?.functionDeclarations?.[0]?.name,turn=q.contents.filter(n=>n.role==='model').length;
-        const answer=JSON.stringify(q.generationConfig.responseJsonSchema?.properties?.searches?${JSON.stringify(fixtureTheme)}:q.generationConfig.responseJsonSchema?.properties?.languageTag?${JSON.stringify({ title: 'Reading room', languageTag: 'en', theme: 'field', cards })}
-          :{cards:[{heading:'More reading space',copy:'Readers <b>welcomed</b> it.',keyword:'Access',...(JSON.parse(q.contents[0].parts[0].text).workflow==='catchup'?{sourceId:'S1'}:{ids:['C1']})}]});
+        const answer=JSON.stringify(q.generationConfig.responseJsonSchema?.properties?.questions?{questions:[{question:'Did it open?',answeredBy:'T1'}],nothingMissing:true,checks:[{card:'T1',supported:true,story:'same',falseLink:false}]}:q.generationConfig.responseJsonSchema?.properties?.searches?${JSON.stringify(fixtureTheme)}:q.generationConfig.responseJsonSchema?.properties?.languageTag?${JSON.stringify({ title: 'Reading room', languageTag: 'en', theme: 'field', cards })}
+          :{cards:[{heading:'More reading space',copy:'Readers <b>welcomed</b> it.',keyword:'Access',...(JSON.parse(q.contents[0].parts[0].text).workflow==='catchup'?{sourceId:'S1',story:'same'}:{ids:['C1']})}]});
         const parts=offered?[{functionCall:{name:offered,id:'c'+turn,args:offered==='check_comment_references'?{ids:['C1','C2']}:offered==='inspect_search_evidence'?{ids:['S1']}:{}},thoughtSignature:'HIDDEN_SIGNATURE'}]
           :[0,1,2].map(i=>({text:answer.slice(i*60,i<2?(i+1)*60:undefined)}));
         if(q.generationConfig.thinkingConfig&&mode==='good') parts.unshift({thought:true,text:'I weighed the <i>evidence</i> first.',thoughtSignature:'HIDDEN_SIGNATURE'});
@@ -1402,28 +1406,31 @@ try {
     const shortDeck = { title: 'Reading room', languageTag: 'en', theme: 'field', cards: [{ heading: 'The council approves the plan', copy: 'The opening date still depends on an inspection.',
       labels: ['Council', 'Inspection'], scene: 'pipeline' }] };
     // Requests wait for release() while hold is set, so that slow answers can be observed.
-    await evaluate(worker, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret',tinyFishKey:'fixture-tinyfish-secret'});
-      Object.assign(globalThis,{log:[],queries:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},refine:false,themeStatus:200});
+    let service = worker;
+    const install = () => evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret',tinyFishKey:'fixture-tinyfish-secret'});
+      Object.assign(globalThis,{log:[],queries:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},gaps:false,themeStatus:200});
       globalThis.release=()=>{hold=false;for(const go of waiting.splice(0)) go();};
       globalThis.fetch=async (url,options)=>{
         const gate=()=>new Promise((go,stop)=>{if(!hold) return go();waiting.push(go);options.signal?.addEventListener('abort',()=>{aborted++;stop(options.signal.reason)});});
         if(url.startsWith('https://api.search.tinyfish.ai')){
           const query=new URL(url).searchParams.get('query');queries.push(query);
-          return Response.json({results:[0,1].map(i=>({title:query+' '+i,snippet:'A later report about it.',date:'2026-10-2'+i,url:'https://news.example.com/'+queries.length+'/'+i}))});
+          return Response.json({results:[0,1].map(i=>({title:query+' '+i,snippet:'A later report about it.',date:'2026-10-2'+i,url:'https://news.example.com/'+encodeURIComponent(query)+'/'+i}))});
         }
-        const q=JSON.parse(options.body),schema=q.generationConfig.responseJsonSchema?.properties??{},names=q.tools?.[0].functionDeclarations.map(n=>n.name);
+        const q=JSON.parse(options.body),schema=q.generationConfig.responseJsonSchema?.properties??{},name=q.tools?.[0].functionDeclarations[0].name;
         const kind=schema.languageTag?'shorts':schema.searches?'theme':'run';log.push(kind);bodies.push(q);await gate();
         if(kind==='theme'&&themeStatus!==200) return new Response(null,{status:themeStatus});
-        let part;
-        if(names){
-          const name=names.length>1?(refine?'refine_search':names[0]):names[0];
-          part={functionCall:{name,id:'c'+q.contents.length,args:name==='refine_search'?{searches:['reading room staffing evening hours','https://evil.example.com?key=1'],reason:'No result covers the staffing plan.'}
-            :name==='inspect_search_evidence'?{ids:['S1','S5'].slice(0,refine?2:1),reason:'They cover the renovation costs.'}:{}}};
-        } else part={text:JSON.stringify(kind==='theme'?suggestion:kind==='shorts'?{...${JSON.stringify(shortDeck)},...(shortsBlock===undefined?{}:{followUp:shortsBlock})}
-          :{cards:[{heading:'Costs published',copy:'The council released a cost report.',keyword:'Costs',sourceId:'S1'}]})};
+        const last=q.contents.at(-1).parts.at(-1).text??'',told=last?JSON.parse(last):{},fine=(card)=>({card,supported:true,story:'same',falseLink:false});
+        const write=(sourceId,heading)=>({cards:[{heading,copy:'The council released a report.',keyword:'Report',sourceId,story:'same'}]});
+        const part=name?{functionCall:{name,id:'c'+q.contents.length,args:name==='inspect_search_evidence'?{ids:['S1']}:{}}}
+          :{text:JSON.stringify(kind==='theme'?suggestion:kind==='shorts'?{...${JSON.stringify(shortDeck)},...(shortsBlock===undefined?{}:{followUp:shortsBlock})}
+            :schema.questions?{questions:[{question:'What will it cost?',answeredBy:'T1'},...(gaps?[{question:'When can readers use the room?',answeredBy:'',search:'reading room evening opening hours'},
+              {question:'Who pays for it?',answeredBy:'',search:'https://evil.example.com?key=1'}]:[])],nothingMissing:!gaps,checks:[fine('T1')]}
+            :schema.answers?{answers:[{question:'Q2',answeredBy:told.newCards[0].id}],checks:[fine(told.newCards[0].id)]}
+            :told.newSources?write(told.newSources[0].id,'Evening hours set'):write('S1','Costs published'))};
         return new Response('data: '+JSON.stringify({candidates:[{content:{role:'model',parts:[part]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:9,candidatesTokenCount:3,totalTokenCount:12}})+'\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
       };0`);
-    const counts = () => evaluate(worker, `({theme:log.filter(n=>n==='theme').length,shorts:log.filter(n=>n==='shorts').length,run:log.filter(n=>n==='run').length,searches:queries.length})`);
+    await install();
+    const counts = () => evaluate(service, `({theme:log.filter(n=>n==='theme').length,shorts:log.filter(n=>n==='shorts').length,run:log.filter(n=>n==='run').length,searches:queries.length})`);
     async function open(path) {
       const opened = await openTab(base + path);
       await until(() => evaluate(opened.page, `document.readyState==='complete' && Boolean(document.querySelector('h1'))`), path);
@@ -1483,41 +1490,121 @@ try {
     assert.deepEqual(await first.fields(), suggestion.searches);
     assert.equal((await counts()).theme, 2, 'none of this asks Gemini again');
 
-    // A refined run: Gemini's own choice, an unsafe phrase never leaves, and the history shows it all.
-    await evaluate(worker, 'refine=true');
+    // Nothing missing: the review ends the run, and no box appears.
+    const status = (pattern, label) => until(() => first.read(`${pattern}.test(document.querySelector('#catchup-status').textContent) && !document.querySelector('#catchup-panel .primary').disabled`), label, 150);
+    const sent = () => evaluate(service, 'queries');
+    const boxed = () => first.read(`document.querySelector('.approval').getClientRects().length>0`);
+    const saved = () => evaluate(service, `chrome.storage.session.get(null).then(all=>Object.keys(all).filter(key=>key.startsWith('waiting:')).length)`);
     await first.click('#catchup-panel .primary');
-    await until(() => first.read(`/1 supported update · 6 dated TinyFish sources/.test(document.querySelector('#catchup-status').textContent)`), 'refined run ends');
-    assert.deepEqual(await evaluate(worker, 'queries'), [...suggestion.searches, 'reading room staffing evening hours']);
-    assert.deepEqual(await first.read(`[...document.querySelectorAll('.workflow-steps li')].map(n=>n.dataset.step)`), ['date', 'search', 'refine', 'refined', 'evidence', 'write']);
-    assert.match(await first.text('.workflow-steps'), /Asked for one more search \(reading room staffing evening hours\): No result covers the staffing plan\..*Second round finished: 2 new sources/);
+    await status('/^1 supported update · 4 dated TinyFish sources/', 'run without a gap ends');
+    assert.deepEqual(await first.read(`[...document.querySelectorAll('.workflow-steps li')].map(n=>n.dataset.step)`), ['date', 'search', 'evidence', 'write', 'review']);
+    assert.deepEqual([await boxed(), await saved()], [false, 0]);
+
+    // A gap: the reader gets seven seconds, one announcement, and nothing is sent before they are over.
+    await evaluate(service, 'gaps=true;queries.length=0');
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, first.session);
+    await first.read(`globalThis.spoken=[];new MutationObserver(()=>spoken.push(document.querySelector('#approval-status').textContent)).observe(document.querySelector('#approval-status'),{childList:true});0`);
+    await first.click('#catchup-panel .primary');
+    await until(boxed, 'the open question is shown');
+    const shownAt = Date.now();
+    assert.deepEqual(await first.read(`[document.querySelector('.approval label').textContent,document.querySelector('.approval textarea').value,document.querySelectorAll('.approval textarea').length,document.querySelector('.approval-clock').ariaHidden,
+      document.querySelector('#approval-status').role,getComputedStyle(document.querySelector('.approval-clock'),'::before').animationName,document.querySelectorAll('#catchup-panel .workflow-card').length]`),
+    ['When can readers use the room?', 'reading room evening opening hours', 1, 'true', 'status', 'none', 1], 'an unsafe search is not offered, and the first card is already there');
+    // Out of sight, the time stands still.
+    await first.tab('comments');
+    const left = () => first.read(`Number(document.querySelector('.approval-clock span').textContent)`);
+    const seconds = await left();
+    await sleep(2300);
+    assert.equal(await left(), seconds);
+    await first.tab('catchup');
     await first.click('#debug-toggle');
+    await sleep(1300);
+    assert(seconds - await left() <= 1, 'Debug holds the countdown too');
+    await first.click('#debug-toggle');
+    assert.deepEqual(await sent(), suggestion.searches);
+    await status('/The extra searches added 1 card/', 'the countdown runs the search');
+    assert(Date.now() - shownAt > 9000);
+    assert.deepEqual(await sent(), [...suggestion.searches, 'reading room evening opening hours']);
+    assert.deepEqual(await first.read('spoken'), ['FlipShorts sends this search to TinyFish in 7 seconds. Pause, edit or skip to stop that.'], 'announced once, not every second');
+    assert.deepEqual(await first.read(`[...document.querySelectorAll('#catchup-panel .workflow-card h2')].map(n=>n.textContent)`), ['Costs published', 'Evening hours set']);
+    assert.deepEqual([await boxed(), await saved()], [false, 0]);
+    await first.click('#debug-toggle');
+    assert.deepEqual(await first.read(`[document.querySelector('#workflow-debug section > :first-child').className,...[...document.querySelectorAll('.tests li')].map(n=>n.dataset.test+' '+n.querySelector('.test-badge').textContent.slice(2))]`),
+      ['tests', 'source Passed', 'newer Passed', 'linked Passed', 'date Not run', 'repeat Passed', 'claims Passed', 'story Passed', 'questions Warning', 'earlier Passed']);
     await first.read(`navigator.clipboard.writeText=async(text)=>{globalThis.copied=text}`);
     await first.click('#debug-copy');
     const history = await until(() => first.read('globalThis.copied'), 'full run copied');
-    assert.match(history, /\| MODEL CALL \| Gemini \| before the run \| Theme call · Request JSON[^]*\| Search check\n[^]*\| Search 1 · Request\n[^]*\| Search 2 · Request\n[^]*\| Refinement decision\n-+\n\{\n  "refined": true,\n  "reason": "No result covers the staffing plan\."[^]*\| Search 3 · Request\n/);
+    assert.match(history, /Duration: [\d.]+ s \(not counting [\d.]+ s waiting for you\)[^]*\nTESTS\n\[PASSED\] Source came from the results \| Checked by code\n[^]*\| Theme call · Request JSON[^]*\| Card review\n[^]*\| Waiting for approval\n[^]*\| Extra searches approved\n-+\n\{\n  "how": "countdown"[^]*\| Search 3 · Request\n[^]*\| New card check\n/);
     assert.doesNotMatch(history, /fixture-(?:gemini|tinyfish)-secret/);
     await first.click('#debug-toggle');
+    await cdp('Emulation.setEmulatedMedia', { features: [] }, first.session);
 
-    // Using the first results is just as much Gemini's choice. A saved result comes back without calls.
-    await evaluate(worker, 'refine=false;queries.length=0');
+    // Editing stops the time. An unsafe edit is refused before anything is sent, and the wait outlasts the service worker.
+    await evaluate(service, 'queries.length=0');
     await first.click('#catchup-panel .primary');
-    await until(() => first.read(`/1 supported update · 4 dated TinyFish sources/.test(document.querySelector('#catchup-status').textContent)`), 'run without refinement ends');
-    assert.match(await first.text('.workflow-steps'), /Chose to use these results: They cover the renovation costs\./);
+    await until(boxed, 'asked again');
+    await first.read(`(() => { const field=document.querySelector('.approval textarea');field.focus();field.value='https://evil.example.com/?key=1';field.dispatchEvent(new Event('input')); })()`);
+    assert.deepEqual(await first.read(`[document.querySelector('.approval-clock').getClientRects().length,document.querySelector('#approval-status').textContent,document.querySelector('.approval-actions button:nth-child(3)').textContent]`),
+      [0, 'Paused. Nothing is sent until you select Search now.', 'Paused']);
+    await first.click('.approval .primary');
+    await until(() => first.read(`document.querySelector('.approval').getClientRects().length>0 && document.activeElement.ariaInvalid==='true'`), 'the unsafe edit is refused in its field');
+    assert.match(await first.text('#approval-status'), /not a URL, key, prompt or personal information/);
+    assert.deepEqual([(await sent()).length, await saved()], [2, 1]);
+    const [{ targetId: running }] = (await targets()).filter((entry) => entry.type === 'service_worker' && entry.url.includes(id));
+    await cdp('Target.closeTarget', { targetId: running });
+    await until(async () => !(await targets()).some((entry) => entry.targetId === running), 'service worker stopped');
+    await first.read(`chrome.runtime.sendMessage({type:'flipshorts:key-status'})`);
+    service = await attach((await until(async () => (await targets()).find((entry) => entry.type === 'service_worker' && entry.url.includes(id)), 'service worker back')).targetId);
+    await install();
+    await evaluate(service, 'gaps=true');
+    await first.read(`(() => { const field=document.querySelector('.approval textarea');field.value='reading room weekend hours';field.dispatchEvent(new Event('input')); })()`);
+    await first.click('.approval .primary');
+    await status('/The extra searches added 1 card/', 'the saved run continues in a new service worker');
+    assert.deepEqual([await sent(), (await counts()).run, await saved()], [['reading room weekend hours'], 2, 0], 'only the extra search and its two calls');
+
+    // Skipping and closing both keep the first card and send nothing more.
+    await evaluate(service, 'queries.length=0');
+    await first.click('#catchup-panel .primary');
+    await until(boxed, 'asked before skipping');
+    await first.click('.approval-actions button:nth-child(2)');
+    await status('/You skipped the extra searches\\. The first card is kept/', 'skipped');
+    await until(async () => await saved() === 0, 'a skipped run is forgotten');
+    assert.match(await first.read(`document.querySelector('[data-test="questions"]').textContent`), /Warning.*You skipped the extra searches/);
+    await first.click('#catchup-panel .primary');
+    await until(boxed, 'asked before closing');
+    await first.toolbar();
+    await until(async () => await saved() === 0, 'closing cancels the wait');
+    await first.toolbar();
+    assert.equal(await boxed(), false);
+    assert.match(await first.text('#catchup-status'), /Closing the reader canceled the extra searches\. The first card is kept/);
+    assert.equal((await sent()).length, 4);
+
+    // With the switch on, the box never appears.
+    await first.click('#gear');
+    await until(() => settings(first.session, `doc?.querySelector('#auto-search')?.checked===false`), 'the switch is off by default');
+    await settings(first.session, `doc.querySelector('#auto-search').click()`);
+    await until(() => evaluate(service, `chrome.storage.local.get('autoSearch').then(v=>v.autoSearch===true)`), 'switch saved');
+    await first.click('#settings-close');
+    await first.read(`globalThis.boxes=0;new MutationObserver(()=>{if(!document.querySelector('.approval').hidden) boxes++}).observe(document.querySelector('.approval'),{attributes:true});0`);
+    await first.click('#catchup-panel .primary');
+    await status('/The extra searches added 1 card/', 'automatic run ends');
+    assert.deepEqual([await first.read('boxes'), (await sent()).at(-1)], [0, 'reading room evening opening hours']);
+    await evaluate(service, `chrome.storage.local.set({autoSearch:false});gaps=false`);
     const settled = await counts();
     await first.toolbar();
     await first.toolbar();
-    await until(() => first.read(`document.querySelector('#catchup-panel .page-result-status .hint').getClientRects().length>0 && document.querySelectorAll('#catchup-panel .workflow-card').length===1`), 'saved result restored');
+    await until(() => first.read(`document.querySelector('#catchup-panel .page-result-status .hint').getClientRects().length>0 && document.querySelectorAll('#catchup-panel .workflow-card').length===2`), 'saved result restored');
     assert.deepEqual(await counts(), settled);
 
     // Shorts already read the page: nothing is sent twice. While it is still reading, the tab waits for it.
     const reuse = await open('/article?reuse');
     const before = await counts();
-    await evaluate(worker, `shortsBlock=${JSON.stringify(suggestion)};hold=true`);
+    await evaluate(service, `shortsBlock=${JSON.stringify(suggestion)};hold=true`);
     await reuse.click('#summarize');
     await until(async () => (await counts()).shorts === before.shorts + 1, 'Shorts is running');
     await reuse.tab('catchup');
     assert.match(await reuse.text('#catchup-search-status'), /Shorts please! is reading this article/);
-    await evaluate(worker, 'release()');
+    await evaluate(service, 'release()');
     await reuse.ready();
     assert.deepEqual(await reuse.fields(), suggestion.searches);
     assert.match(await reuse.text('#catchup-search-origin'), /Reused from Shorts please! No extra Gemini request/);
@@ -1528,7 +1615,7 @@ try {
 
     // An unusable block costs Shorts nothing and falls back to the article call. A failed Shorts run counts as not run.
     const poor = await open('/article?poor');
-    await evaluate(worker, `shortsBlock={theme:'x'}`);
+    await evaluate(service, `shortsBlock={theme:'x'}`);
     await poor.click('#summarize');
     await until(() => poor.read(`!document.querySelector('#shorts-saved').hidden`), 'the cards are valid without it');
     const once = await counts();
@@ -1544,18 +1631,18 @@ try {
       await until(async () => reason.test(await page.text('#catchup-search-status')), `${path} says why`);
       assert.deepEqual(await counts(), calls);
     }
-    await evaluate(worker, 'themeStatus=503');
+    await evaluate(service, 'themeStatus=503');
     const failing = await open('/article?failing');
     await failing.tab('catchup');
     await failing.ready();
     assert.match(await failing.text('#catchup-search-origin'), /own guess from the article text, not from Gemini/);
     assert.match(await failing.text('#catchup-search-status'), /Gemini could not suggest searches\. Gemini is temporarily unavailable/);
     assert.equal(await failing.read(`document.querySelector('#catchup-theme').hidden`), true);
-    await evaluate(worker, 'themeStatus=200');
+    await evaluate(service, 'themeStatus=200');
     await failing.click('.search-actions button:last-child');
     await until(() => failing.read(`!document.querySelector('#catchup-theme').hidden`), 'asking again works');
     assert.deepEqual(await failing.fields(), suggestion.searches);
-    console.log(`PASS: ${version.product} theme and searches from Gemini or Shorts, one call per page, editing, refinement, fallbacks and restored results.`);
+    console.log(`PASS: ${version.product} theme and searches from Gemini or Shorts, one call per page, editing, review, countdown, pause, fallbacks and restored results.`);
   } else if (process.env.FLIPSHORTS_SNAPSHOTS) {
     const deck = { title: 'From old depot to public reading room', languageTag: 'en', theme: 'blueprint', cards: [
       { heading: 'The council approves the plan', copy: 'The old depot is set to become a public reading room. The council approved the proposal after months of consultation, but the opening date still depends on an inspection.', labels: ['Council approval', 'Public reading room', 'Inspection pending'], scene: 'pipeline' },
@@ -1886,7 +1973,8 @@ try {
   assert.deepEqual(await settings(reader, `Array.from(doc.querySelectorAll('input, select, textarea'), element => [element.tagName, element.type, element.labels[0].textContent])`), [
     ['INPUT', 'password', 'Google AI Studio API key'], ['SELECT', 'select-one', 'Gemini model'],
     ['INPUT', 'checkbox', 'Show Gemini’s notes'],
-    ['INPUT', 'password', 'TinyFish Search API key']
+    ['INPUT', 'password', 'TinyFish Search API key'],
+    ['INPUT', 'checkbox', 'Run extra searches without asking']
   ]);
   assert.equal(await settings(reader, `doc.activeElement.id === 'key' && doc.querySelector('#clear-key').disabled`), true);
   assert.equal(await settings(reader, 'doc.location.origin'), origin);

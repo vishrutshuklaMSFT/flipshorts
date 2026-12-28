@@ -1,7 +1,10 @@
+import { createApproval } from './approval.js';
+import { testResults, testsText } from './checks.js';
 import { add, seconds, showMessage, showStart } from './messages.js';
 import { createNote } from './notes.js';
 import { createSearchEditor } from './search-editor.js';
 import { addUsage, createSteps, legend, notesOff, runText } from './steps.js';
+import { createTests } from './tests-view.js';
 import { publicSource } from './tinysearch.js';
 
 function button(parent, text, action, className = '') {
@@ -44,11 +47,16 @@ export function renderWorkflow(target, kind, result, highlight) {
   }
   for (const [i, card] of result.cards.entries()) {
     const item = add(list, 'li', '', 'workflow-card');
+    if (card.id) item.dataset.card = card.id;
     const meta = add(item, 'div', '', 'workflow-meta');
     const number = String(i + 1).padStart(2, '0');
     add(meta, 'span', timeline
-      ? `${number} · ${card.eventDate ? `EVENT ${dateLabel(card.eventDate)}` : `REPORTED ${dateLabel(card.sourceDate)}`}`
+      ? `${number} · ${card.about ? `ADDED ${dateLabel(card.sourceDate)}, ABOUT ${card.about}` : card.eventDate ? `EVENT ${dateLabel(card.eventDate)}` : `REPORTED ${dateLabel(card.sourceDate)}`}`
       : `${number} · ${card.ids.length} ${card.ids.length === 1 ? 'COMMENT' : 'COMMENTS'}`, 'workflow-tag');
+    if (card.story) {
+      const label = add(meta, 'span', card.story === 'same' ? 'Same story' : 'Related', 'story-tag');
+      label.dataset.story = card.story;
+    }
     const cites = timeline ? [] : card.citations ?? [];
     const onPage = cites.filter(({ url }) => !url);
     const linked = cites.filter(({ url }) => url && URL.canParse(url) && /^https?:$/.test(new URL(url).protocol));
@@ -62,6 +70,10 @@ export function renderWorkflow(target, kind, result, highlight) {
     title.dir = 'auto';
     const copy = add(item, 'p', card.copy);
     copy.dir = 'auto';
+    if (card.problem) {
+      showMessage(add(item, 'p'), 'notice', card.problem === 'claims' ? 'Gemini could not match every claim here to the source. Check the source first.'
+        : 'The source does not say how this connects to the article.');
+    }
     if (timeline) {
       const source = publicSource(card.url);
       if (source) {
@@ -70,7 +82,7 @@ export function renderWorkflow(target, kind, result, highlight) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
       }
-      add(item, 'span', ` · Source published: ${dateLabel(card.sourceDate)}`, 'hint');
+      add(item, 'span', ` · Source published: ${dateLabel(card.sourceDate)}${card.added ? ' · Found by an extra search' : ''}`, 'hint');
     }
     if (linked.length) {
       // These comments are not in this document, so they are linked rather than highlighted.
@@ -93,9 +105,9 @@ export function renderWorkflow(target, kind, result, highlight) {
 const descriptions = {
   catchup: {
     title: 'What happened next?',
-    help: 'Gemini reads this article and suggests what to look for. When you select Search, TinyFish searches the web and Gemini writes a timeline from the dated results.',
+    help: 'Gemini reads this article and suggests what to look for. When you select Search, TinyFish searches the web. Gemini writes a timeline from the dated results, then checks its cards and looks for what is missing.',
     action: 'Search with TinyFish',
-    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. Comments are not sent. TinyFish gets only your searches and the dates, and only when you select Search. Each service uses its own key and may charge separately.'
+    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. Comments are not sent. TinyFish gets only searches and dates, when you select Search. After the first cards, Gemini may suggest up to 3 more searches. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
   },
   comments: {
     title: 'What are readers saying?',
@@ -106,7 +118,8 @@ const descriptions = {
 };
 
 const didNotFinish = ({ failedSearches }) => failedSearches ? ` ${failedSearches.length} ${failedSearches.length === 1 ? 'search' : 'searches'} did not finish: ${failedSearches.join('; ')}.` : '';
-const activityOrder = ['date', 'search', 'refine', 'refined', 'evidence', 'write'];
+const activityOrder = ['date', 'search', 'evidence', 'write', 'review', 'gap', 'more', 'recheck'];
+const cardsText = (count) => `${count} ${count === 1 ? 'card' : 'cards'}`;
 
 function activityText({ stage, data }) {
   switch (stage) {
@@ -114,14 +127,26 @@ function activityText({ stage, data }) {
     case 'date-done': return `FlipShorts · Looking for updates from ${data.output.earliestInclusive} through ${data.output.latestInclusive}.`;
     case 'search-start': return 'TinyFish · Searching the web for dated sources…';
     case 'search-done': return `TinyFish · Web search finished: ${data.output.count} usable dated ${data.output.count === 1 ? 'source' : 'sources'} from ${data.output.searches} ${data.output.searches === 1 ? 'search' : 'searches'}.${didNotFinish(data.output)}`;
-    case 'refine-skip': return `Gemini · Chose to use these results: ${data.reason}`;
-    case 'refine-start': return `Gemini · Asked for one more search${data.searches.length ? ` (${data.searches.join('; ')})` : ', but its phrases could not be used'}: ${data.reason}`;
-    case 'refine-done': return `TinyFish · Second round finished: ${data.output.count} new ${data.output.count === 1 ? 'source' : 'sources'}.${didNotFinish(data.output)}`;
     case 'search-error': return 'TinyFish · Web search did not finish.';
     case 'evidence-start': return 'FlipShorts · Checking source dates and references…';
     case 'evidence-done': return `FlipShorts · Checked ${data.output.selected.length} selected ${data.output.selected.length === 1 ? 'source' : 'sources'}.`;
     case 'write-start': return 'Gemini · Writing the timeline from the checked sources…';
     case 'write-done': return `FlipShorts · Validated ${data.retainedCards} timeline ${data.retainedCards === 1 ? 'card' : 'cards'}.`;
+    case 'review-start': return 'Gemini · Checking its cards and listing what a reader would still want to know…';
+    case 'review-done': {
+      const open = data.questions.filter(({ answeredBy }) => answeredBy === 'unanswered').length;
+      return `Gemini · Checked ${cardsText(data.checked.length)}. ${data.questions.length} ${data.questions.length === 1 ? 'question' : 'questions'} listed, ${open} still open.`;
+    }
+    case 'review-error': return `Gemini · Did not finish the review. ${data.message}`;
+    case 'gap-wait': return `FlipShorts · Waiting for you before running ${data.searches.length} extra ${data.searches.length === 1 ? 'search' : 'searches'}.`;
+    case 'gap-start': return `TinyFish · Running ${data.searches.length} extra ${data.searches.length === 1 ? 'search' : 'searches'} (${{ countdown: 'the 7 seconds passed', button: 'you selected Search now', setting: 'without asking, as set in Settings' }[data.how]})…`;
+    case 'gap-done': return `TinyFish · Extra searches finished: ${data.count} new ${data.count === 1 ? 'source' : 'sources'}.${didNotFinish(data)}`;
+    case 'gap-error': return `TinyFish · Extra searches did not finish. ${data.message}`;
+    case 'more-start': return 'Gemini · Writing cards for the new sources only…';
+    case 'more-done': return `FlipShorts · Added ${cardsText(data.retainedCards)}.`;
+    case 'recheck-start': return 'Gemini · Checking the new cards…';
+    case 'recheck-done': return `Gemini · Checked ${cardsText(data.checked.length)}. ${data.stillUnanswered.length} ${data.stillUnanswered.length === 1 ? 'question' : 'questions'} still open.`;
+    case 'recheck-error': return `Gemini · Did not finish checking the new cards. ${data.message}`;
     default: return '';
   }
 }
@@ -186,11 +211,10 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       view.note.show(replay.notes);
     }
     if (view.activity) {
-      if (showDraft) view.activity.open = true;
+      if (showDraft && view.activity.hidden) view.activity.open = true;
       const text = activityText(event);
       if (text) {
-        // The decision to search again and its result are separate lines.
-        const step = event.stage === 'refine-done' ? 'refined' : event.stage.split('-')[0];
+        const step = event.stage.split('-')[0];
         let entry = view.steps.querySelector(`[data-step="${step}"]`);
         if (!entry) {
           entry = add(view.steps, 'li');
@@ -198,7 +222,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           const later = [...view.steps.children].find((other) => activityOrder.indexOf(other.dataset.step) > activityOrder.indexOf(step));
           if (later) later.before(entry);
         }
-        entry.toggleAttribute('data-pending', event.stage.endsWith('-start') && step !== 'refine');
+        entry.toggleAttribute('data-pending', event.stage.endsWith('-start'));
         entry.textContent = text;
         view.activity.hidden = false;
       }
@@ -346,6 +370,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     brief.id = `${kind}-brief`;
     brief.setAttribute('role', 'status');
     brief.hidden = true;
+    const approval = kind === 'catchup' ? createApproval(panel, { approve: resume, skip: () => decline(),
+      watching: () => selected === 'catchup' && !debugView.open && document.visibilityState === 'visible' && get('inline-settings').hidden }) : undefined;
     if (editor) editor.box.addEventListener('change', () => { start.disabled = !editor.values.some(Boolean) || Boolean(views[kind]?.cancelRun); });
     const reading = {};
     let preview;
@@ -370,6 +396,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const results = add(panel, 'div', '', 'workflow-results');
     const note = createNote(panel);
     const debugGroup = document.createElement('section');
+    const tests = kind === 'catchup' ? createTests(debugGroup) : undefined;
     const about = (text) => showMessage(add(debugGroup, 'p'), 'info', text);
     about('Action trace for the latest run in this tab. Gemini’s full thinking and opaque provider metadata are not displayed. USD estimates are Standard text list prices, not actual charges.');
     if (kind === 'catchup') about('TinyFish handles web search. Gemini coordinates the tools and writes the timeline. This trace shows the theme call, each search, retained TinyFish results, and Gemini model output. It omits API keys and TinyFish’s raw error body. Replay makes no requests.');
@@ -381,8 +408,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     debugReplay.hidden = true;
     legend(debugGroup);
     const trace = createSteps(debugGroup);
-    views[kind] = { ...reading, start, cancel, saved, restored, editor, play: playButton, status, brief, preview, results, debug: debugGroup,
-      debugStatus, debugTime, debugNotes, debugReplay, trace, note, notes: [], sentSearches: [] };
+    views[kind] = { ...reading, kind, start, cancel, saved, restored, editor, play: playButton, status, brief, preview, results, debug: debugGroup,
+      debugStatus, debugTime, debugNotes, debugReplay, trace, note, tests, approval, notes: [], sentSearches: [] };
     if (editor) start.disabled = true;
   }
   // Gemini reads the article once per page, when this tab first opens. Shorts already read it if it finished here.
@@ -459,13 +486,195 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       connection.postMessage({ source, documentId });
     } catch { end(() => settle({ theme: '', specifics: [], searches: [], problem: 'Reopen the reader and try again.' }, 'guess')); }
   }
+  // Redraws the cards in place, so a reader who is already reading keeps their spot.
+  function showCards(view, kind, result) {
+    const cards = () => [...view.results.querySelectorAll('[data-card]')];
+    const at = cards().find((card) => card.getBoundingClientRect().bottom > 0);
+    const from = at?.getBoundingClientRect().top;
+    const focused = document.activeElement?.closest('[data-card]')?.dataset.card;
+    renderWorkflow(view.results, kind, result, (ids, linked) =>
+      highlight('comments', ids, article(), (outcome, message) => say(view, outcome, linked
+        ? `${message} ${linked} more ${linked === 1 ? 'cite is' : 'cites are'} on the comments page. Use the ${linked === 1 ? 'link' : 'links'} on the card.`
+        : message)));
+    const now = at && cards().find((card) => card.dataset.card === at.dataset.card);
+    if (now && from < 0 && !debugView.open && selected === kind) debugView.readerScroll += now.getBoundingClientRect().top - from;
+    if (focused) cards().find((card) => card.dataset.card === focused)?.querySelector('h2').focus({ preventScroll: true });
+    view.saved.hidden = false;
+    view.start.textContent = 'Run again';
+  }
+  function record(view, value, cards) {
+    if (!view.tests || !value) return;
+    view.record = value;
+    view.cards = cards ?? [];
+    view.tests.show(testResults(view.record, view.cards));
+  }
+  // The run stopped before Gemini or the extra searches were done, so their tests must not look finished.
+  function unfinished(view, how) {
+    if (!view.record) return;
+    if (view.record.review === 'none') view.record.review = how;
+    else if (view.record.review === 'done' && !view.record.complete) view.record.gap = how;
+    record(view, view.record, view.cards);
+  }
+  function end(view, message, outcome, { saved = false, field } = {}) {
+    view.start.disabled = Boolean(view.editor) && !view.editor.values.some(Boolean);
+    view.preview.hidden = true;
+    view.info.duration = performance.now() - view.started - view.waited;
+    view.info.waited = view.waited;
+    view.info.outcome = message;
+    trace(view, { stage: 'outcome', kind: outcome === 'error' ? 'error' : 'plugin', actor: 'FlipShorts', title: 'Run ended', group: 'Result',
+      label: 'FlipShorts · Run ended', ms: performance.now() - view.started, data: { message } });
+    view.trace.finish();
+    view.missing = view.requested && view.called && outcome !== 'error' && outcome !== 'cancelled' && !view.notes.some(({ text }) => text);
+    if (saved) {
+      view.savedRecords = view.trace.events;
+      view.savedNote = { notes: view.notes, missing: view.missing };
+    }
+    showNote(view);
+    view.play.hidden = !(view.savedRecords ?? view.trace.events).length;
+    view.debugReplay.hidden = !view.trace.events.length;
+    view.final = { kind: outcome, text: message };
+    const focusing = field && selected === view.kind && !debugView.open;
+    setStatus(view, outcome, message, { focus: focusing });
+    if (focusing) field.focus();
+    if (outcome !== 'detail' && selected === view.kind) (debugView.open ? view.debugStatus : view.status).scrollIntoView({ block: 'nearest' });
+  }
+  // Gemini has more searches to suggest. The connection is closed, so the wait costs nothing and can be as long as it takes.
+  function wait(view, { message, kind: outcome, offered }, ticket) {
+    view.waiting = { ticket, since: performance.now() };
+    view.start.disabled = !view.editor.values.some(Boolean);
+    view.preview.hidden = true;
+    view.info.duration = performance.now() - view.started - view.waited;
+    view.info.outcome = 'Waiting for you to approve or skip the extra searches.';
+    view.trace.finish();
+    if (view.fresh) {
+      view.savedRecords = view.trace.events;
+      view.savedNote = { notes: view.notes, missing: false };
+    }
+    showNote(view);
+    view.final = { kind: outcome, text: message };
+    setStatus(view, outcome, message);
+    view.approval.open(offered);
+  }
+  function decline(why = 'You skipped the extra searches.', how = 'skipped') {
+    const view = views.catchup;
+    if (!view.waiting) return;
+    chrome.runtime.sendMessage({ type: 'flipshorts:forget-waiting', ticket: view.waiting.ticket }).catch(() => { /* The next run or the closed tab clears it. */ });
+    view.waited += performance.now() - view.waiting.since;
+    view.waiting = undefined;
+    view.approval.close();
+    unfinished(view, how);
+    end(view, view.cards.length ? `${why} ${view.cards.length === 1 ? 'The first card is' : `The first ${view.cards.length} cards are`} kept.` : `${why} No later development was found.`,
+      view.cards.length ? 'detail' : 'notice', { saved: view.fresh });
+  }
+  function resume(searches, how) {
+    const view = views.catchup;
+    if (!view.waiting) return;
+    if (port) {
+      view.approval.reject('Another workflow is running. Wait for it to finish, then select Search now.');
+      return;
+    }
+    stopReplay();
+    say(view);
+    follow(view, { kind: 'catchup', ticket: view.waiting.ticket, searches, how }, view.waiting);
+  }
+  // Carries one connection to its end: a whole run, or the part after an approval.
+  function follow(view, request, waiting) {
+    const { kind } = view;
+    let connection;
+    let terminal = false;
+    let accepted = !waiting;
+    view.start.disabled = true;
+    view.cancel.hidden = false;
+    setStatus(view, 'progress', waiting ? 'Running the extra searches…' : kind === 'catchup' ? 'Follow-up in progress…' : 'Starting workflow…');
+    function finish(then) {
+      if (terminal) return;
+      terminal = true;
+      port = undefined;
+      view.cancelRun = undefined;
+      view.cancel.hidden = true;
+      then();
+      connection?.disconnect();
+    }
+    // Not accepted means nothing was sent, so the reader can fix it and try again.
+    const refused = (message, index) => finish(() => {
+      view.start.disabled = !view.editor.values.some(Boolean);
+      setStatus(view, view.final.kind, view.final.text);
+      view.approval.reject(message, index);
+    });
+    const stop = (message, outcome, options) => finish(() => {
+      if (outcome === 'error' || outcome === 'cancelled') unfinished(view, outcome === 'error' ? 'failed' : 'canceled');
+      end(view, view.fresh && outcome !== 'detail' && outcome !== 'notice' ? `${message} The cards written so far are kept.` : message, outcome, { saved: view.fresh, ...options });
+    });
+    const fail = (message) => accepted ? stop(message, 'error') : refused(message);
+    try {
+      port = connection = chrome.runtime.connect({ name: 'flipshorts:workflow' });
+      view.cancelRun = (message) => {
+        if (!accepted) view.waited += performance.now() - waiting.since;
+        view.waiting = undefined;
+        stop(typeof message === 'string' ? message : view.fresh ? 'Workflow canceled.' : 'Workflow canceled. Select the action again to start a new run.', 'cancelled');
+      };
+      connection.onDisconnect.addListener(() => fail('The workflow connection closed before finishing. Try again; if it keeps happening, reopen FlipShorts.'));
+      connection.onMessage.addListener((event) => {
+        if (terminal) return;
+        if (event.type === 'run') {
+          if (!accepted) {
+            accepted = true;
+            view.waited += performance.now() - waiting.since;
+            view.waiting = undefined;
+          }
+          view.requested = event.notes === true;
+          view.info.model = event.model;
+          view.info.notes = view.requested;
+          showMessage(view.debugNotes, 'info', view.requested ? '' : notesOff);
+        } else if (event.type === 'trace') {
+          trace(view, event);
+          if (view.activity) showMessage(view.debugStatus, 'progress', event.label);
+          else setStatus(view, 'progress', event.label);
+        } else if (event.type === 'cards') {
+          view.fresh = true;
+          view.preview.hidden = true;
+          // The cards take the place of the live activity, which stays one click away.
+          view.activity.open = false;
+          showCards(view, kind, event);
+          record(view, event.record, event.cards);
+          showMessage(view.status, 'progress', waiting ? 'New cards added. Gemini is checking them…' : event.record.review === 'none' ? 'The first cards are ready. Gemini is checking them for mistakes and gaps…' : 'Running the extra searches…');
+        } else if (event.type === 'complete') {
+          const { result, ticket } = event;
+          if (result.cards?.length) {
+            view.fresh = true;
+            showCards(view, kind, result);
+          }
+          record(view, result.record, result.cards);
+          if (ticket) finish(() => wait(view, result, ticket));
+          else stop(result.message + (!view.fresh && view.savedRecords ? ' The previous result is still shown below.' : ''), result.kind);
+        } else if (event.type === 'error') {
+          if (!accepted) {
+            refused(event.message, event.index);
+            return;
+          }
+          const old = !view.fresh && view.results.childElementCount > 0;
+          const field = event.field === 'search' ? view.editor?.reject(event.index) : undefined;
+          stop(old ? `${event.message} The previous ${kind === 'catchup' ? 'timeline' : 'summary'} is still shown below.` : event.message,
+            event.kind === 'cancelled' ? 'cancelled' : 'error', { field });
+        }
+      });
+      connection.postMessage({ ...request, source: article().source, documentId: article().documentId });
+    } catch { fail('Could not start the workflow. Reopen the reader and try again.'); }
+  }
   function run(kind) {
     const view = views[kind];
     stopReplay();
     const refuse = (kind, text) => say(view, kind, text);
     if (port) { refuse('notice', 'Another workflow is running. Return to its tab to cancel it, or wait and try again.'); return; }
     if (!article()) { refuse('error', 'Could not verify the originating article. Reopen FlipShorts on a supported public page.'); return; }
-    const started = performance.now();
+    // A new run replaces one that was still waiting.
+    view.waiting = undefined;
+    view.approval?.close();
+    view.started = performance.now();
+    view.waited = 0;
+    view.fresh = false;
+    view.record = undefined;
+    view.tests?.show();
     say(view);
     view.restored.hidden = true;
     view.trace.clear();
@@ -478,78 +687,9 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     clearActivity(view);
     if (!view.activity) view.preview.textContent = '';
     view.preview.hidden = true;
-    view.start.disabled = true;
-    view.cancel.hidden = false;
     view.play.hidden = view.debugReplay.hidden = true;
-    setStatus(view, 'progress', kind === 'catchup' ? 'Follow-up in progress…' : 'Starting workflow…');
     showStart(view.debugTime, view.info.startedAt);
-    let connection;
-    let terminal = false;
-    function finish(message, outcome = 'error', { saved = false, field } = {}) {
-      if (terminal) return;
-      terminal = true;
-      port = undefined;
-      view.cancelRun = undefined;
-      view.start.disabled = Boolean(view.editor) && !view.editor.values.some(Boolean);
-      view.cancel.hidden = true;
-      view.preview.hidden = true;
-      view.info.duration = performance.now() - started;
-      view.info.outcome = message;
-      trace(view, { stage: 'outcome', kind: outcome === 'error' ? 'error' : 'plugin', actor: 'FlipShorts', title: 'Run ended', group: 'Result',
-        label: 'FlipShorts · Run ended', ms: view.info.duration, data: { message } });
-      view.trace.finish();
-      view.missing = view.requested && view.called && outcome !== 'error' && outcome !== 'cancelled' && !view.notes.some(({ text }) => text);
-      if (saved) {
-        view.savedRecords = view.trace.events;
-        view.savedNote = { notes: view.notes, missing: view.missing };
-      }
-      showNote(view);
-      view.play.hidden = !(view.savedRecords ?? view.trace.events).length;
-      view.debugReplay.hidden = !view.trace.events.length;
-      view.final = { kind: outcome, text: message };
-      const focusing = field && selected === kind && !debugView.open;
-      setStatus(view, outcome, message, { focus: focusing });
-      if (focusing) field.focus();
-      if (outcome !== 'detail' && selected === kind) (debugView.open ? view.debugStatus : view.status).scrollIntoView({ block: 'nearest' });
-      connection?.disconnect();
-    }
-    try {
-      port = connection = chrome.runtime.connect({ name: 'flipshorts:workflow' });
-      view.cancelRun = (message) => finish(typeof message === 'string' ? message : 'Workflow canceled. Select the action again to start a new run.', 'cancelled');
-      connection.onDisconnect.addListener(() => finish('The workflow connection closed before finishing. Try again; if it keeps happening, reopen FlipShorts.'));
-      connection.onMessage.addListener((event) => {
-        if (terminal) return;
-        if (event.type === 'run') {
-          view.requested = event.notes === true;
-          view.info.model = event.model;
-          view.info.notes = view.requested;
-          showMessage(view.debugNotes, 'info', view.requested ? '' : notesOff);
-        } else if (event.type === 'trace') {
-          trace(view, event);
-          if (view.activity) showMessage(view.debugStatus, 'progress', event.label);
-          else setStatus(view, 'progress', event.label);
-        } else if (event.type === 'complete') {
-          if (event.result.cards?.length) {
-            view.results.replaceChildren();
-            renderWorkflow(view.results, kind, event.result, (ids, linked) =>
-              highlight('comments', ids, article(), (outcome, message) => say(view, outcome, linked
-                ? `${message} ${linked} more ${linked === 1 ? 'cite is' : 'cites are'} on the comments page. Use the ${linked === 1 ? 'link' : 'links'} on the card.`
-                : message)));
-            view.saved.hidden = false;
-            view.start.textContent = 'Run again';
-          }
-          const saved = Boolean(event.result.cards?.length);
-          finish(event.result.message + (!saved && view.savedRecords ? ' The previous result is still shown below.' : ''), event.result.kind, { saved });
-        } else if (event.type === 'error') {
-          const hadResults = view.results.childElementCount > 0;
-          const field = event.field === 'search' ? view.editor?.reject(event.index) : undefined;
-          finish(hadResults ? `${event.message} The previous ${kind === 'catchup' ? 'timeline' : 'summary'} is still shown below.` : event.message,
-            event.kind === 'cancelled' ? 'cancelled' : 'error', { field });
-        }
-      });
-      connection.postMessage({ kind, ...(view.editor ? { searches: view.editor.values, theme: known?.theme, specifics: known?.specifics } : {}),
-        source: article().source, documentId: article().documentId });
-    } catch { finish('Could not start the workflow. Reopen the reader and try again.'); }
+    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, theme: known?.theme, specifics: known?.specifics } : {}) });
   }
   select('shorts');
   function exportRun(view, kind) {
@@ -561,7 +701,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       cost += data.estimatedUsd === null ? NaN : data.estimatedUsd * 1e9;
     }
     return runText({ tab: tabNames[kind], ...view.info, started: view.info.startedAt, usage, cost: Object.keys(usage).length ? cost : NaN,
-      steps: view.trace.export(), dropped: view.trace.dropped });
+      steps: view.trace.export(), dropped: view.trace.dropped, tests: view.record ? testsText(testResults(view.record, view.cards)) : '' });
   }
   return { get selected() { return selected; }, debugRun() {
     const kind = selected;
@@ -576,6 +716,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     asking?.cancel();
     for (const view of Object.values(views)) {
       if (view.cancelRun) view.cancelRun('Workflow canceled when the reader closed.');
+      else if (view.waiting) decline('Closing the reader canceled the extra searches.', 'canceled');
       else if (view.final) setStatus(view, view.final.kind, view.final.text);
     }
   }, restore() {

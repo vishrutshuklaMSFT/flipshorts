@@ -30,12 +30,19 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini works out the article's theme and suggests up to three web searches, which you can edit. TinyFish runs them, and Gemini writes a dated timeline where every card links to its source. If the results fall short, Gemini can search once more by itself.
+**See what happened next.** Gemini works out the article's theme and suggests up to three web searches, which you can edit. TinyFish runs them, and Gemini writes a dated timeline where every card links to its source. Then it checks its own cards and looks for questions they leave open. If it finds any, it suggests extra searches, and you have 7 seconds to edit, pause or skip them.
 
 <table>
 <tr><th width="50%">You check the searches</th><th width="50%">You get a dated timeline</th></tr>
 <tr><td valign="top"><img src="docs/images/example/catch-me-up-searches.png" alt="The theme of the article, three suggested searches in editable fields, and the steps FlipShorts took"></td><td valign="top"><img src="docs/images/example/timeline-cards.png" alt="Three timeline cards from August 28 to November 6, each with a link to its source"></td></tr>
 </table>
+
+<table>
+<tr><th width="50%">Gemini says what is still missing</th><th width="50%">Each card says how it is connected</th></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/extra-searches-countdown.png" alt="A box titled Still unanswered with two questions, a search for each, the buttons Search now, Skip and Pause, and a countdown at 5"></td><td valign="top"><img src="docs/images/v1.9/story-labels.png" alt="Three timeline cards: one labelled Related, one that shows both the date it was added and what it is about, and one found by an extra search"></td></tr>
+</table>
+
+*Sample data. This part is new in v1.9.0 and has not been proven by a real run yet.*
 
 ### Kya bolti public?
 
@@ -67,17 +74,18 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 *This screenshot uses sample data.*
 
-<img src="docs/images/reader/settings.png" width="420" alt="The Settings panel with the Gemini key, model choice, Show Gemini's notes switch and TinyFish key">
+<img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel, with the switches Show Gemini's notes and Run extra searches without asking, both off, and the TinyFish key between them">
 
 | Setting | What it does |
 |---|---|
 | **Google AI Studio API key**, **TinyFish Search API key** | Kept only until Chrome restarts or the extension reloads. Saved keys are never shown again. |
 | **Gemini model** | Gemini 3.5 Flash-Lite (default), 3.6 Flash or 3.8 Flash. FlipShorts never switches models by itself. |
 | **Show Gemini's notes** | Shows a short note from Gemini on how it made your cards. Off by default. The default model often doesn't send one, and the tab says so. |
+| **Run extra searches without asking** | Sends the extra searches of **Catch me up since...** to TinyFish at once, without the 7-second countdown. Off by default. |
 
 ## Debug
 
-The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included.
+The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included. For **Catch me up since...**, Debug starts with [nine tests](AGENTIC_AI.md#nine-tests-in-every-run) of the timeline, such as whether each source is newer than the article.
 
 <img src="docs/images/example/debug-catch-me-up-1.png" width="420" alt="Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn">
 
@@ -93,8 +101,11 @@ If something fails, the message says what to do next. This one is from a test wi
 | Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
 | **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already returned the searches for this page | Nothing |
 | Select **Search with TinyFish** | Title, theme, searches, dates, and the titles and snippets TinyFish found | Your searches and the date range |
+| **Do nothing for 7 seconds** when Gemini suggests extra searches, or select **Search now** | The same, plus the new searches and results | **The extra searches**, up to 3, and the date range |
+| Select **Skip**, or close the reader while they wait | Nothing more | Nothing more |
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |
 
+- The countdown stops when you pause it or select a field, and holds while you can't see it. With **Run extra searches without asking** on, there is no countdown.
 - The page address, cookies and raw HTML are never sent to either service.
 - Opening **Catch me up since...** sends nothing if there is no Gemini key, no usable publication date, or the page looks private or confidential. The tab says which.
 - That private-page check is a safety net, not a guarantee, and only this tab has it. Use FlipShorts on public pages only.
@@ -104,20 +115,22 @@ If something fails, the message says what to do next. This one is from a test wi
 
 ## Limits
 
-- **AI can be wrong.** Cards can leave out or misstate details. In a [real run](AGENTIC_AI.md#what-the-checks-missed), one timeline card was older than the article and another was about a different story. FlipShorts now drops older pages that the article links to, but other mistakes can still happen. Read the sources when accuracy matters.
+- **AI can be wrong.** Cards can leave out or misstate details. In a [real run](AGENTIC_AI.md#what-the-checks-missed), one timeline card was older than the article and another claimed a connection that its source didn't make. FlipShorts now drops older pages that the article links to, and asks Gemini to check its own cards. Other mistakes can still happen. Read the sources when accuracy matters.
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Gemini's search suggestions haven't been measured.** They have been tried on one real article, and the tests use mocked answers.
+- **Gemini's search suggestions haven't been measured.** They have been tried on one real article. The review and the extra searches have only been tested with mocked answers.
 
 ## Develop and test
 
 The extension is plain JavaScript, CSS and SVG, with no build step and no packages to install. From the repository root, with a current Node.js and Chrome:
 
 ```sh
-node --test test-stream.mjs
+node --test test-stream.mjs test-replay.mjs
 node test-chrome.mjs
 ```
+
+`test-replay.mjs` repeats the mistakes found in a real run. To compare versions, run `node replay/compare-versions.mjs`, which writes [replay/RESULTS.md](replay/RESULTS.md).
 
 The Chrome test loads the extension in a throwaway profile, serves local pages and mocks both services, so no key is needed. If Chrome isn't in the default Windows location, set `FLIPSHORTS_CHROME` to its path.
 
@@ -126,7 +139,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 | Variable | What it tests |
 |---|---|
 | `FLIPSHORTS_WORKFLOWS` | Both tool loops, highlighting and replay |
-| `FLIPSHORTS_SEARCHES` | Theme, suggested searches, refinement and fallbacks |
+| `FLIPSHORTS_SEARCHES` | Theme, suggested searches, the review, the countdown and fallbacks |
 | `FLIPSHORTS_DEBUG` | Debug, messages, copying and Gemini's notes |
 | `FLIPSHORTS_COMMENT_SHAPES` | Comment detection on 16 page layouts, long comments and crowded pages |
 | `FLIPSHORTS_LINKED_COMMENTS` | Separate comments pages |
@@ -136,6 +149,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
 - [run-logs](run-logs/): complete logs of three real runs, one per tab
+- [replay/RESULTS.md](replay/RESULTS.md): the mistakes from a real run, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
 
