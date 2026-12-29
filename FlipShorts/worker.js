@@ -277,6 +277,11 @@ async function searchesAutomatic() {
   return (await chrome.storage.local.get('autoSearch')).autoSearch === true;
 }
 
+// On by default: Catch me up since... reads the source pages through TinyFish unless the reader turned that off.
+async function pagesRequested() {
+  return (await chrome.storage.local.get('sourcePages')).sourcePages !== false;
+}
+
 async function handle(message, sender) {
   const url = sender.url ? new URL(sender.url) : null;
   if (sender.id !== chrome.runtime.id || !url || sender.origin !== extensionOrigin) {
@@ -289,7 +294,7 @@ async function handle(message, sender) {
       return { error: 'Open settings from the FlipShorts reader or Chrome extension options.' };
     }
     const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
-    return { hasKey: Boolean(geminiKey), hasTinyFishKey: Boolean(tinyFishKey), model: await configuredModel(), notes: await notesRequested(), autoSearch: await searchesAutomatic() };
+    return { hasKey: Boolean(geminiKey), hasTinyFishKey: Boolean(tinyFishKey), model: await configuredModel(), notes: await notesRequested(), autoSearch: await searchesAutomatic(), sourcePages: await pagesRequested() };
   }
   const tabId = path === readerUrl && !url.search ? await launchedTab(url, sender) : null;
   if (tabId === null) {
@@ -517,7 +522,7 @@ chrome.runtime.onConnect.addListener((port) => {
         if (!current) throw Object.assign(new SummaryError('This run can no longer be continued. Start it again.'), { gone: true });
         if (!geminiKey || (kind === 'catchup' && !tinyFishKey)) throw new SummaryError('A key is missing. Add it in Settings, then select Try again.');
         await forget(tabId, kind);
-        post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes });
+        post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes, pages: waiting.state.pages });
         ({ state, ...result } = await (kind === 'catchup' ? continueFollowUp : continueComments)(waiting.state, { ...shared, automatic: await searchesAutomatic() }));
       } else if (kind === 'catchup') {
         if (message.ticket !== undefined) {
@@ -527,7 +532,7 @@ chrome.runtime.onConnect.addListener((port) => {
           if (!geminiKey || !tinyFishKey) throw new SummaryError('A key is missing. Add it in Settings, then select Search now.');
           const searches = approvedSearches(waiting.state, message.searches, [geminiKey, tinyFishKey], message.how);
           await forget(tabId, kind);
-          post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes });
+          post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes, pages: waiting.state.pages });
           ({ state, ...result } = await resumeFollowUp(waiting.state, { ...shared, searches, how: ['countdown', 'skipped'].includes(message.how) ? message.how : 'button',
             waitedMs: Math.max(0, Date.now() - waiting.since) }));
         }
@@ -536,9 +541,10 @@ chrome.runtime.onConnect.addListener((port) => {
         if (waiting) await forget(tabId, kind);
         const model = await configuredModel();
         const notes = await notesRequested();
-        post({ type: 'run', model, notes });
+        const pages = kind === 'catchup' ? await pagesRequested() : undefined;
+        post({ type: 'run', model, notes, pages });
         ({ state, ...result } = await runWorkflow({ ...shared, kind: message.kind, searches: message.searches, theme: message.theme, specifics: message.specifics,
-          questions: message.questions, covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
+          questions: message.questions, covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, pages, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
       }
       if (controller.signal.aborted || await launchedTab(url, sender) !== tabId ||
           snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) {

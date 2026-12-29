@@ -15,8 +15,8 @@ const tests = {
 };
 export const checkedBy = { code: 'Checked by code', gemini: 'Checked by Gemini', both: 'Checked by code, then Gemini', quote: 'Checked by Gemini, quotes checked by code' };
 
-export function newRecord({ since, today, links }) {
-  return { since, today, linksKnown: Array.isArray(links), proposed: 0, dated: 0, linked: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
+export function newRecord({ since, today, links, pages = false }) {
+  return { since, today, linksKnown: Array.isArray(links), pages: { on: pages, asked: 0, read: 0 }, redated: 0, proposed: 0, dated: 0, linked: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
     review: 'none', checked: [], settled: [], relabelled: [], flagged: {}, about: [], background: [], questions: [], unmatched: [], locked: false, gap: '' };
 }
 
@@ -27,21 +27,33 @@ const monthPattern = [...monthNames.flat(), 'Sept'].flatMap((name) => [name, nam
 const written = new RegExp(`\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthPattern})\\b\\.?,?\\s+(\\d{4})|(${monthPattern})\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*[-–]\\s*\\d{1,2})?,?\\s+(\\d{4})|(${monthPattern})\\b\\.?,?\\s+(\\d{4}))\\b`, 'g');
 const monthOf = (name) => String(monthNames.findIndex((names) => names.some((other) => other.toLowerCase().slice(0, 3) === name.toLowerCase().slice(0, 3))) + 1).padStart(2, '0');
 
-// The first date a source names that is on or before the article's, as it can be shown on a card. Dates without a year prove nothing.
-export function earlierDate(text, since) {
+function* namedDates(text) {
   for (const [, y, m, d, day1, month1, year1, month2, day2, year2, month3, year3] of text.matchAll(written)) {
     const month = m ?? monthOf(month1 ?? month2 ?? month3);
     const day = d ?? (day1 ?? day2)?.padStart(2, '0');
     const date = `${y ?? year1 ?? year2 ?? year3}-${month}-${day ?? '01'}`;
     const time = new Date(`${date}T00:00:00Z`);
-    if (!Number.isFinite(+time) || time.toISOString().slice(0, 10) !== date || date > since) continue;
+    if (Number.isFinite(+time) && time.toISOString().slice(0, 10) === date) yield { date, time, day };
+  }
+}
+
+// The first date a source names that is on or before the article's, as it can be shown on a card. Dates without a year prove nothing.
+export function earlierDate(text, since) {
+  for (const { date, time, day } of namedDates(text)) {
+    if (date > since) continue;
     return new Intl.DateTimeFormat('en', { year: 'numeric', month: day ? 'short' : 'long', ...(day ? { day: 'numeric' } : {}), timeZone: 'UTC' }).format(time);
   }
   return '';
 }
 
+// The day a page gives for its publication, in one of the forms that can only be read one way. Otherwise null.
+export function readableDate(value) {
+  if (typeof value !== 'string' || value.length > 60) return null;
+  return [...namedDates(value.replace(/^(\d{4}-\d{2}-\d{2})[T ].*$/, '$1'))].find(({ day }) => day)?.date ?? null;
+}
+
 const flat = (text) => fold(text).replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[[\]*_#]/g, '').replace(/\s+/g, ' ').trim();
-export const quotedIn = (quote, { title, snippet }) => typeof quote === 'string' && flat(quote).length >= 12 && [title, snippet].some((text) => flat(text).includes(flat(quote)));
+export const quotedIn = (quote, { title, snippet, page = [] }) => typeof quote === 'string' && flat(quote).length >= 12 && [title, snippet, ...page].some((text) => flat(text).includes(flat(quote)));
 
 // The last words of a snippet that stops in the middle of a sentence. A claim built on them guesses how the sentence went on.
 function cutPhrase(snippet) {
@@ -53,9 +65,9 @@ function cutPhrase(snippet) {
   return '';
 }
 // That phrase, if the card uses it and the source has it nowhere else in full.
-export function cutOffClaim(card, { title, snippet }) {
+export function cutOffClaim(card, { title, snippet, page = [] }) {
   const phrase = cutPhrase(snippet), find = flat(phrase);
-  return find && flat(`${card.heading} ${card.copy}`).includes(find) && !flat(title).includes(find) && flat(snippet).indexOf(find) === flat(snippet).lastIndexOf(find) ? phrase : '';
+  return find && flat(`${card.heading} ${card.copy}`).includes(find) && ![title, ...page].some((text) => flat(text).includes(find)) && flat(snippet).indexOf(find) === flat(snippet).lastIndexOf(find) ? phrase : '';
 }
 
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -129,7 +141,8 @@ export function testResults(record, cards = []) {
   return [
     record.unknown ? row('source', 'Fixed', `Left out ${plural(record.unknown, 'card')} with a source that was not in the selected results.`) : passed('source'),
     wrongDate.length ? row('newer', 'Failed', `The source date of ${named(wrongDate)} is outside the search window.`, wrongDate)
-      : record.dated ? row('newer', 'Fixed', `Left out ${plural(record.dated, 'result')} with no date, or a date outside the search window.`) : passed('newer'),
+      : record.dated || record.redated ? row('newer', 'Fixed', sentence(record.dated && `Left out ${plural(record.dated, 'result')} with no date, or a date outside the search window.`,
+        record.redated && `Used the page’s own date for ${plural(record.redated, 'source')}, because the search gave another.`)) : passed('newer'),
     !record.linksKnown ? row('linked', 'Not run', 'The article’s links could not be read.')
       : record.linked ? row('linked', 'Fixed', `Left out ${plural(record.linked, 'result')} that the article already links to.`) : passed('linked'),
     !record.claimed.length ? row('date', 'Not run', 'No card gave an event date.')

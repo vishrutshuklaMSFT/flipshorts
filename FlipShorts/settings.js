@@ -39,6 +39,8 @@ try {
   const notesStatus = form.querySelector('#notes-status');
   const autoSearch = tinyForm.querySelector('#auto-search');
   const autoSearchStatus = tinyForm.querySelector('#auto-search-status');
+  const sourcePages = tinyForm.querySelector('#source-pages');
+  const sourcePagesStatus = tinyForm.querySelector('#source-pages-status');
   let hasKey = config.hasKey;
   let hasTinyKey = config.hasTinyFishKey;
   let busy = false;
@@ -95,8 +97,9 @@ try {
   model.value = config.model;
   notes.checked = config.notes === true;
   autoSearch.checked = config.autoSearch === true;
+  sourcePages.checked = config.sourcePages !== false;
   // Like any switch these take effect at once, and they do not need a key.
-  for (const [control, name, status] of [[notes, 'geminiNotes', notesStatus], [autoSearch, 'autoSearch', autoSearchStatus]]) {
+  for (const [control, name, status] of [[notes, 'geminiNotes', notesStatus], [autoSearch, 'autoSearch', autoSearchStatus], [sourcePages, 'sourcePages', sourcePagesStatus]]) {
     control.addEventListener('change', async () => {
       const on = control.checked;
       try {

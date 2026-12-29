@@ -412,7 +412,7 @@ try {
       { heading: 'Council funds books', copy: 'The council approved funds for books.', keyword: 'Funding', sourceId: 'S2', story: 'same' },
       { heading: 'Unverified extra', copy: 'This card must not render.', keyword: 'Extra', sourceId: 'S9', story: 'same' }
     ];
-    await evaluate(worker, `globalThis.shortCalls=0;globalThis.themeCalls=0;globalThis.questionCalls=0;globalThis.workflowBodies=[];globalThis.searchCalls=[];globalThis.searchMode='good';globalThis.commentsMode='good';globalThis.shortCommentId='C1';
+    await evaluate(worker, `globalThis.shortCalls=0;globalThis.themeCalls=0;globalThis.questionCalls=0;globalThis.workflowBodies=[];globalThis.searchCalls=[];globalThis.pageCalls=[];globalThis.searchMode='good';globalThis.commentsMode='good';globalThis.shortCommentId='C1';
       globalThis.holdDraft=true;globalThis.releaseDraft=null;globalThis.fetch=async (url,options)=>{
       if (new URL(url).origin==='https://api.search.tinyfish.ai') {
         if(options.method!=='GET'||options.headers['X-API-Key']!=='fixture-tinyfish-secret'||options.headers['x-goog-api-key']||
@@ -427,6 +427,15 @@ try {
           {title:'New hours',snippet:'The library will offer evening hours.',date:'2026-09-26',url:'https://library.example.com/hours'}
         ];
         return Response.json({results:searchMode==='partial'?results.slice(0,1):results});
+      }
+      if (new URL(url).origin==='https://api.fetch.tinyfish.ai') {
+        const {urls,format}=JSON.parse(options.body);
+        if(options.method!=='POST'||options.headers['X-API-Key']!=='fixture-tinyfish-secret'||options.headers['x-goog-api-key']||format!=='markdown'||
+          options.redirect!=='error'||options.cache!=='no-store'||options.credentials!=='omit'||/utm_|secret/.test(options.body)) throw Error('TinyFetch contract');
+        pageCalls.push(urls);
+        return Response.json({results:urls.filter(n=>!n.includes('city.')).map(n=>({url:n,final_url:n,published_date:null,latency_ms:800,format:'markdown',text:n.includes('story')
+            ?'# Library opens\\n\\nThe reading room opened on September 10, 2026. The mayor <img src=x onerror=alert(1)> cut the ribbon.':'# New hours\\n\\nThe library will offer evening hours. They start in October.'})),
+          errors:urls.filter(n=>n.includes('city.')).map(n=>({url:n,error:'bot_blocked',status:403}))});
       }
       const request=JSON.parse(options.body);
       if(!url.startsWith('https://generativelanguage.googleapis.com/')||!url.includes(':streamGenerateContent')||
@@ -456,7 +465,7 @@ try {
         } else if (request.generationConfig.responseJsonSchema.properties.answers) {
           const {cards,sources,questions}=JSON.parse(request.contents[0].parts[0].text);
           parts=[{text:JSON.stringify({answers:questions.map(({id})=>({question:id,answeredBy:cards[0]?.id??''})),added:[],unused:[],
-            checks:cards.map(({id,story,source})=>({card:id,supported:true,quote:sources.find(n=>n.id===source).snippet,story,falseLink:false}))})}];
+            checks:cards.map(({id,story,source})=>({card:id,supported:true,quote:sources.filter(n=>n.id===source).map(n=>n.page?.[0].split('. ')[0]??n.snippet)[0],story,falseLink:false}))})}];
         } else {
           const isCatchup=JSON.parse(request.contents[0].parts[0].text).workflow==='catchup';
           const result=isCatchup ? {cards:${JSON.stringify(updates)}} :
@@ -633,6 +642,9 @@ try {
     assert.equal(context[0].earliestInclusive, '2026-09-05');
     assert.equal(context[1].sources.length, 3);
     assert.equal(context[2].selected.length, 3);
+    assert.deepEqual(await evaluate(worker, 'pageCalls'), [['https://public-source.com/story?q=exact', 'https://city.example.com/funding', 'https://library.example.com/hours']], 'one request for the chosen results');
+    assert.deepEqual(await evaluate(worker, `workflowBodies[3].contents.at(-1).parts[0].functionResponse.response.selected.map(n=>n.page?.[0]??null)`),
+      ['The reading room opened on September 10, 2026. The mayor cut the ribbon.', null, 'The library will offer evening hours. They start in October.'], 'page text without markup, and nothing for a page that was refused');
     const searchUrl = new URL(await evaluate(worker, 'searchCalls[0]'));
     assert.deepEqual([...searchUrl.searchParams.keys()], ['query', 'after_date', 'before_date', 'domain_type']);
     assert.equal(searchUrl.searchParams.get('query'), fixtureFocus);
@@ -1232,6 +1244,7 @@ try {
     await evaluate(worker, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret',tinyFishKey:'fixture-tinyfish-secret'});globalThis.requests=[];globalThis.mode='good';
       globalThis.fetch=async (url,options)=>{
         if(url.startsWith('https://api.search.tinyfish.ai')) return Response.json({results:[{title:'Library opens',snippet:'The reading room opened to residents.',date:'2026-10-20',url:'https://news.example.com/opening'}]});
+        if(url.startsWith('https://api.fetch.tinyfish.ai')) return new Response(null,{status:503});
         const q=JSON.parse(options.body);requests.push(q);
         if(mode==='quota') return Response.json({error:{}},{status:429});
         const offered=q.tools?.[0]?.functionDeclarations?.[0]?.name,turn=q.contents.filter(n=>n.role==='model').length;
@@ -1424,13 +1437,17 @@ try {
     // Requests wait for release() while hold is set, so that slow answers can be observed.
     let service = worker;
     const install = () => evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret',tinyFishKey:'fixture-tinyfish-secret'});
-      Object.assign(globalThis,{log:[],queries:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},about:${JSON.stringify(about)},gaps:false,unused:false,themeStatus:200,questionStatus:200,runCalls:0,usedKey:'',outage:{}});
+      Object.assign(globalThis,{log:[],queries:[],opened:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},about:${JSON.stringify(about)},gaps:false,unused:false,themeStatus:200,questionStatus:200,runCalls:0,usedKey:'',outage:{}});
       globalThis.release=()=>{hold=false;for(const go of waiting.splice(0)) go();};
       globalThis.fetch=async (url,options)=>{
         const gate=()=>new Promise((go,stop)=>{if(!hold) return go();waiting.push(go);options.signal?.addEventListener('abort',()=>{aborted++;stop(options.signal.reason)});});
         if(url.startsWith('https://api.search.tinyfish.ai')){
           const query=new URL(url).searchParams.get('query');queries.push(query);
           return Response.json({results:[0,1].map(i=>({title:query+' '+i,snippet:'A later report about it.',date:'2026-10-2'+i,url:'https://news.example.com/'+encodeURIComponent(query)+'/'+i}))});
+        }
+        if(url.startsWith('https://api.fetch.tinyfish.ai')){
+          const {urls}=JSON.parse(options.body);opened.push(urls);
+          return Response.json({results:urls.map(n=>({url:n,final_url:n,published_date:null,format:'markdown',text:'A later report about it. The council released a report on the depot.'})),errors:[]});
         }
         const q=JSON.parse(options.body),schema=q.generationConfig.responseJsonSchema?.properties??{},name=q.tools?.[0].functionDeclarations[0].name;
         const kind=schema.languageTag?'shorts':schema.theme?'theme':schema.candidates?'questions':'run';log.push(kind);bodies.push(q);await gate();
@@ -1532,8 +1549,10 @@ try {
     await first.click('.question-mark button');
     assert.equal(await first.read('document.activeElement.textContent'), 'Costs published', 'a mark leads to its card');
     assert.match(await first.text('.card-answers'), /^Answers: What will the reading room cost\? Did the depot pass/);
-    assert.deepEqual(await first.read(`[...document.querySelectorAll('.workflow-steps li')].map(n=>n.dataset.step)`), ['date', 'search', 'evidence', 'write', 'review']);
+    assert.deepEqual(await first.read(`[...document.querySelectorAll('.workflow-steps li')].map(n=>n.dataset.step)`), ['date', 'search', 'evidence', 'pages', 'write', 'review']);
     assert.deepEqual([await boxed(), await saved()], [false, 0]);
+    assert.deepEqual([await evaluate(service, 'opened.map(n=>n.length)'), await first.text('.workflow-steps [data-step=pages]')], [[1], 'TinyFish · Read 1 source page.'], 'only the result Gemini chose is opened');
+    assert.match(await first.text('.workflow-basis'), /^Cards use passages from 1 source page, and the titles and short extracts of search results\.$/);
 
     // A gap: the reader gets seven seconds, one announcement, and nothing is sent before they are over.
     await evaluate(service, 'gaps=true;queries.length=0');
@@ -1679,6 +1698,26 @@ try {
     await status('/^2 updates from 6 dated sources\\.$/', 'automatic run ends');
     assert.deepEqual([await first.read('boxes'), (await sent()).at(-1)], [0, 'reading room evening opening hours']);
     await evaluate(service, `chrome.storage.local.set({autoSearch:false});gaps=false`);
+
+    // Reading pages is on unless the reader turns it off. Then nothing is opened, and the choice outlasts the reader and the browser session.
+    const header = async () => { await first.click('#debug-toggle'); await first.read(`globalThis.copied=undefined`); await first.click('#debug-copy');
+      const text = await until(() => first.read('globalThis.copied'), 'run copied'); await first.click('#debug-toggle'); return text.match(/\nSource pages: (.+)\n/)?.[1]; };
+    assert.equal(await header(), 'On, 3 of 3 read');
+    await first.click('#gear');
+    await until(() => settings(first.session, `doc?.querySelector('#source-pages')?.checked===true`), 'reading pages is on by default');
+    await settings(first.session, `doc.querySelector('#source-pages').click()`);
+    await until(() => evaluate(service, `chrome.storage.local.get('sourcePages').then(v=>v.sourcePages===false)`), 'turned off');
+    await until(() => settings(first.session, `/Off for your next run/.test(doc.querySelector('#source-pages-status').textContent)`), 'and said so');
+    await first.click('#settings-close');
+    await evaluate(service, 'opened.length=0');
+    await first.click('#catchup-start');
+    await status('/^1 update from 4 dated sources\\.$/', 'run without pages ends');
+    assert.deepEqual([await evaluate(service, 'opened.length'), await header(), await first.read(`Boolean(document.querySelector('.workflow-steps [data-step=pages]'))`), /passages/.test(await first.text('.workflow-basis'))], [0, 'Off', false, false]);
+    await first.click('#gear');
+    await until(() => settings(first.session, `doc?.querySelector('#source-pages')?.checked===false`), 'the choice is remembered');
+    await settings(first.session, `doc.querySelector('#source-pages').click()`);
+    await until(() => evaluate(service, `chrome.storage.local.get('sourcePages').then(v=>v.sourcePages===true)`), 'turned on again');
+    await first.click('#settings-close');
 
     // A temporary failure is shown in amber, said once, and only that call is repeated.
     const outage = (value) => evaluate(service, `runCalls=0;queries.length=0;outage=${JSON.stringify(value)}`);
@@ -2206,7 +2245,7 @@ try {
     ['INPUT', 'password', 'Google AI Studio API key'], ['SELECT', 'select-one', 'Gemini model'],
     ['INPUT', 'checkbox', 'Show Gemini’s notes'],
     ['INPUT', 'password', 'TinyFish Search API key'],
-    ['INPUT', 'checkbox', 'Run extra searches without asking']
+    ['INPUT', 'checkbox', 'Run extra searches without asking'], ['INPUT', 'checkbox', 'Read source pages']
   ]);
   assert.equal(await settings(reader, `doc.activeElement.id === 'key' && doc.querySelector('#clear-key').disabled`), true);
   assert.equal(await settings(reader, 'doc.location.origin'), origin);

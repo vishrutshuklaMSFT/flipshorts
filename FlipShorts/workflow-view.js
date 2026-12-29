@@ -106,7 +106,7 @@ const descriptions = {
     title: 'What happened next?',
     help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for the first ones. Gemini writes a timeline from the dated results, and a separate review checks it and says which questions are answered.',
     action: 'Search with TinyFish',
-    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Comments are not sent. TinyFish gets only searches and dates, when you select Search. If questions are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
+    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Comments are not sent. TinyFish gets only searches and dates, when you select Search, and then the addresses of the results it should open. Parts of those pages go to Gemini. You can turn off reading pages in Settings. If questions are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
   },
   comments: {
     title: 'What are readers saying?',
@@ -117,8 +117,9 @@ const descriptions = {
 };
 
 const didNotFinish = ({ failedSearches }) => failedSearches ? ` ${failedSearches.length} ${failedSearches.length === 1 ? 'search' : 'searches'} did not finish: ${failedSearches.join('; ')}.` : '';
-const activityOrder = ['date', 'search', 'evidence', 'write', 'review', 'gap', 'read', 'more', 'recheck'];
+const activityOrder = ['date', 'search', 'evidence', 'pages', 'write', 'review', 'gap', 'morepages', 'read', 'more', 'recheck'];
 const answeredText = (questions) => questions.length ? ` ${questions.filter(({ answeredBy }) => answeredBy !== 'unanswered').length} of ${questions.length} ${questions.length === 1 ? 'question' : 'questions'} answered.` : '';
+const pagesText = (count) => `${count} source ${count === 1 ? 'page' : 'pages'}`;
 const cardsText = (count) => `${count} ${count === 1 ? 'card' : 'cards'}`;
 
 function activityText({ stage, data }) {
@@ -130,6 +131,10 @@ function activityText({ stage, data }) {
     case 'search-error': return 'TinyFish · Web search did not finish.';
     case 'evidence-start': return 'FlipShorts · Checking source dates and references…';
     case 'evidence-done': return `FlipShorts · Checked ${data.output.selected.length} selected ${data.output.selected.length === 1 ? 'source' : 'sources'}.`;
+    case 'pages-start':
+    case 'morepages-start': return `TinyFish · Reading ${pagesText(data.count)}…`;
+    case 'pages-done':
+    case 'morepages-done': return data.read === data.of ? `TinyFish · Read ${pagesText(data.read)}.` : `TinyFish · Read ${data.read} of ${pagesText(data.of)}. For the rest, the search results are used.`;
     case 'write-start': return 'Gemini · Writing the timeline from the checked sources…';
     case 'write-done': return `FlipShorts · Validated ${data.retainedCards} timeline ${data.retainedCards === 1 ? 'card' : 'cards'}.`;
     case 'review-start': return 'Reviewer · Checking the cards against their sources and the questions…';
@@ -460,7 +465,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const tests = kind === 'catchup' ? createTests(debugGroup) : undefined;
     const about = (text) => showMessage(add(debugGroup, 'p'), 'info', text);
     about('Action trace for the latest run in this tab. Gemini’s full thinking and opaque provider metadata are not displayed. USD estimates are Standard text list prices, not actual charges.');
-    if (kind === 'catchup') about('TinyFish handles web search. Gemini coordinates the tools and writes the timeline. This trace shows the theme call, each search, retained TinyFish results, and Gemini model output. It omits API keys and TinyFish’s raw error body. Replay makes no requests.');
+    if (kind === 'catchup') about('TinyFish handles web search. Gemini coordinates the tools and writes the timeline. This trace shows the theme call, each search, retained TinyFish results, which source pages were read, and Gemini model output. It omits API keys and TinyFish’s raw error body. Replay makes no requests.');
     const debugStatus = add(debugGroup, 'p');
     showMessage(debugStatus, 'info', 'No workflow run yet.');
     const debugTime = add(debugGroup, 'p');
@@ -630,7 +635,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   function showBasis(view) {
     const { record: basis } = view.fresh ? view : view.savedResult ?? view;
     const removed = basis?.settled.filter(({ how }) => how === 'removed').length ?? 0;
-    view.basis.textContent = `Cards use the titles and short extracts of search results.${removed ? ` ${removed} ${removed === 1 ? 'result was' : 'results were'} left out because ${removed === 1 ? 'it' : 'they'} could not be confirmed.` : ''}`;
+    view.basis.textContent = `Cards use ${basis?.pages?.read ? `passages from ${pagesText(basis.pages.read)}, and ` : ''}the titles and short extracts of search results.${removed ? ` ${removed} ${removed === 1 ? 'result was' : 'results were'} left out because ${removed === 1 ? 'it' : 'they'} could not be confirmed.` : ''}`;
   }
   // The run is over. With a timeline on screen the questions fold to one line and everything else goes to the end.
   function settleView(view, failed) {
@@ -783,6 +788,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           view.requested = event.notes === true;
           view.info.model = event.model;
           view.info.notes = view.requested;
+          if (view.editor) view.info.readsPages = event.pages === true;
           showMessage(view.debugNotes, 'info', view.requested ? '' : notesOff);
         } else if (event.type === 'trace') {
           trace(view, event);
@@ -868,6 +874,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   select('shorts');
   function exportRun(view, kind) {
     if (!view.info) return null;
+    const { on, asked: opened, read } = view.record?.pages ?? { on: view.info.readsPages };
     let usage = {}, cost = 0, automatic = 0, asked = 0;
     for (const { event: { data, stage } } of view.trace.steps) {
       if (stage === 'retry-start') automatic++;
@@ -877,7 +884,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       cost += data.estimatedUsd === null ? NaN : data.estimatedUsd * 1e9;
     }
     return runText({ tab: tabNames[kind], ...view.info, started: view.info.startedAt, usage, cost: Object.keys(usage).length ? cost : NaN,
-      steps: view.trace.export(), dropped: view.trace.dropped, retries: [automatic && `${automatic} automatic`, asked && `${asked} with Try again`].filter(Boolean).join(', ') || 'None', tests: view.record ? testsText(testResults(view.record, view.cards)) : '' });
+      steps: view.trace.export(), dropped: view.trace.dropped, retries: [automatic && `${automatic} automatic`, asked && `${asked} with Try again`].filter(Boolean).join(', ') || 'None',
+      pages: on === undefined ? '' : !on ? 'Off' : opened ? `On, ${read} of ${opened} read` : 'On, none opened', tests: view.record ? testsText(testResults(view.record, view.cards)) : '' });
   }
   return { get selected() { return selected; }, debugRun() {
     const kind = selected;

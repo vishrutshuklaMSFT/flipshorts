@@ -150,7 +150,7 @@ export function publicSource(value) {
 }
 
 // A page the article already links to. Unlike the duplicate check, this keeps ?v= and ?id= pages of one site apart.
-function linkedPage(url, links) {
+export function linkedPage(url, links) {
   const query = ({ searchParams }) => [...searchParams].filter(([name]) => !/^(?:_.+|utm_.+|ref|source|src|cmp|cmpid|ncid|smid|fbclid|gclid|mc_cid|mc_eid)$/i.test(name))
     .map(([name, value]) => `${name}=${value}`).sort().join('&');
   const picksPage = (text) => /(?:^|&)(?:v|p|id|\w*_?id|t|q|page|post|story|article)=/i.test(text);
@@ -162,7 +162,7 @@ function linkedPage(url, links) {
   });
 }
 
-function sourceIdentity(url) {
+export function sourceIdentity(url) {
   return url.hostname.replace(/^www\.|\.$/g, '') + url.pathname.replace(/\/$/, '');
 }
 

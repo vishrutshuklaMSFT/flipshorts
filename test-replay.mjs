@@ -64,6 +64,6 @@ test('without a review, the cards that pass the code checks stay and Gemini’s 
 });
 
 test('no prompt mentions anything from this article', () => {
-  const prompts = [themePrompt, questionsPrompt, followup.timelinePrompt, ...[{}, { locked: false }, { again: true }].map(followup.reviewerPrompt)].join(' ');
+  const prompts = [themePrompt, questionsPrompt, ...[{}, { pages: true }].map(followup.timelinePrompt), ...[{}, { locked: false }, { again: true }, { pages: true }].map(followup.reviewerPrompt)].join(' ');
   assert.doesNotMatch(prompts, /openai|hugging|california|lawsuit|legal|regulat|EIM1|swarm|exploit|tailscale|elastic|sandbox|benchmark/i);
 });

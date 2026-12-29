@@ -30,7 +30,7 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, and Gemini writes a dated timeline where every card links to its source. A separate review then checks the cards. One that it can't confirm is corrected, replaced by a quote from its source, or left out. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
+**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then checks the cards. One that it can't confirm is corrected, replaced by a quote from its source, or left out. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
 
 <table>
 <tr><th width="50%">Your questions, before the search</th><th width="50%">The timeline, with the questions folded to one line</th></tr>
@@ -69,7 +69,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 *This screenshot uses sample data.*
 
-<img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel, with the switches Show Gemini's notes and Run extra searches without asking, both off, and the TinyFish key between them">
+<img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel: the TinyFish key, the switch Run extra searches without asking, which is off, and the switch Read source pages, which is on">
 
 | Setting | What it does |
 |---|---|
@@ -77,6 +77,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 | **Gemini model** | Gemini 3.5 Flash-Lite (default), 3.6 Flash or 3.8 Flash. FlipShorts never switches models by itself. |
 | **Show Gemini's notes** | Shows a short note from Gemini on how it made your cards. Off by default. The default model often doesn't send one, and the tab says so. |
 | **Run extra searches without asking** | Sends the extra searches of **Catch me up since...** to TinyFish at once, without the 7-second countdown. Off by default. |
+| **Read source pages** | Opens the pages behind the search results of **Catch me up since...**, so its cards rest on more than short extracts. TinyFish gets the addresses of those pages, and Gemini gets parts of their text. On by default. Off, only the search results are used. |
 
 ## Debug
 
@@ -97,15 +98,16 @@ If something else fails, the message says what to do next. This one is from a te
 | Open FlipShorts, or change the visual style | Nothing | Nothing |
 | Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
 | **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already sent them. Then a small second request with the title, date, theme, names and main facts, to get the questions. | Nothing |
-| Select **Search with TinyFish** | Title, theme, questions, searches, dates, the titles and snippets TinyFish found, and a short list of facts the article already covers | Your searches and the date range |
-| **Do nothing for 7 seconds** when questions are still open, or select **Search now** | The same, plus the new searches and results | **The extra searches**, up to 3, and the date range |
+| Select **Search with TinyFish** | Title, theme, questions, searches, dates, the titles and snippets TinyFish found, parts of the source pages, and a short list of facts the article already covers | Your searches and the date range, then the web addresses of the results to open |
+| **Do nothing for 7 seconds** when questions are still open, or select **Search now** | The same, plus the new searches, results and parts of their pages | **The extra searches**, up to 3, and the date range, then the addresses of the new results to open |
 | Select **Skip** while they wait | Nothing more, unless a result that was already found gets a card | Nothing more |
 | Close the reader while they wait | Nothing more | Nothing more |
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |
 
 - The countdown stops when you pause it or select a field, and holds while you can't see it. With **Run extra searches without asking** on, there is no countdown.
-- When a Gemini call is repeated, by itself or with **Try again**, the same text goes to Gemini again. Searches that already ran aren't sent again.
-- The page address, cookies and raw HTML are never sent to either service.
+- With **Read source pages** off, TinyFish gets no addresses and Gemini gets no text from source pages.
+- When a Gemini call is repeated, by itself or with **Try again**, the same text goes to Gemini again. Searches that already ran and pages that were already read aren't sent again.
+- The address of the article you are reading, cookies and raw HTML are never sent to either service.
 - Opening **Catch me up since...** sends nothing if there is no Gemini key, no usable publication date, or the page looks private or confidential. The tab says which.
 - That private-page check is a safety net, not a guarantee, and only this tab has it. Use FlipShorts on public pages only.
 - Each key is sent only to its own service, in a request header.
@@ -118,7 +120,8 @@ If something else fails, the message says what to do next. This one is from a te
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Gemini's search suggestions haven't been measured.** They have been tried on one real article. The questions and the new review have only been tested with mocked answers.
+- **Gemini's search suggestions haven't been measured.** They have been tried on one real article.
+- **Reading source pages is new.** It has only been tested with mocked answers from TinyFish. Some sites refuse automated readers. For those, the short search extract is used, and Debug says so.
 
 ## Develop and test
 

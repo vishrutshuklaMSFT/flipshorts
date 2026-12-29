@@ -49,10 +49,16 @@
         <p class="hint" id="auto-search-hint">If questions are still open after the first cards of Catch me up, up to 3 more searches follow. Off: you get 7 seconds to pause, edit or skip them. On: they go to TinyFish at once.</p>
         <p class="settings-feedback" id="auto-search-status" role="status"></p>
       </div>
+      <div class="settings-switch">
+        <label for="source-pages">Read source pages</label>
+        <input id="source-pages" type="checkbox" role="switch" aria-describedby="source-pages-hint">
+        <p class="hint" id="source-pages-hint">Opens the pages behind the search results of Catch me up, instead of using only short extracts. TinyFish gets their addresses, and Gemini gets parts of their text.</p>
+        <p class="settings-feedback" id="source-pages-status" role="status"></p>
+      </div>
     </form></template>
     <p class="settings-feedback" id="settings-status" role="status">Checking settings…</p>
     <p class="hint settings-standalone">Create a key in <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. FlipShorts sends an article’s text to Google when you summarize it or open the Catch me up since... tab, and comments when you summarize them. Use public pages and see the <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>.</p>
-    <p class="hint settings-standalone">Create a TinyFish key in the <a href="https://agent.tinyfish.ai/api-keys" target="_blank" rel="noopener noreferrer">TinyFish dashboard</a>. TinyFish gets the searches and dates of Catch me up since..., including up to 3 extra searches that run after 7 seconds unless you pause or skip them.</p>
+    <p class="hint settings-standalone">Create a TinyFish key in the <a href="https://agent.tinyfish.ai/api-keys" target="_blank" rel="noopener noreferrer">TinyFish dashboard</a>. TinyFish gets the searches and dates of Catch me up since..., including up to 3 extra searches that run after 7 seconds unless you pause or skip them. While Read source pages is on, it also gets the addresses of the results to open.</p>
     <a class="settings-standalone" href="reader.html">Try the bundled offline sample (no key)</a>
   </main>
 </body>

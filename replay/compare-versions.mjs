@@ -9,7 +9,7 @@ import { cases, replay, runs } from './cases.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 1 << 26 });
-const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30'], ['1.9.2', 'f5405ea'], ['1.9.3', 'dc047bb']];
+const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30'], ['1.9.2', 'f5405ea'], ['1.9.3', 'dc047bb'], ['1.9.4', 'ac36c2c']];
 const temporary = mkdtempSync(join(tmpdir(), 'flipshorts-replay-'));
 
 async function load(folder) {
@@ -86,6 +86,8 @@ ${tables.third}
 - **Fixed only if Gemini finds it in the review**: the review is scripted. It proves that FlipShorts acts on a review that names the problem, not that Gemini would name it.
 - **Not caught**: this version has no step that could catch it.
 - **Kept**: a card without a known problem that no check changed or marked, with and without the scripted review.
+
+The logs hold no source pages, so 1.9.5 runs here as it does when no page can be read or **Read source pages** is off.
 
 Only a real run can show what Gemini does. Search results and cards come from the complete logs of [the first run](../run-logs/catch-me-up-since.txt), [the second](../run-logs/catch-me-up-since-v1.9.1.txt) and [the third](../run-logs/catch-me-up-since-v1.9.2.txt). The lawsuit’s title and description were taken from [its page](https://www.technology.org/2026/11/17/california-sues-openai-ai-agents-hugging-face-attack-bonta/), because the first two runs did not find it.
 `);
