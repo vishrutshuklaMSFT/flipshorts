@@ -22,7 +22,7 @@ export function createNote(parent) {
       body.replaceChildren();
       for (const { turn, text, cut } of sent) {
         const note = add(body, 'p');
-        if (turn && sent.length > 1) add(note, 'strong', `Turn ${turn} `);
+        if (turn && sent.length > 1) add(note, 'strong', `${typeof turn === 'number' ? `Turn ${turn}` : turn} `);
         note.append(text);
         if (cut) add(body, 'p', 'This note was longer. FlipShorts shows its first 20,000 characters.', 'hint');
       }

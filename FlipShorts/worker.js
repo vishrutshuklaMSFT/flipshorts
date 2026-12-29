@@ -504,10 +504,10 @@ chrome.runtime.onConnect.addListener((port) => {
             throw new SummaryError('These searches are no longer available. Select Run again.');
           }
           if (!geminiKey || !tinyFishKey) throw new SummaryError('A key is missing. Add it in Settings, then select Search now.');
-          const searches = approvedSearches(waiting.state, message.searches, [geminiKey, tinyFishKey]);
+          const searches = approvedSearches(waiting.state, message.searches, [geminiKey, tinyFishKey], message.how);
           await forget(tabId);
           post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes });
-          result = await resumeFollowUp(waiting.state, { ...shared, searches, how: message.how === 'countdown' ? 'countdown' : 'button',
+          result = await resumeFollowUp(waiting.state, { ...shared, searches, how: ['countdown', 'skipped'].includes(message.how) ? message.how : 'button',
             waitedMs: Math.max(0, Date.now() - waiting.since) });
         } else if (waiting) await forget(tabId);
       }
@@ -516,7 +516,7 @@ chrome.runtime.onConnect.addListener((port) => {
         const notes = await notesRequested();
         post({ type: 'run', model, notes });
         ({ state, ...result } = await runWorkflow({ ...shared, kind: message.kind, searches: message.searches, theme: message.theme, specifics: message.specifics,
-          covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
+          questions: message.questions, covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
       }
       if (controller.signal.aborted || await launchedTab(url, sender) !== tabId ||
           snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) {

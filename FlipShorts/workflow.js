@@ -70,7 +70,7 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
   const contents = [{ role: 'user', parts: [{ text: JSON.stringify(sanitized({ title: article.title, ...(article.subtitle ? { subtitle: article.subtitle } : {}),
     published: article.date, text: article.text }, secrets)) }] }];
   let problem = 'Gemini’s suggestions could not be used.';
-  let covered = [];
+  let covered = [], questions = [];
   try {
     for (const attempt of [1, 2]) {
       const { content, text } = await turn({ model, key, signal, fetcher, contents, instructions: searchPrompt, schema: followUpSchema, trace, number: attempt,
@@ -79,13 +79,14 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
       let answer;
       // An answer with nothing usable is asked for once more. A missing or broken list of covered points alone is not.
       try { answer = JSON.parse(text); } catch { answer = parseBeforeCovered(text); }
-      const { theme, specifics, searches, rejected, covered: points, coveredRejected } = checkFollowUp(answer, article, secrets);
+      const { theme, specifics, questions: asked, searches, rejected, covered: points, coveredRejected } = checkFollowUp(answer, article, secrets);
       if (points.length) covered = points;
-      trace('plugin', 'FlipShorts', 'Search check', { theme: theme || null, specifics, usable: searches, rejected,
+      if (asked.length) questions = asked;
+      trace('plugin', 'FlipShorts', 'Question check', { theme: theme || null, specifics, questions: asked, rejected,
         alreadyInArticle: points, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}) });
-      if (searches.length && (theme || attempt === 2)) return { theme, specifics, searches, covered };
+      if (searches.length && (theme || attempt === 2)) return { theme, specifics, questions, searches, covered };
       contents.push(content, { role: 'user', parts: [{ text: JSON.stringify({ problem: 'FlipShorts could not use this answer. Return a new one that follows every rule.',
-        rejected: rejected.length ? rejected : 'The answer had no usable searches.', ...(theme ? {} : { theme: 'missing, too long or a copy of the headline' }) }) }] });
+        rejected: rejected.length ? rejected : 'The answer had no usable questions with searches.', ...(theme ? {} : { theme: 'missing, too long or a copy of the headline' }) }) }] });
     }
   } catch (error) {
     if (outerSignal.aborted) throw canceled();
@@ -94,7 +95,7 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
   }
   const guess = articleSearchFocus(article, secrets);
   trace('plugin', 'FlipShorts', 'On-device guess used instead', { guess: guess || null, reason: problem });
-  return { theme: '', specifics: [], searches: guess ? [guess] : [], covered, guess: true, problem };
+  return { theme: '', specifics: [], questions, searches: guess ? [guess] : [], covered, guess: true, problem };
 }
 
 export function runWorkflow({ kind, ...options }) {

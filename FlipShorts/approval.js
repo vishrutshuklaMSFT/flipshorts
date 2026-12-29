@@ -64,7 +64,7 @@ export function createApproval(parent, { watching, approve, skip }) {
   box.addEventListener('focusin', () => { if (timer) pause(); });
 
   return {
-    open(offered) {
+    open(offered, unused = 0) {
       stop();
       list.replaceChildren();
       for (const { id, question, search } of offered) {
@@ -93,7 +93,7 @@ export function createApproval(parent, { watching, approve, skip }) {
       hold.textContent = 'Pause';
       box.hidden = clock.hidden = false;
       number.textContent = waitSeconds;
-      showMessage(status, 'info', `FlipShorts sends ${offered.length === 1 ? 'this search' : `these ${offered.length} searches`} to TinyFish in ${waitSeconds} seconds. Pause, edit or skip to stop that.`);
+      showMessage(status, 'info', `FlipShorts sends ${offered.length === 1 ? 'this search' : `these ${offered.length} searches`} to TinyFish in ${waitSeconds} seconds. Pause, edit or skip to stop that.${unused ? ` ${unused} ${unused === 1 ? 'result' : 'results'} already found will get a card either way.` : ''}`);
       left = waitSeconds * 1000;
       last = performance.now();
       timer = setInterval(tick, 100);

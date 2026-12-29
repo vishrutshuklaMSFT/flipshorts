@@ -224,7 +224,7 @@ export class DeckStream {
     try {
       deck = JSON.parse(this.#settled ? `${this.#text.slice(0, this.#cardsEnd)}}` : this.#text);
       if (this.#settled) {
-        // A broken followUp leaves the cards as they are, and a broken list at its end leaves the theme and searches.
+        // A broken followUp leaves the cards as they are, and a broken list at its end leaves the theme and questions.
         try { ({ followUp } = JSON.parse(this.#text)); } catch { followUp = parseBeforeCovered(this.#text, 2)?.followUp; }
       } else if (deck && typeof deck === 'object') {
         // It is checked apart from the cards, also when a card already failed.

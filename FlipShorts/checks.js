@@ -1,3 +1,5 @@
+import { fold, subjectWord } from './tinysearch.js';
+
 // The nine tests of a Catch me up run. The run records what happened, and testResults() turns that into what Debug shows.
 // A test that had nothing to look at, or whose check did not finish, is "Not run". It is never shown as passed.
 const tests = {
@@ -6,17 +8,17 @@ const tests = {
   linked: ['Source is not already in the article', 'The article does not link to the source, so it is not old news.', 'code'],
   date: ['Event date is quoted in the source', 'A card shows an event date only if its source states that date in full.', 'code'],
   repeat: ['No repeats', 'No source or heading is used twice.', 'code'],
-  claims: ['Names and claims match the source', 'Every name and claim on a card is in the title or snippet of its source.', 'gemini'],
+  claims: ['Names and claims match the source', 'Every name and claim on a card is in the title or snippet of its source. Gemini has to quote it, and code looks the quote up.', 'quote'],
   story: ['Same story or related', 'Each card says which it is, and does not claim a link that its source does not make.', 'gemini'],
-  questions: ['Important questions are answered', 'What a reader would still want to know has a card.', 'gemini'],
+  questions: ['Important questions are answered', 'Every question written before the search has a card that answers it.', 'gemini'],
   earlier: ['Source is not about an earlier event', 'A source that names a date on or before the article’s is checked for what it is really about.', 'both']
 };
-export const checkedBy = { code: 'Checked by code', gemini: 'Checked by Gemini', both: 'Checked by code, then Gemini' };
+export const checkedBy = { code: 'Checked by code', gemini: 'Checked by Gemini', both: 'Checked by code, then Gemini', quote: 'Checked by Gemini, quotes checked by code' };
 
 export function newRecord({ since, today, links }) {
   return { since, today, linksKnown: Array.isArray(links), proposed: 0, dated: 0, linked: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
     review: 'none', checked: [], corrected: { claims: [], story: [] }, open: { claims: [], story: [] }, relabelled: [],
-    flagged: {}, about: [], background: [], questions: [], complete: false, gap: '' };
+    unsure: {}, cut: {}, flagged: {}, about: [], background: [], questions: [], locked: false, gap: '' };
 }
 
 const monthNames = Array.from({ length: 12 }, (_, month) => ['long', 'short'].map((style) =>
@@ -37,6 +39,24 @@ export function earlierDate(text, since) {
     return new Intl.DateTimeFormat('en', { year: 'numeric', month: day ? 'short' : 'long', ...(day ? { day: 'numeric' } : {}), timeZone: 'UTC' }).format(time);
   }
   return '';
+}
+
+const flat = (text) => fold(text).replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[[\]*_#]/g, '').replace(/\s+/g, ' ').trim();
+export const quotedIn = (quote, { title, snippet }) => typeof quote === 'string' && flat(quote).length >= 12 && [title, snippet].some((text) => flat(text).includes(flat(quote)));
+
+// The last words of a snippet that stops in the middle of a sentence. A claim built on them guesses how the sentence went on.
+function cutPhrase(snippet) {
+  const words = snippet.split(/[.!?…。！？]["'”’)\]]*(?=\s|$)/u).at(-1).replace(/[[\]*_#"“”()]/g, ' ').split(/\s+/).filter(Boolean);
+  for (let count = 2; count <= Math.min(4, words.length); count++) {
+    const phrase = words.slice(-count);
+    if (phrase.filter((word) => subjectWord(word.replace(/[,;:]+$/, ''))).length >= 2) return phrase.join(' ').replace(/[,;:]+$/, '');
+  }
+  return '';
+}
+// That phrase, if the card uses it and the source has it nowhere else in full.
+export function cutOffClaim(card, { title, snippet }) {
+  const phrase = cutPhrase(snippet), find = flat(phrase);
+  return find && flat(`${card.heading} ${card.copy}`).includes(find) && !flat(title).includes(find) && flat(snippet).indexOf(find) === flat(snippet).lastIndexOf(find) ? phrase : '';
 }
 
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -61,28 +81,33 @@ export function testResults(record, cards = []) {
     if (!reviewed) return row(kind, 'Not run', noReview[record.review]);
     const { [kind]: open } = record.open, { [kind]: fixed } = record.corrected;
     const relabelled = kind === 'story' ? record.relabelled : [];
+    const doubtful = (reason) => kind === 'claims' ? Object.keys(record.unsure).filter((id) => record.unsure[id] === reason) : [];
+    const quote = doubtful('quote'), cut = doubtful('cut');
     const action = sentence(open.length && `Gemini found a problem on ${named(open)} but gave no correction that FlipShorts could use. FlipShorts kept and marked it.`,
       fixed.length && `Replaced ${named(fixed)} with Gemini’s correction.`, relabelled.length && `Changed the label on ${named(relabelled)}.`,
+      quote.length && `Gemini gave no quote for ${named(quote)} that is really in the source.`,
+      cut.length && `The source stops in the middle of a sentence that ${named(cut)} ${cut.length === 1 ? 'relies' : 'rely'} on.`,
       unchecked.length && `Gemini did not check ${named(unchecked)}.`);
-    return row(kind, open.length ? 'Failed' : unchecked.length ? 'Warning' : action ? 'Fixed' : 'Passed', sentence(action || fine, extra),
-      [...new Set([...open, ...fixed, ...relabelled, ...unchecked])]);
+    return row(kind, open.length ? 'Failed' : unchecked.length || quote.length || cut.length ? 'Warning' : action ? 'Fixed' : 'Passed', sentence(action || fine, extra),
+      [...new Set([...open, ...fixed, ...relabelled, ...quote, ...cut, ...unchecked])]);
   }
 
+  // A question counts as answered only if its card holds up. Anything missing or doubtful keeps the test from passing.
   function questions() {
     if (!reviewed) return row('questions', 'Not run', noReview[record.review]);
-    if (!record.questions.length) return row('questions', 'Not run', 'Gemini listed no questions.');
-    const open = record.questions.filter(({ answeredBy }) => !answeredBy);
-    const found = record.questions.filter(({ answeredBy, late }) => answeredBy && late);
-    const list = open.map(({ question }) => `“${question}”`).join(' ');
-    if (!open.length || record.complete) {
-      return row('questions', found.length ? 'Fixed' : 'Passed', sentence(found.length ? `The extra searches answered ${plural(found.length, 'question')}.`
-        : `Gemini listed ${plural(record.questions.length, 'question')} and found nothing important missing.`, open.length && `Left open as less important: ${list}`),
-      found.map(({ answeredBy }) => answeredBy));
-    }
-    return row('questions', 'Warning', sentence(found.length && `The extra searches answered ${plural(found.length, 'question')}.`,
-      `Still open: ${list}`, { waiting: 'Waiting for you before searching again.', skipped: 'You skipped the extra searches.', canceled: 'The extra searches were canceled.',
-        failed: 'The extra searches did not finish.', unchecked: 'Gemini did not finish checking the new cards against it.', ran: 'The extra searches did not answer it.', none: 'Gemini suggested no search that FlipShorts could use.' }[record.gap]),
-    found.map(({ answeredBy }) => answeredBy));
+    const { questions: list, locked, gap } = record;
+    if (!list.length) return row('questions', 'Not run', 'There were no questions to check.');
+    const quoted = (items) => items.map(({ question }) => `“${question}”`).join(' ');
+    const open = list.filter(({ answeredBy }) => !answeredBy), answered = list.filter(({ answeredBy }) => answeredBy);
+    const weak = answered.filter(({ answeredBy }) => cards.find(({ id }) => id === answeredBy)?.problem);
+    const late = answered.filter(({ late: added }) => added).length;
+    const cardIds = answered.map(({ answeredBy }) => answeredBy);
+    const counted = `${answered.length} of ${plural(list.length, 'question')} answered${late ? `, ${late} of them by cards added after the review` : ''}.`;
+    if (!open.length && !weak.length && locked) return row('questions', 'Passed', counted, cardIds);
+    return row('questions', 'Warning', sentence(counted, weak.length && `Answered only by a card that is in doubt: ${quoted(weak)}`, open.length && `Still open: ${quoted(open)}`,
+      open.length && { waiting: 'Waiting for you before searching again.', skipped: 'You skipped the extra searches.', canceled: 'The extra searches were canceled.',
+        failed: 'The extra searches did not finish.', unchecked: 'Gemini did not finish checking the new cards.', ran: 'The extra searches did not answer it.' }[gap],
+      !locked && 'No questions were written before the search, so Gemini chose these when it already knew the cards.'), cardIds);
   }
 
   function earlier() {

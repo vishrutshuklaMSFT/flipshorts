@@ -53,7 +53,19 @@
 .search-theme-label { display: block; margin-bottom: 2px; color: var(--cp-accent); font: 700 .69rem Consolas, monospace; letter-spacing: .05em; text-transform: uppercase; }
 .search-list { list-style: none; margin: 10px 0 0; padding: 0; }
 .search-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; margin-top: 8px; }
-.search-list label { grid-column: 1 / -1; font-size: 12px; font-weight: 650; }
+.search-list label { grid-column: 1 / -1; font-size: 13px; font-weight: 650; line-height: 1.35; }
+.question-mark { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--cp-text-muted); }
+.question-mark::before { content: "○ " / ""; font-weight: 700; }
+.question-mark[data-state="answered"]::before { content: "✓ " / ""; color: var(--cp-saved-fg); }
+.question-mark[data-state="doubt"]::before { content: "! " / ""; color: var(--cp-notice-text); }
+.app .question-mark button { min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--cp-link); font-size: 12px; font-weight: 650; text-decoration: underline; }
+.later-questions { margin-top: 12px; }
+.later-title { color: var(--cp-text-muted); font-size: 12px; font-weight: 650; }
+.later-questions ol { margin: 0; padding: 0; list-style: none; }
+.later-questions li { margin-top: 8px; font-size: 13px; font-weight: 650; line-height: 1.35; }
+.later-questions li > span { display: block; }
+.later-questions .hint { font-weight: 400; }
+.card-answers { color: var(--cp-text-muted); font-size: 12.5px; font-weight: 600; }
 .search-list textarea {
   field-sizing: content;
   resize: none;

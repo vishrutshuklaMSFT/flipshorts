@@ -71,8 +71,9 @@ export function renderWorkflow(target, kind, result, highlight) {
     const copy = add(item, 'p', card.copy);
     copy.dir = 'auto';
     if (card.problem) {
-      showMessage(add(item, 'p'), 'notice', card.problem === 'claims' ? 'Gemini could not match every claim here to the source. Check the source first.'
-        : 'The source does not say how this connects to the article.');
+      showMessage(add(item, 'p'), 'notice', { claims: 'Gemini could not match every claim here to the source. Check the source first.',
+        story: 'The source does not say how this connects to the article.', quote: 'Gemini could not back this card with a real quote from the source. Check the source first.',
+        cut: 'This card relies on a sentence that the search result cuts off. Check the source first.' }[card.problem]);
     }
     if (timeline) {
       const source = publicSource(card.url);
@@ -82,7 +83,9 @@ export function renderWorkflow(target, kind, result, highlight) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
       }
-      add(item, 'span', ` · Source published: ${dateLabel(card.sourceDate)}${card.added ? ' · Found by an extra search' : ''}`, 'hint');
+      add(item, 'span', ` · Source published: ${dateLabel(card.sourceDate)}${card.added ? card.added === 'search' ? ' · Found by an extra search' : ' · Added after the review' : ''}`, 'hint');
+      const answers = (result.record?.questions ?? []).filter(({ answeredBy }) => answeredBy === card.id);
+      if (answers.length) add(item, 'p', `Answers: ${answers.map(({ question }) => question).join(' ')}`, 'card-answers').dir = 'auto';
     }
     if (linked.length) {
       // These comments are not in this document, so they are linked rather than highlighted.
@@ -105,9 +108,9 @@ export function renderWorkflow(target, kind, result, highlight) {
 const descriptions = {
   catchup: {
     title: 'What happened next?',
-    help: 'Gemini reads this article and suggests what to look for. When you select Search, TinyFish searches the web. Gemini writes a timeline from the dated results, then checks its cards and looks for what is missing.',
+    help: 'Gemini reads this article and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for the first ones. Gemini writes a timeline from the dated results, and a separate review checks it and says which questions are answered.',
     action: 'Search with TinyFish',
-    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. Comments are not sent. TinyFish gets only searches and dates, when you select Search. After the first cards, Gemini may suggest up to 3 more searches. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
+    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. Comments are not sent. TinyFish gets only searches and dates, when you select Search. If questions are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
   },
   comments: {
     title: 'What are readers saying?',
@@ -118,7 +121,8 @@ const descriptions = {
 };
 
 const didNotFinish = ({ failedSearches }) => failedSearches ? ` ${failedSearches.length} ${failedSearches.length === 1 ? 'search' : 'searches'} did not finish: ${failedSearches.join('; ')}.` : '';
-const activityOrder = ['date', 'search', 'evidence', 'write', 'review', 'gap', 'more', 'recheck'];
+const activityOrder = ['date', 'search', 'evidence', 'write', 'review', 'gap', 'read', 'more', 'recheck'];
+const answeredText = (questions) => questions.length ? ` ${questions.filter(({ answeredBy }) => answeredBy !== 'unanswered').length} of ${questions.length} ${questions.length === 1 ? 'question' : 'questions'} answered.` : '';
 const cardsText = (count) => `${count} ${count === 1 ? 'card' : 'cards'}`;
 
 function activityText({ stage, data }) {
@@ -132,21 +136,21 @@ function activityText({ stage, data }) {
     case 'evidence-done': return `FlipShorts · Checked ${data.output.selected.length} selected ${data.output.selected.length === 1 ? 'source' : 'sources'}.`;
     case 'write-start': return 'Gemini · Writing the timeline from the checked sources…';
     case 'write-done': return `FlipShorts · Validated ${data.retainedCards} timeline ${data.retainedCards === 1 ? 'card' : 'cards'}.`;
-    case 'review-start': return 'Gemini · Checking its cards and listing what a reader would still want to know…';
-    case 'review-done': {
-      const open = data.questions.filter(({ answeredBy }) => answeredBy === 'unanswered').length;
-      return `Gemini · Checked ${cardsText(data.checked.length)}. ${data.questions.length} ${data.questions.length === 1 ? 'question' : 'questions'} listed, ${open} still open.`;
-    }
-    case 'review-error': return `Gemini · Did not finish the review. ${data.message}`;
+    case 'review-start': return 'Reviewer · Checking the cards against their sources and the questions…';
+    case 'review-done': return `Reviewer · Checked ${cardsText(data.checked.length)}.${answeredText(data.questions)}${data.unusedSourcesToUse.length ? ` ${data.unusedSourcesToUse.length} ${data.unusedSourcesToUse.length === 1 ? 'result' : 'results'} already found should get a card.` : ''}`;
+    case 'review-error': return `Reviewer · Did not finish. ${data.message}`;
     case 'gap-wait': return `FlipShorts · Waiting for you before running ${data.searches.length} extra ${data.searches.length === 1 ? 'search' : 'searches'}.`;
     case 'gap-start': return `TinyFish · Running ${data.searches.length} extra ${data.searches.length === 1 ? 'search' : 'searches'} (${{ countdown: 'the 7 seconds passed', button: 'you selected Search now', setting: 'without asking, as set in Settings' }[data.how]})…`;
     case 'gap-done': return `TinyFish · Extra searches finished: ${data.count} new ${data.count === 1 ? 'source' : 'sources'}.${didNotFinish(data)}`;
     case 'gap-error': return `TinyFish · Extra searches did not finish. ${data.message}`;
-    case 'more-start': return 'Gemini · Writing cards for the new sources only…';
+    case 'read-start': return 'Gemini · Reading the review…';
+    case 'read-done': return `Gemini · Read the review. ${data.output.sourcesToUse.length} ${data.output.sourcesToUse.length === 1 ? 'source needs' : 'sources need'} a card.`;
+    case 'more-error': return `Gemini · Did not add more cards. ${data.message}`;
+    case 'more-start': return 'Gemini · Writing cards for these sources only…';
     case 'more-done': return `FlipShorts · Added ${cardsText(data.retainedCards)}.`;
-    case 'recheck-start': return 'Gemini · Checking the new cards…';
-    case 'recheck-done': return `Gemini · Checked ${cardsText(data.checked.length)}. ${data.stillUnanswered.length} ${data.stillUnanswered.length === 1 ? 'question' : 'questions'} still open.`;
-    case 'recheck-error': return `Gemini · Did not finish checking the new cards. ${data.message}`;
+    case 'recheck-start': return 'Reviewer · Checking the new cards…';
+    case 'recheck-done': return `Reviewer · Checked ${cardsText(data.checked.length)}. ${data.stillUnanswered.length} ${data.stillUnanswered.length === 1 ? 'question' : 'questions'} still open.`;
+    case 'recheck-error': return `Reviewer · Did not finish checking the new cards. ${data.message}`;
     default: return '';
   }
 }
@@ -343,7 +347,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (kind === 'catchup') {
       dateNote = add(head, 'p', 'Finding the original publication date…', 'hint');
       dateNote.id = 'catchup-original-date';
-      editor = createSearchEditor(panel, { describedBy: `${dateNote.id} ${kind}-status`, retry: () => suggest(true) });
+      editor = createSearchEditor(panel, { describedBy: `${dateNote.id} ${kind}-status`, retry: () => suggest(true), jump: (id) => {
+        const card = views.catchup.results.querySelector(`[data-card="${CSS.escape(id)}"]`);
+        card?.querySelector('h2').focus({ preventScroll: true });
+        card?.scrollIntoView({ block: 'nearest' });
+      } });
     }
     const controls = add(panel, 'div', '', 'workflow-controls');
     const saved = add(controls, 'div', '', 'page-result-status');
@@ -370,7 +378,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     brief.id = `${kind}-brief`;
     brief.setAttribute('role', 'status');
     brief.hidden = true;
-    const approval = kind === 'catchup' ? createApproval(panel, { approve: resume, skip: () => decline(),
+    const approval = kind === 'catchup' ? createApproval(panel, { approve: resume, skip: () => views.catchup.waiting?.unused ? resume([], 'skipped') : decline(),
       watching: () => selected === 'catchup' && !debugView.open && document.visibilityState === 'visible' && get('inline-settings').hidden }) : undefined;
     if (editor) editor.box.addEventListener('change', () => { start.disabled = !editor.values.some(Boolean) || Boolean(views[kind]?.cancelRun); });
     const reading = {};
@@ -440,7 +448,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const found = shorts.followUp();
     if (found?.theme && found.searches.length) {
       begin({ notes: true });
-      plugin('Theme reused from Shorts', { theme: found.theme, specifics: found.specifics, searches: found.searches,
+      plugin('Theme reused from Shorts', { theme: found.theme, specifics: found.specifics, questions: found.questions,
         alreadyInArticle: found.covered, ...(found.coveredRejected.length ? { pointsRejected: found.coveredRejected } : {}), geminiCalled: false });
       settle(found, 'shorts');
       return;
@@ -508,12 +516,13 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.record = value;
     view.cards = cards ?? [];
     view.tests.show(testResults(view.record, view.cards));
+    view.editor.mark(value.review === 'done' ? value.questions : [], view.cards);
   }
   // The run stopped before Gemini or the extra searches were done, so their tests must not look finished.
   function unfinished(view, how) {
     if (!view.record) return;
     if (view.record.review === 'none') view.record.review = how;
-    else if (view.record.review === 'done' && !view.record.complete) view.record.gap = how;
+    else if (view.record.review === 'done') view.record.gap = how;
     record(view, view.record, view.cards);
   }
   function end(view, message, outcome, { saved = false, field } = {}) {
@@ -540,8 +549,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (outcome !== 'detail' && selected === view.kind) (debugView.open ? view.debugStatus : view.status).scrollIntoView({ block: 'nearest' });
   }
   // Gemini has more searches to suggest. The connection is closed, so the wait costs nothing and can be as long as it takes.
-  function wait(view, { message, kind: outcome, offered }, ticket) {
-    view.waiting = { ticket, since: performance.now() };
+  function wait(view, { message, kind: outcome, offered, unused }, ticket) {
+    view.waiting = { ticket, unused, since: performance.now() };
     view.start.disabled = !view.editor.values.some(Boolean);
     view.preview.hidden = true;
     view.info.duration = performance.now() - view.started - view.waited;
@@ -554,7 +563,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     showNote(view);
     view.final = { kind: outcome, text: message };
     setStatus(view, outcome, message);
-    view.approval.open(offered);
+    view.approval.open(offered, unused);
   }
   function decline(why = 'You skipped the extra searches.', how = 'skipped') {
     const view = views.catchup;
@@ -586,7 +595,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     let accepted = !waiting;
     view.start.disabled = true;
     view.cancel.hidden = false;
-    setStatus(view, 'progress', waiting ? 'Running the extra searches…' : kind === 'catchup' ? 'Follow-up in progress…' : 'Starting workflow…');
+    setStatus(view, 'progress', request.how === 'skipped' ? 'Writing cards from results already found…' : waiting ? 'Running the extra searches…' : kind === 'catchup' ? 'Follow-up in progress…' : 'Starting workflow…');
     function finish(then) {
       if (terminal) return;
       terminal = true;
@@ -638,7 +647,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           view.activity.open = false;
           showCards(view, kind, event);
           record(view, event.record, event.cards);
-          showMessage(view.status, 'progress', waiting ? 'New cards added. Gemini is checking them…' : event.record.review === 'none' ? 'The first cards are ready. Gemini is checking them for mistakes and gaps…' : 'Running the extra searches…');
+          showMessage(view.status, 'progress', waiting ? 'New cards added. They are being checked…' : event.record.review === 'none' ? 'The first cards are ready. They are being checked for mistakes and open questions…' : 'Looking for what is still missing…');
         } else if (event.type === 'complete') {
           const { result, ticket } = event;
           if (result.cards?.length) {
@@ -676,6 +685,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.fresh = false;
     view.record = undefined;
     view.tests?.show();
+    view.editor?.mark();
     say(view);
     view.restored.hidden = true;
     view.trace.clear();
@@ -691,7 +701,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.play.hidden = view.debugReplay.hidden = true;
     showStart(view.debugTime, view.info.startedAt);
     follow(view, { kind, ...(view.editor ? { searches: view.editor.values, theme: known?.theme, specifics: known?.specifics,
-      covered: known?.covered, coveredFrom: known?.from } : {}) });
+      questions: view.editor.questions, covered: known?.covered, coveredFrom: known?.from } : {}) });
   }
   select('shorts');
   function exportRun(view, kind) {

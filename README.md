@@ -30,7 +30,7 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini works out the article's theme and suggests up to three web searches, which you can edit. TinyFish runs them, and Gemini writes a dated timeline where every card links to its source. Then it checks its own cards and looks for questions they leave open. If it finds any, it suggests extra searches, and you have 7 seconds to edit, pause or skip them.
+**See what happened next.** Gemini reads the article and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, and Gemini writes a dated timeline where every card links to its source. A separate review checks the cards and marks which questions are answered. If some are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
 
 <table>
 <tr><th width="50%">You check the searches</th><th width="50%">You get a dated timeline</th></tr>
@@ -38,11 +38,11 @@
 </table>
 
 <table>
-<tr><th width="50%">Gemini says what is still missing</th><th width="50%">Each card says how it is connected</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/extra-searches-countdown.png" alt="A box titled Still unanswered with two questions, a search for each, the buttons Search now, Skip and Pause, and a countdown at 5"></td><td valign="top"><img src="docs/images/v1.9/story-labels.png" alt="Three timeline cards: one labelled Related, one that shows both the date it was added and what it is about, and one found by an extra search"></td></tr>
+<tr><th width="50%">Your questions, before the search</th><th width="50%">Which ones were answered, and by which card</th></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Three questions, each with an editable search, and two more questions listed as searched next if they are still open"></td><td valign="top"><img src="docs/images/v1.9/questions-after.png" alt="The same five questions. Four are marked as answered, each with a link to its card, and one is marked as still open."></td></tr>
 </table>
 
-*Sample data. This part is new in v1.9.0 and has not been proven by a real run yet.*
+*Sample data. This is new in v1.9.2 and not proven by a real run yet. An earlier version of the review [failed in one](AGENTIC_AI.md#why-the-first-review-failed).*
 
 ### Kya bolti public?
 
@@ -50,7 +50,7 @@
 
 ![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
 
-**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [three real runs](AGENTIC_AI.md#example-runs). Their complete logs, one per tab, are in [run-logs](run-logs/).
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [three real runs](AGENTIC_AI.md#example-runs). The complete logs, including a fourth run, are in [run-logs](run-logs/).
 
 **Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -100,9 +100,10 @@ If something fails, the message says what to do next. This one is from a test wi
 | Open FlipShorts, or change the visual style | Nothing | Nothing |
 | Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
 | **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already returned the searches for this page | Nothing |
-| Select **Search with TinyFish** | Title, theme, searches, dates, the titles and snippets TinyFish found, and a short list of facts the article already covers | Your searches and the date range |
-| **Do nothing for 7 seconds** when Gemini suggests extra searches, or select **Search now** | The same, plus the new searches and results | **The extra searches**, up to 3, and the date range |
-| Select **Skip**, or close the reader while they wait | Nothing more | Nothing more |
+| Select **Search with TinyFish** | Title, theme, questions, searches, dates, the titles and snippets TinyFish found, and a short list of facts the article already covers | Your searches and the date range |
+| **Do nothing for 7 seconds** when questions are still open, or select **Search now** | The same, plus the new searches and results | **The extra searches**, up to 3, and the date range |
+| Select **Skip** while they wait | Nothing more, unless a result that was already found gets a card | Nothing more |
+| Close the reader while they wait | Nothing more | Nothing more |
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |
 
 - The countdown stops when you pause it or select a field, and holds while you can't see it. With **Run extra searches without asking** on, there is no countdown.
@@ -119,7 +120,7 @@ If something fails, the message says what to do next. This one is from a test wi
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Gemini's search suggestions haven't been measured.** They have been tried on one real article. The review and the extra searches have only been tested with mocked answers.
+- **Gemini's search suggestions haven't been measured.** They have been tried on one real article. The questions and the new review have only been tested with mocked answers.
 
 ## Develop and test
 
@@ -130,7 +131,7 @@ node --test test-stream.mjs test-replay.mjs
 node test-chrome.mjs
 ```
 
-`test-replay.mjs` repeats the mistakes found in a real run. To compare versions, run `node replay/compare-versions.mjs`, which writes [replay/RESULTS.md](replay/RESULTS.md).
+`test-replay.mjs` repeats the mistakes found in two real runs. To compare versions, run `node replay/compare-versions.mjs`, which writes [replay/RESULTS.md](replay/RESULTS.md).
 
 The Chrome test loads the extension in a throwaway profile, serves local pages and mocks both services, so no key is needed. If Chrome isn't in the default Windows location, set `FLIPSHORTS_CHROME` to its path.
 
@@ -139,7 +140,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 | Variable | What it tests |
 |---|---|
 | `FLIPSHORTS_WORKFLOWS` | Both tool loops, highlighting and replay |
-| `FLIPSHORTS_SEARCHES` | Theme, suggested searches, the review, the countdown and fallbacks |
+| `FLIPSHORTS_SEARCHES` | Theme, questions, the review, the countdown and fallbacks |
 | `FLIPSHORTS_DEBUG` | Debug, messages, copying and Gemini's notes |
 | `FLIPSHORTS_COMMENT_SHAPES` | Comment detection on 16 page layouts, long comments and crowded pages |
 | `FLIPSHORTS_LINKED_COMMENTS` | Separate comments pages |
@@ -148,8 +149,8 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 ## More
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
-- [run-logs](run-logs/): complete logs of three real runs, one per tab
-- [replay/RESULTS.md](replay/RESULTS.md): the mistakes from a real run, replayed on each version
+- [run-logs](run-logs/): complete logs of four real runs
+- [replay/RESULTS.md](replay/RESULTS.md): the mistakes from two real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
 
