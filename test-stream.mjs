@@ -8,8 +8,9 @@ import { formatJsonSource } from './FlipShorts/json-display.js';
 import { recordCadence } from './FlipShorts/card-replay.js';
 import { detectArticleLanguage } from './FlipShorts/article-language.js';
 import { earlierDate, newRecord, testResults } from './FlipShorts/checks.js';
-import { approvedSearches, resumeFollowUp } from './FlipShorts/followup.js';
-import { fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
+import { approvedSearches, continueFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
+import { timeLimit } from './FlipShorts/model-turn.js';
+import { continueComments, fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
 import { checkFollowUp, coveredPoints, lockedQuestions, searchPrompt, usableSearches } from './FlipShorts/searches.js';
 import { articleSearchFocus, publicSearchFocus, searchTinyFish, sourceDate } from './FlipShorts/tinysearch.js';
 
@@ -489,7 +490,7 @@ test('workflow error diagnostics redact provider data and distinguish confirmed 
     await assert.rejects(runWorkflow({ kind: 'comments', article: { title: 'Public article' }, key: 'dummy-gemini',
       model: 'gemini-3.5-flash-lite', signal: new AbortController().signal,
       readComments: () => ({ comments: [{ id: 'C1', text: 'Comment A' }, { id: 'C2', text: 'Comment B' }] }),
-      emit: (entry) => trace.push(entry), fetcher }), message);
+      emit: (entry) => trace.push(entry), sleep: async () => {}, fetcher }), message);
     assert.match(JSON.stringify(trace), diagnostic);
     assert.doesNotMatch(JSON.stringify(trace), /private fixture secret|dummy-gemini/);
   }
@@ -760,8 +761,8 @@ test('the article is sent once for its theme, and not at all from private, undat
   assert.equal(bodies.length, 5, 'and never a third time');
   assert.deepEqual([guess.guess, guess.searches.length, guess.theme, guess.questions.length], [true, 1, '', 1], 'questions survive without a search');
   let failures = 0;
-  const failed = await suggestSearches({ ...base, emit: () => {}, fetcher: async () => { failures++; return new Response(null, { status: 503 }); } });
-  assert.deepEqual([failed.guess, failures], [true, 1]);
+  const failed = await suggestSearches({ ...base, emit: () => {}, sleep: async () => {}, fetcher: async () => { failures++; return new Response(null, { status: 503 }); } });
+  assert.deepEqual([failed.guess, failures], [true, 3]);
   assert.match(failed.problem, /temporarily unavailable/);
 });
 
@@ -777,10 +778,11 @@ const verdict = (end, id) => testResults(end.record, end.cards).find((item) => i
 const down = () => new Response(null, { status: 503 });
 
 // Plays Gemini and TinyFish. JSON answers are used in order: first cards, review, new cards, review of the new cards.
-function follow({ tiny = (query) => found(query), ids = ['S1'], answers, ...options }) {
-  const run = { bodies: [], reviews: [], models: new Set(), queries: [], events: [] };
+// `fail` can answer a Gemini call, by its number, with a failure instead.
+function follow({ tiny = (query) => found(query), ids = ['S1'], answers, fail = () => undefined, ...options }) {
+  const run = { bodies: [], reviews: [], sent: [], models: new Set(), queries: [], events: [], waits: [] };
   const queue = [...answers];
-  const shared = { key: noted.key, tinyFishKey: noted.tinyFishKey, article: story, signal: new AbortController().signal, emit: (event) => run.events.push(event),
+  const shared = { key: noted.key, tinyFishKey: noted.tinyFishKey, article: story, signal: new AbortController().signal, emit: (event) => run.events.push(event), sleep: async (ms) => { run.waits.push(ms); },
     fetcher: async (address, { body }) => {
       const url = new URL(address);
       if (url.hostname === 'api.search.tinyfish.ai') {
@@ -788,6 +790,9 @@ function follow({ tiny = (query) => found(query), ids = ['S1'], answers, ...opti
         return tiny(run.queries.at(-1), run.queries.length);
       }
       const request = JSON.parse(body);
+      run.sent.push(body);
+      const failed = await fail(run.sent.length);
+      if (failed) return failed;
       run.models.add(url.pathname);
       (/^You check news cards/.test(request.systemInstruction.parts[0].text) ? run.reviews : run.bodies).push(request);
       const [tool, ...others] = request.tools?.[0].functionDeclarations ?? [];
@@ -798,6 +803,7 @@ function follow({ tiny = (query) => found(query), ids = ['S1'], answers, ...opti
       return answer instanceof Response ? answer : say([{ text: typeof answer === 'string' ? answer : JSON.stringify(answer), thoughtSignature: mark }]);
     } };
   run.start = () => runWorkflow({ ...noted, ...shared, kind: 'catchup', searches, theme: good.theme, specifics: ['Northwind', 'Not in the text'], questions: locked, ...options });
+  run.again = (state) => continueFollowUp(JSON.parse(JSON.stringify(state)), { ...shared, automatic: options.automatic });
   // The state goes through JSON, as it does in extension storage while the reader decides.
   run.resume = (state, { edit = (search) => search, how = 'button' } = {}) => {
     const saved = JSON.parse(JSON.stringify(state));
@@ -973,7 +979,7 @@ test('a failed review or extra round never costs the first cards', async () => {
   for (const broken of [down(), 'not JSON', '[]', {}]) {
     const run = follow({ answers: [{ cards: [update('S1')] }, broken] });
     const { state, ...end } = await run.start();
-    assert.deepEqual([state, end.cards.length, end.kind], [undefined, 1, 'notice']);
+    assert.deepEqual([Boolean(state), end.again, end.cards.length, end.kind], [true, true, 1, 'notice']);
     assert.match(end.message, /did not finish reviewing these cards/);
     assert.deepEqual(['source', 'claims', 'story', 'questions'].map((id) => verdict(end, id).result), ['Passed', 'Not run', 'Not run', 'Not run']);
   }
@@ -988,6 +994,156 @@ test('a failed review or extra round never costs the first cards', async () => {
     assert.match(end.message, message);
     assert.equal(verdict(end, 'questions').result, 'Warning');
   }
+});
+
+const steps = (run, stage) => run.events.filter((event) => event.stage === stage);
+const fullRun = () => ({ covered, coveredFrom: 'shorts', automatic: true, answers: [{ cards: [update('S1')] }, openQ2(better, { unused: [{ source: 'S3', question: '' }] }), { cards: [update('S3'), update('S11')] },
+  { answers: [{ question: 'Q2', answeredBy: 'T3' }], checks: fine(['T2', 'T3']) }] });
+
+test('a temporary failure repeats only that call, and the run ends as if nothing had happened', async () => {
+  const calm = follow(fullRun()), wanted = await calm.start();
+  assert.equal(calm.sent.length, 8);
+  const lost = () => { throw new TypeError('fetch failed'); };
+  const failures = [...[500, 502, 503, 504].map((status) => () => new Response('PRIVATE', { status })), lost, () => new Response('', { headers: { 'Content-Type': 'text/event-stream' } }),
+    () => new Response('data: {"candidates"'), () => new Response(`data: ${JSON.stringify({ error: { code: 503, message: 'PRIVATE' } })}\n\n`)];
+  for (const [i, failure] of failures.entries()) for (const times of [1, 2]) {
+    const call = 1 + i % 8, run = follow({ ...fullRun(), fail: (number) => number >= call && number < call + times ? failure() : undefined });
+    const end = await run.start();
+    assert.deepEqual(end, wanted, `failure ${i}, ${times} times`);
+    assert.deepEqual(run.queries, calm.queries, 'no search is repeated');
+    assert.deepEqual(run.sent, [...calm.sent.slice(0, call - 1), ...Array(times + 1).fill(calm.sent[call - 1]), ...calm.sent.slice(call)], 'the same request, byte for byte');
+    assert.equal(run.waits.length, times);
+    for (const [n, base] of [2000, 6000].slice(0, times).entries()) assert(run.waits[n] >= base && run.waits[n] < base * 1.09);
+    assert.deepEqual(steps(run, 'retry').map(({ kind, data }) => [kind, data.attempt, data.of, data.retryInSeconds]), [['error', 1, 3, 2], ['error', 2, 3, 6]].slice(0, times));
+    assert.equal(steps(run, 'retry-start').length, times);
+    assert.equal(steps(run, 'response').find(({ data }) => data.attempt)?.data.attempt, times + 1);
+    assert.doesNotMatch(JSON.stringify(run.events), /PRIVATE/);
+  }
+});
+
+test('Try again goes on from any failed call with the whole history, and repeats no search', async () => {
+  const calm = follow(fullRun()), wanted = await calm.start();
+  for (let call = 1; call <= 8; call++) {
+    let broken = true;
+    const run = follow({ ...fullRun(), fail: (number) => broken && number >= call ? down() : undefined });
+    let state, first;
+    if (call <= 4) {
+      const error = await run.start().then(() => assert.fail('should stop'), (caught) => caught);
+      assert.match(error.message, /^Gemini is temporarily unavailable \(HTTP 503\)\. FlipShorts tried 3 times\. Try again later\.$/);
+      assert(testResults(error.record, []).filter(({ id }) => !['newer', 'linked'].includes(id)).every((item) => item.result === 'Not run'));
+      ({ state } = error);
+    } else {
+      ({ state, ...first } = await run.start());
+      assert.deepEqual([first.again, first.kind, first.cards.length], [true, 'notice', call === 8 ? 3 : 1], 'the cards stay');
+      assert.match(first.message, /tried 3 times/);
+      assert.equal(verdict(first, 'questions').result, call === 5 ? 'Not run' : 'Warning');
+    }
+    assert.doesNotMatch(JSON.stringify(state), /dummy-/);
+    const queries = run.queries.length;
+    broken = false;
+    run.sent.length = 0;
+    const end = await run.again(state);
+    assert.deepEqual(end, wanted, `call ${call}`);
+    assert.deepEqual(run.sent, calm.sent.slice(call - 1), 'only the failed call and those after it, with the full history');
+    assert.deepEqual(run.queries, calm.queries);
+    if (call > 2) assert.equal(queries, call > 5 ? 3 : 2);
+    assert.equal(steps(run, 'resume').length, 1);
+  }
+});
+
+test('an unusable answer is not repeated by itself, but Try again asks again without it in the history', async () => {
+  const calm = follow(fullRun()), wanted = await calm.start();
+  const unknown = () => say([{ functionCall: { name: 'unsupported', args: {} } }]), cut = () => say([{ text: '{"cards":[' }], 'MAX_TOKENS'), broken = () => say([{ text: 'not JSON' }]), empty = () => say([{ text: '{}' }]);
+  for (let call = 1; call <= 8; call++) for (const answer of [unknown, cut, broken, empty]) {
+    let bad = true;
+    const run = follow({ ...fullRun(), fail: (number) => bad && number === call ? answer() : undefined });
+    const { state } = await run.start().catch((error) => error);
+    assert.deepEqual([run.sent.length, run.waits.length], [call, 0]);
+    if (call <= 5) assert.equal(testResults(state.record, state.cards).some(({ id, result }) => ['claims', 'story', 'questions'].includes(id) && result === 'Passed'), false);
+    bad = false;
+    run.sent.length = 0;
+    assert.deepEqual(await run.again(state), wanted, `call ${call}`);
+    assert.deepEqual([run.sent, run.queries], [calm.sent.slice(call - 1), calm.queries], `call ${call}`);
+  }
+});
+
+test('other failures are not repeated by themselves, and some cannot go on', async () => {
+  const blocked = () => new Response(`data: ${JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } })}\n\n`);
+  const half = () => { let sent = false; return new Response(new ReadableStream({ pull(controller) {
+    if (sent) return controller.error(new TypeError('network error'));
+    sent = true;
+    controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: '{"cards"' }] } }] })}\n\n`));
+  } })); };
+  const invalidKey = () => Response.json({ error: { details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', domain: 'googleapis.com', reason: 'API_KEY_INVALID' }] } }, { status: 400 });
+  for (const [failure, message, again] of [[() => new Response(null, { status: 429 }), /HTTP 429/, true], [half, /Could not complete the Gemini connection/, true],
+    [() => { throw new DOMException('late', 'TimeoutError'); }, /did not respond in time/, true], [() => new Response(null, { status: 503, headers: { 'Retry-After': '40' } }), /HTTP 503\)\. Google says to wait at least 40 seconds/, true],
+    [invalidKey, /rejected this API key/, true], [() => new Response(null, { status: 401 }), /HTTP 401/, true], [() => new Response(null, { status: 403 }), /denied access/, true], [() => new Response(null, { status: 501 }), /HTTP 501/], [() => new Response(null, { status: 404 }), /unavailable/],
+    [blocked, /blocked or interrupted/], [() => say([{ text: '{"cards":[' }], 'SAFETY'), /did not finish/], [() => say([{ text: 'not JSON' }]), /unreadable timeline/, true], [() => say([{ text: '{}' }]), /could not verify/, true]]) {
+    const run = follow({ answers: [], fail: (number) => number === 4 ? failure() : undefined });
+    const error = await run.start().then(() => assert.fail('should stop'), (caught) => caught);
+    assert.match(error.message, message);
+    assert.deepEqual([run.sent.length, run.waits.length, Boolean(error.state)], [4, 0, again === true], String(message));
+  }
+  const asked = follow({ answers: [{ cards: [update('S1')] }, plan()], fail: (number) => number === 4 ? new Response(null, { status: 503, headers: { 'Retry-After': '9' } }) : undefined });
+  await asked.start();
+  assert(asked.waits[0] >= 9000 && asked.waits[0] < 9900, 'as long as Google asks');
+});
+
+test('a wait can be canceled, and does not use up the time limit', async () => {
+  const controller = new AbortController();
+  const run = follow({ answers: [], signal: controller.signal, sleep: undefined, emit: (event) => { run.events.push(event); if (event.stage === 'retry') setTimeout(() => controller.abort(), 20); }, fail: (number) => number === 2 ? down() : undefined });
+  const started = performance.now();
+  await assert.rejects(run.start(), /Workflow canceled/);
+  assert(performance.now() - started < 1500);
+  assert.equal(run.sent.length, 2);
+  const clock = timeLimit(150, new AbortController().signal);
+  await clock.wait(400);
+  assert.equal(clock.signal.aborted, false);
+  await new Promise((done) => setTimeout(done, 400));
+  assert.deepEqual([clock.signal.aborted, clock.signal.reason.name], [true, 'TimeoutError']);
+});
+
+test('the comments loop repeats and resumes a failed call without reading the page again', async () => {
+  const comments = [{ id: 'C1', text: 'Comment A', url: 'https://news.example.com/comments#1' }, { id: 'C2', text: 'Comment B' }];
+  const play = (fail) => {
+    const run = { sent: [], reads: 0 };
+    const shared = { key: noted.key, article: { title: 'Public article' }, signal: new AbortController().signal, emit: () => {}, sleep: async () => {}, fetcher: async (_url, { body }) => {
+      run.sent.push(body);
+      const failed = fail(run.sent.length);
+      if (failed) return failed === true ? down() : failed;
+      const [tool] = JSON.parse(body).tools?.[0].functionDeclarations ?? [];
+      return say([tool ? { functionCall: { name: tool.name, args: tool.name === 'check_comment_references' ? { ids: ['C1', 'C2'] } : {}, id: `call-${tool.name}` } }
+        : { text: JSON.stringify({ cards: [{ heading: 'A view', copy: 'One reader says so.', keyword: 'View', ids: ['C1'] }] }) }]);
+    } };
+    run.start = () => runWorkflow({ ...shared, kind: 'comments', model: noted.model, readComments: () => { run.reads++; return { comments, found: 9 }; } });
+    run.again = (state) => continueComments(JSON.parse(JSON.stringify(state)), shared);
+    return run;
+  };
+  const calm = play(() => false), wanted = await calm.start();
+  assert.equal(wanted.cards[0].citations[0].url, comments[0].url);
+  for (let call = 1; call <= 4; call++) {
+    const recovered = play((number) => number === call);
+    assert.deepEqual([await recovered.start(), recovered.sent.length], [wanted, 5]);
+    let broken = true;
+    const run = play((number) => broken && number >= call);
+    const { state } = await run.start().then(() => assert.fail('should stop'), (error) => error);
+    broken = false;
+    run.sent.length = 0;
+    assert.deepEqual([await run.again(state), run.sent, run.reads], [wanted, calm.sent.slice(call - 1), 1]);
+    let bad = true;
+    const odd = play((number) => bad && number === call && say([{ text: '{"cards":1}' }]));
+    const stopped = await odd.start().then(() => assert.fail('should stop'), (error) => error);
+    bad = false;
+    assert.equal(odd.sent.splice(0).length, call, 'an unusable answer is not repeated by itself');
+    assert.deepEqual([await odd.again(stopped.state), odd.sent, odd.reads], [wanted, calm.sent.slice(call - 1), 1]);
+  }
+});
+
+test('the theme call recovers from an outage', async () => {
+  let calls = 0;
+  const events = [];
+  const result = await suggestSearches({ ...noted, article: story, signal: new AbortController().signal, emit: (event) => events.push(event), sleep: async () => {}, fetcher: async () => ++calls < 3 ? down() : say([{ text: JSON.stringify(good) }]) });
+  assert.deepEqual([calls, result.theme, result.guess, events.filter(({ stage, early }) => stage === 'retry' && early).length], [3, good.theme, undefined, 2]);
 });
 
 test('a problem without a usable correction stays on screen and fails its test', async () => {

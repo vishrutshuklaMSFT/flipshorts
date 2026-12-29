@@ -42,7 +42,7 @@
 <tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Three questions, each with an editable search, and two more questions listed as searched next if they are still open"></td><td valign="top"><img src="docs/images/v1.9/questions-after.png" alt="The same five questions. Four are marked as answered, each with a link to its card, and one is marked as still open."></td></tr>
 </table>
 
-*Sample data. This is new in v1.9.2 and not proven by a real run yet. An earlier version of the review [failed in one](AGENTIC_AI.md#why-the-first-review-failed).*
+*Sample data. An earlier version of the review [failed in a real run](AGENTIC_AI.md#why-the-first-review-failed). The current one still makes mistakes, so check the sources.*
 
 ### Kya bolti public?
 
@@ -89,7 +89,9 @@ The bug button shows every step of the latest run in the current tab: each Gemin
 
 <img src="docs/images/example/debug-catch-me-up-1.png" width="420" alt="Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn">
 
-If something fails, the message says what to do next. This one is from a test with sample data:
+**If Gemini is busy** in one of the last two tabs, FlipShorts repeats the call twice by itself. If that doesn't help, **Try again** continues from the step that failed and [keeps what was already found](AGENTIC_AI.md#continuing-a-run-that-stopped).
+
+If something else fails, the message says what to do next. This one is from a test with sample data:
 
 <img src="docs/images/reader/message-error.png" width="420" alt="Red box with a warning sign: TinyFish rejected the Search API key. Replace it in Settings and try again.">
 
@@ -107,6 +109,7 @@ If something fails, the message says what to do next. This one is from a test wi
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |
 
 - The countdown stops when you pause it or select a field, and holds while you can't see it. With **Run extra searches without asking** on, there is no countdown.
+- When a Gemini call is repeated, by itself or with **Try again**, the same text goes to Gemini again. Searches that already ran aren't sent again.
 - The page address, cookies and raw HTML are never sent to either service.
 - Opening **Catch me up since...** sends nothing if there is no Gemini key, no usable publication date, or the page looks private or confidential. The tab says which.
 - That private-page check is a safety net, not a guarantee, and only this tab has it. Use FlipShorts on public pages only.

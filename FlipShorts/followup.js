@@ -1,7 +1,7 @@
 import { cutOffClaim, earlierDate, newRecord, quotedIn } from './checks.js';
 import { geminiModels, schemaProblem } from './contract.js';
 import { SummaryError } from './gemini.js';
-import { actionWords, canceled, connectionProblem, failure, idList, nothing, object, plain, runTools, sanitized, str, turn } from './model-turn.js';
+import { actionWords, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, plain, runTools, sanitized, str, timeLimit, turn, unusable } from './model-turn.js';
 import { coveredPoints, lockedQuestions, maxGapSearches, maxQuestions, maxSearches, namedInArticle, plainTheme, questionProblem, usableSearches } from './searches.js';
 import { fold, mixSources, nextDate, publicSearchFocus, searchTinyFish, sourceDate } from './tinysearch.js';
 
@@ -188,16 +188,16 @@ export function applyPlan(answer, state, better, { article, secrets = [] }) {
 }
 
 // One stretch of a run between two waits: its time limit, its steps and its calls. Everything that must survive a wait is in `state`.
-function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher = fetch }, limit) {
-  const signal = AbortSignal.any([outer, AbortSignal.timeout(limit)]);
+function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher = fetch, sleep }, limit) {
+  const { signal, wait } = timeLimit(limit, outer, sleep);
   const secrets = [key, tinyFishKey];
   const offset = Math.max(0, Date.now() - state.startedAt), start = performance.now();
-  function readAnswer(content, text, unusable) {
+  function readAnswer(content, text, problem) {
     signal.throwIfAborted();
-    if (content.parts.some((part) => part.functionCall)) throw failure(unusable);
+    if (content.parts.some((part) => part.functionCall)) throw unusable(problem);
     let answer;
-    try { answer = JSON.parse(text); } catch { throw failure(unusable); }
-    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw failure(unusable);
+    try { answer = JSON.parse(text); } catch { throw unusable(problem); }
+    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw unusable(problem);
     return answer;
   }
   const run = { signal, outer, secrets, article, group: 'Setup',
@@ -205,21 +205,23 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
       kind, actor, title, group: run.group, label: `${actor} · ${actionWords[kind] ?? ''}${title}`, stage, data: sanitized(data, secrets) }),
     show: () => emit({ type: 'cards', cards: sanitized(state.cards, secrets), published: state.since, title: state.title, record: sanitized(state.record, secrets) }),
     async next({ tools, schema, timeline = false, outputLimit }) {
-      run.group = `Turn ${++state.turns}`;
-      return turn({ model: state.model, key, signal, fetcher, contents: state.contents, instructions: timelinePrompt, tools, schema, timeline, trace: run.trace,
-        number: state.turns, secrets, withSummary: state.notes, outputLimit });
+      const number = nextTurn(state.contents);
+      run.group = `Turn ${number}`;
+      return turn({ model: state.model, key, signal, wait, fetcher, contents: state.contents, instructions: timelinePrompt, tools, schema, timeline, trace: run.trace,
+        number, secrets, withSummary: state.notes, outputLimit });
     },
-    // Asks for JSON and adds the answer to the history. Gemini's own words go in as they came, with their signatures.
-    async ask(options, unusable) {
+    // Asks for JSON and adds the answer to the history once it passed. Gemini's own words go in as they came, with their signatures.
+    async ask(options, unreadable, check) {
       const { content, text } = await run.next(options);
-      const answer = readAnswer(content, text, unusable);
+      const answer = readAnswer(content, text, unreadable);
+      check(answer);
       state.contents.push(content);
       return answer;
     },
     // A call of its own, on the same model, that gets this message and nothing else.
     async review(message, options, schema, name) {
       run.group = 'Reviewer';
-      const { content, text } = await turn({ model: state.model, key, signal, fetcher, contents: [{ role: 'user', parts: [{ text: JSON.stringify(sanitized(message, secrets)) }] }],
+      const { content, text } = await turn({ model: state.model, key, signal, wait, fetcher, contents: [{ role: 'user', parts: [{ text: JSON.stringify(sanitized(message, secrets)) }] }],
         instructions: reviewerPrompt(options), schema, trace: run.trace, number: 'Reviewer', name, secrets, withSummary: state.notes, outputLimit: 8192 });
       return readAnswer(content, text, 'Gemini returned an unreadable review.');
     },
@@ -263,8 +265,9 @@ const badTimeline = 'Gemini returned a timeline that FlipShorts could not verify
 
 async function writeCards(state, run, allowed, stage, added) {
   run.trace('plugin', 'FlipShorts', added ? 'Asking for new cards' : 'Asking for the timeline', { selectedSources: allowed.length }, { stage: `${stage}-start` });
-  const deck = await run.ask({ schema: cardsSchema, timeline: true }, 'Gemini returned an unreadable timeline. Try again.');
-  if (schemaProblem(deck, cardsSchema) || !deck.cards.every(writable)) throw failure(badTimeline);
+  const deck = await run.ask({ schema: cardsSchema, timeline: true }, 'Gemini returned an unreadable timeline. Try again.', (answer) => {
+    if (schemaProblem(answer, cardsSchema) || !answer.cards.every(writable)) throw unusable(badTimeline);
+  });
   const kept = keepCards(deck.cards, allowed, state, added);
   run.trace('plugin', 'FlipShorts', added ? 'New cards' : 'Timeline validation', { retainedCards: kept.length, leftOut: deck.cards.length - kept.length,
     availableSources: state.sources.length }, { stage: `${stage}-done` });
@@ -280,7 +283,7 @@ async function review(state, run) {
   const answer = await run.review({ article: state.title, published: state.since, ...(state.theme ? { theme: state.theme } : {}), ...(covered.length ? { coveredFacts: covered } : {}),
     questions: record.questions.map(({ id, question }) => ({ id, question })), earlierSearches: state.searches, cards: forReview(state.cards, record), sources: evidence(state.sources) },
   { locked: record.locked }, reviewSchema, 'Reviewer call');
-  if (!Array.isArray(answer.answers) && !Array.isArray(answer.checks)) throw failure('Gemini returned an unreadable review.');
+  if (!Array.isArray(answer.answers) && !Array.isArray(answer.checks)) throw unusable('Gemini returned an unreadable review.');
   applyChecks(answer.checks, state.cards, state);
   const rejected = applyPlan(answer, state, applyAnswers(answer.answers, state), run);
   Object.assign(record, { review: 'done', gap: '' });
@@ -291,6 +294,8 @@ async function review(state, run) {
 
 const count = (total, one, many) => `${total} ${total === 1 ? one : many}`;
 const reasonOf = (error, run) => error instanceof SummaryError ? error.message : connectionProblem(error, run.signal).message;
+// Whether the call that failed can be made again with everything before it intact. A blocked answer is the main exception.
+const canContinue = (error, run) => error instanceof SummaryError ? error.again === true : connectionProblem(error, run.signal).reason === 'timeout';
 
 function outcome(state, note = '') {
   const { cards, sources, record, failed, ran } = state;
@@ -309,71 +314,81 @@ function outcome(state, note = '') {
 }
 
 // Adds cards after the review, from unused sources and from extra searches if there are any. Cards already on screen stay.
-async function addCards(state, options, approved, { how, waitedMs = 0 }) {
+// `state.extra` records every finished step, so a failed one can be repeated without the searches or answers before it.
+async function addCards(state, options) {
   const run = open(state, options, gapLimit);
-  const { record } = state;
-  const before = state.cards.length;
-  const unused = state.unused.map(({ source }) => state.sources.find(({ id }) => id === source));
-  let written = [], extra = [], note = '';
-  if (how === 'skipped') record.gap = 'skipped';
+  const { record, extra } = state;
+  const { approved, how } = extra;
+  const byId = (list, ids) => ids.map((wanted) => list.find(({ id }) => id === wanted));
+  const unused = byId(state.sources, state.unused.map(({ source }) => source));
+  record.gap = extra.gap;
   try {
-    if (approved.length) {
+    if (approved.length && !extra.searched) {
       run.group = 'Extra searches';
       record.gap = 'failed';
-      run.trace('plugin', 'FlipShorts', 'Extra searches approved', { how, waitedMs, searches: approved }, { stage: 'gap-start' });
+      run.trace('plugin', 'FlipShorts', 'Extra searches approved', { how, waitedMs: extra.waitedMs, searches: approved }, { stage: 'gap-start' });
       const { lists, failures, added } = await run.search(approved.map(({ search }) => search), gapSources);
-      extra = added;
+      Object.assign(extra, { searched: true, sources: added.map(({ id }) => id), gap: lists.length ? 'ran' : 'failed' });
+      record.gap = extra.gap;
       if (lists.length) {
-        record.gap = 'ran';
         run.trace('plugin', 'FlipShorts', 'Extra searches finished', { count: added.length, ...(failures.length ? { failedSearches: failures.map(({ search }) => search) } : {}) }, { stage: 'gap-done' });
       } else {
         const message = reasonOf(failures[0].reason, run);
         run.trace('error', 'FlipShorts', 'Extra searches · Not finished', { message }, { stage: 'gap-error' });
-        note = ` The extra searches did not finish. ${message}`;
+        extra.note = ` The extra searches did not finish. ${message}`;
       }
     }
-    const use = [...unused, ...extra];
-    if (use.length) {
+    const use = [...unused, ...byId(state.sources, extra.sources)];
+    if (use.length && !extra.wrote) {
       // The review joins the main conversation as a tool result, so the turns that write still carry everything before them.
-      run.tell({ task: 'The cards were reviewed. Read the review before you write more.' });
+      if (!extra.told) run.tell({ task: 'The cards were reviewed. Read the review before you write more.' });
+      extra.told = true;
       const tool = { name: 'read_review', phase: 'read', description: 'Read what a separate reviewer said about the cards, and which sources still need a card.', run: () => ({
         questions: record.questions.map(({ id, question, answeredBy }) => ({ id, question, answeredBy: answeredBy || 'unanswered' })),
         cards: state.cards.map(({ id, heading, sourceId, problem }) => ({ id, heading, sourceId, result: problem ? 'in doubt' : Object.values(record.corrected).flat().includes(id) ? 'corrected' : 'kept' })),
         sourcesToUse: evidence(use).map((source) => ({ ...source, answers: state.unused.find((item) => item.source === source.id)?.question || undefined })),
         note: 'Write cards only for sourcesToUse. Do not repeat or change the earlier cards. Return an empty cards list if none of these sources adds something.' }) };
-      await runTools({ tools: [tool], next: (offered) => run.next({ tools: offered }), contents: state.contents, trace: run.trace, secrets: run.secrets, signal: run.signal });
-      const fresh = new Set(extra.map(({ id }) => id));
-      written = await writeCards(state, run, use, 'more', (id) => fresh.has(id) ? 'search' : 'review');
+      await runTools({ tools: [tool], done: extra.read, finished: () => { extra.read = 1; }, next: (offered) => run.next({ tools: offered }), contents: state.contents, trace: run.trace, secrets: run.secrets, signal: run.signal });
+      const added = await writeCards(state, run, use, 'more', (id) => extra.sources.includes(id) ? 'search' : 'review');
+      Object.assign(extra, { wrote: true, written: added.map(({ id }) => id) });
     }
-    if (written.length) {
+    if (extra.written.length) {
       run.show();
-      const settled = record.gap;
       record.gap = 'unchecked';
+      const written = byId(state.cards, extra.written);
       const open = record.questions.filter(({ answeredBy }) => !answeredBy);
       run.group = 'Reviewer';
       run.trace('plugin', 'FlipShorts', 'Asking the reviewer about the new cards', { cards: written.length, openQuestions: open.length }, { stage: 'recheck-start' });
       const answer = await run.review({ article: state.title, published: state.since, ...(state.theme ? { theme: state.theme } : {}), ...(state.covered.length ? { coveredFacts: state.covered } : {}),
         questions: open.map(({ id, question }) => ({ id, question })), cards: forReview(written, record), sources: evidence(use.filter(({ id }) => written.some(({ sourceId }) => sourceId === id))) },
       { again: true }, recheckSchema, 'Reviewer call, new cards');
-      if (!Array.isArray(answer.answers) && !Array.isArray(answer.checks)) throw failure('Gemini returned an unreadable review.');
+      if (!Array.isArray(answer.answers) && !Array.isArray(answer.checks)) throw unusable('Gemini returned an unreadable review.');
       applyChecks(answer.checks, written, state);
       applyAnswers(answer.answers, state, true);
-      record.gap = settled;
-      run.trace('plugin', 'FlipShorts', 'Review of the new cards', { checked: written.map(({ id }) => id).filter((id) => record.checked.includes(id)), corrected: record.corrected, problemsLeft: record.open, inDoubt: record.unsure,
+      record.gap = extra.gap;
+      run.trace('plugin', 'FlipShorts', 'Review of the new cards', { checked: extra.written.filter((id) => record.checked.includes(id)), corrected: record.corrected, problemsLeft: record.open, inDoubt: record.unsure,
         stillUnanswered: record.questions.filter(({ answeredBy }) => !answeredBy).map(({ question }) => question) }, { stage: 'recheck-done' });
     }
   } catch (error) {
     if (run.outer.aborted) throw canceled();
-    const message = reasonOf(error, run);
-    if (!written.length && record.gap !== 'skipped') record.gap = 'failed';
-    run.trace('error', 'FlipShorts', written.length ? 'Review of the new cards · Not finished' : 'New cards · Not finished', { message }, { stage: written.length ? 'recheck-error' : 'more-error' });
-    return outcome(state, written.length ? ` Gemini did not finish checking the new cards. ${message}` : `${note} FlipShorts could not add more cards, so the first ones are kept. ${message}`);
+    const message = reasonOf(error, run), late = extra.written.length > 0;
+    if (!late && record.gap !== 'skipped') record.gap = 'failed';
+    run.trace('error', 'FlipShorts', late ? 'Review of the new cards · Not finished' : 'New cards · Not finished', { message }, { stage: late ? 'recheck-error' : 'more-error' });
+    return { ...outcome(state, late ? ` Gemini did not finish checking the new cards. ${message}` : `${extra.note} FlipShorts could not add more cards, so the first ones are kept. ${message}`),
+      ...(canContinue(error, run) ? { again: true } : {}) };
   }
   run.group = 'Result';
-  const total = state.cards.length - before;
+  const total = state.cards.length - extra.before;
   const from = approved.length && unused.length ? 'the extra searches and results already found' : approved.length ? 'the extra searches' : 'results already found';
-  return outcome(state, `${note}${total ? ` ${count(total, 'card', 'cards')} added from ${from}.` : approved.length && !note ? ' The extra searches added no new card.' : ''}`);
+  return outcome(state, `${extra.note}${total ? ` ${count(total, 'card', 'cards')} added from ${from}.` : approved.length && !extra.note ? ' The extra searches added no new card.' : ''}`);
 }
+
+// `state` leaves with a result only if the run can go on from it: after the reader's approval, or with Try again.
+async function startExtra(state, options, approved, { how, waitedMs = 0 }) {
+  state.extra = { approved, how, waitedMs, before: state.cards.length, gap: how === 'skipped' ? 'skipped' : state.record.gap === 'waiting' ? '' : state.record.gap, sources: [], written: [], read: 0, note: '' };
+  return addCards(state, options);
+}
+const leave = (result, state, secrets) => ({ ...sanitized(result, secrets), ...(result.again || result.offered ? { state } : {}) });
 
 // Reads typed or edited searches. Whatever a reader typed must still be a short public phrase.
 function typedSearches(values, secrets) {
@@ -399,19 +414,28 @@ export function approvedSearches(state, wanted, secrets, how) {
   return known.map(({ offer }, i) => ({ id: offer.id, question: offer.question, search: searches[i], edited: searches[i] !== offer.search }));
 }
 
-export function resumeFollowUp(state, { searches, how, waitedMs, ...options }) {
-  return addCards(state, options, searches, { how, waitedMs });
+export async function resumeFollowUp(state, { searches, how, waitedMs, ...options }) {
+  return leave(await startExtra(state, options, searches, { how, waitedMs }), state, [options.key, options.tinyFishKey]);
 }
 
-// The first cards, then a separate review of them. `state` in the result means FlipShorts is waiting for the reader's approval.
+// Goes on after a failed call, with the dates, sources, cards, questions and history that were already there.
+export async function continueFollowUp(state, { automatic = false, ...options }) {
+  const run = open(state, options, firstLimit);
+  run.trace('plugin', 'FlipShorts', 'Continuing from the failed step', { keeps: { turns: nextTurn(state.contents) - 1, searches: state.searches, sources: state.sources.length, cards: state.cards.length } }, { stage: 'resume' });
+  if (state.extra) return leave(await addCards(state, options), state, run.secrets);
+  if (state.record.review === 'failed') state.record.review = 'none';
+  return advance(state, options, run, automatic);
+}
+
+// The first cards, then a separate review of them.
 export async function runFollowUp({ searches: requested, theme: givenTheme, specifics: givenSpecifics, questions: givenQuestions, covered: givenCovered, coveredFrom, model, includeReasoning, automatic = false, now = new Date(), ...options }) {
   const { article, key, tinyFishKey } = options;
   const since = sourceDate(article.date), today = now.toISOString().slice(0, 10);
   const state = { startedAt: Date.now(), since, today, title: article.title, model, notes: includeReasoning === true, theme: plainTheme(givenTheme, article),
-    specifics: namedInArticle(givenSpecifics, article), covered: coveredPoints(givenCovered).points, coveredFrom: coveredFrom === 'shorts' ? 'Shorts please!' : 'theme call', searches: [], contents: [], sources: [], cards: [], offered: [], unused: [], written: 0, turns: 0, ran: 0, failed: 0,
+    specifics: namedInArticle(givenSpecifics, article), covered: coveredPoints(givenCovered).points, coveredFrom: coveredFrom === 'shorts' ? 'Shorts please!' : 'theme call', searches: [], contents: [], sources: [], cards: [], offered: [], unused: [], wanted: [], checked: [], toolsDone: 0, wrote: false, written: 0, ran: 0, failed: 0,
     record: newRecord({ since, today, links: article.links }) };
   const run = open(state, options, firstLimit);
-  const { trace, secrets, signal } = run;
+  const { trace, secrets } = run;
   const { questions } = lockedQuestions(givenQuestions, { article, specifics: state.specifics, secrets });
   Object.assign(state.record, { locked: questions.length > 0, questions: questions.map((question) => ({ ...question, answeredBy: '' })) });
   if (article.dateIssue === 'conflicting dates') {
@@ -433,57 +457,65 @@ export async function runFollowUp({ searches: requested, theme: givenTheme, spec
   if (!tinyFishKey) throw failure('No TinyFish Search API key is configured. Open Settings, save your TinyFish key and retry.');
   trace('plugin', 'FlipShorts', 'Questions, locked before the search', questions.length ? { from: state.coveredFrom, questions: questions.map(({ id, question }) => ({ id, question })) }
     : { available: false, note: 'There is no list for this run, so the reviewer writes the questions after the cards.' });
-  let checked = [];
+  state.wanted = searches;
+  run.tell({ workflow: 'catchup', title: article.title, ...(state.theme ? { theme: state.theme } : {}), ...(state.specifics.length ? { specifics: state.specifics } : {}),
+    ...(questions.length ? { questions: questions.map(({ question }) => question) } : {}), searches });
+  return advance(state, options, run, automatic);
+}
+
+// Takes a run from wherever it stands to its end, or to the next decision that only the reader can make.
+async function advance(state, options, run, automatic) {
+  const { trace, secrets, signal } = run;
   const tools = [
     { name: 'read_article_date', phase: 'date', description: 'Read the original publication date and later-news date window.',
-      run: () => ({ publicationDate: since, earliestInclusive: nextDate(since), latestInclusive: today }) },
+      run: () => ({ publicationDate: state.since, earliestInclusive: nextDate(state.since), latestInclusive: state.today }) },
     { name: 'search_public_updates', actor: 'TinyFish', phase: 'search', description: 'Run the reader’s web searches. The phrases and date bounds are fixed by the extension.',
       async run() {
-        const { lists, failures, results } = await run.search(searches);
+        const { lists, failures, results } = await run.search(state.wanted);
         if (!lists.length) throw failures[0].reason;
-        return { count: results.length, sources: results, searches: searches.length, ...(failures.length ? { failedSearches: failures.map((item) => item.search) } : {}) };
+        return { count: results.length, sources: results, searches: state.wanted.length, ...(failures.length ? { failedSearches: failures.map((item) => item.search) } : {}) };
       } },
     { name: 'inspect_search_evidence', phase: 'evidence', description: 'Select the source IDs that answer a question, move this article’s story forward, or report a related development worth knowing.',
       parameters: object({ ids: { ...idList, minItems: 0 } }),
       run({ ids }) {
-        checked = state.sources.filter(({ id }) => ids.includes(id));
+        const checked = state.sources.filter(({ id }) => ids.includes(id));
+        state.checked = checked.map(({ id }) => id);
         return { usableSources: state.sources.length, selected: checked.map(({ id, publicationDate }) => ({ id, publicationDate })),
           unknown: ids.filter((id) => !state.sources.some((source) => source.id === id)),
           note: 'Source publication dates are not event dates. Use only selected evidence, without padding.' };
       } }
   ];
-  run.tell({ workflow: 'catchup', title: article.title, ...(state.theme ? { theme: state.theme } : {}), ...(state.specifics.length ? { specifics: state.specifics } : {}),
-    ...(questions.length ? { questions: questions.map(({ question }) => question) } : {}), searches });
-  let note = '';
   try {
-    await runTools({ tools, next: (offered) => run.next({ tools: offered }), contents: state.contents, trace, secrets, signal,
+    await runTools({ tools, done: state.toolsDone, finished: () => { state.toolsDone++; }, next: (offered) => run.next({ tools: offered }), contents: state.contents, trace, secrets, signal,
       validId: /^S(?:[1-9]|10)$/, badIds: 'Gemini returned invalid search references. Try searching again.' });
-    if (checked.length) await writeCards(state, run, checked, 'write', false);
+    if (state.checked.length && !state.wrote) await writeCards(state, run, state.sources.filter(({ id }) => state.checked.includes(id)), 'write', false);
+    state.wrote = true;
     if (state.cards.length) run.show();
   } catch (error) {
     if (run.outer.aborted) throw canceled();
-    if (error instanceof SummaryError) throw error;
-    const { reason, message } = connectionProblem(error, signal);
-    trace('error', 'FlipShorts', 'Connection interrupted', { reason });
-    throw failure(message);
+    const known = error instanceof SummaryError;
+    if (!known) trace('error', 'FlipShorts', 'Connection interrupted', { reason: connectionProblem(error, signal).reason });
+    // What was found so far goes with the error, so Debug can show which tests ran and Try again can go on from here.
+    throw Object.assign(known ? error : failure(reasonOf(error, run)), { record: sanitized(state.record, secrets), ...(canContinue(error, run) ? { state } : {}) });
   }
-  try { await review(state, run); }
-  catch (error) {
-    if (run.outer.aborted) throw canceled();
-    state.record.review = 'failed';
-    const message = reasonOf(error, run);
-    trace('error', 'FlipShorts', 'Card review · Not finished', { message }, { stage: 'review-error' });
-    note = ` Gemini did not finish reviewing ${state.cards.length ? 'these cards' : 'the results'}. ${message}`;
+  if (state.record.review !== 'done') {
+    try { await review(state, run); }
+    catch (error) {
+      if (run.outer.aborted) throw canceled();
+      state.record.review = 'failed';
+      const message = reasonOf(error, run);
+      trace('error', 'FlipShorts', 'Card review · Not finished', { message }, { stage: 'review-error' });
+      return leave({ ...outcome(state, ` Gemini did not finish reviewing ${state.cards.length ? 'these cards' : 'the results'}. ${message}`), ...(canContinue(error, run) ? { again: true } : {}) }, state, secrets);
+    }
+    if (state.cards.length) run.show();
   }
-  if (state.cards.length && state.record.review === 'done') run.show();
   // Unused sources alone need no search, so there is nothing to ask the reader.
   if (state.offered.length ? automatic : state.unused.length) {
-    const result = await addCards(state, options, state.offered.map((offer) => ({ ...offer, edited: false })), { how: state.offered.length ? 'setting' : 'unused' });
-    return sanitized(result, secrets);
+    return leave(await startExtra(state, options, state.offered.map((offer) => ({ ...offer, edited: false })), { how: state.offered.length ? 'setting' : 'unused' }), state, secrets);
   }
   run.group = 'Result';
-  if (!state.offered.length) return sanitized(outcome(state, note), secrets);
+  if (!state.offered.length) return sanitized(outcome(state), secrets);
   state.record.gap = 'waiting';
   trace('plugin', 'FlipShorts', 'Waiting for approval', { searches: state.offered, unusedSourcesToUse: state.unused.length }, { stage: 'gap-wait' });
-  return { ...sanitized({ ...outcome(state), offered: state.offered, unused: state.unused.length }, secrets), state };
+  return leave({ ...outcome(state), offered: state.offered, unused: state.unused.length }, state, secrets);
 }

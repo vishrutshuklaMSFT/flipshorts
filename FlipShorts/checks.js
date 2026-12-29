@@ -71,7 +71,7 @@ export function testResults(record, cards = []) {
     return { id, name, checks, by, result, cards: numbers(about), action };
   };
   const all = `${plural(cards.length, 'card')} checked.`;
-  const passed = (id) => cards.length ? row(id, 'Passed', all) : row(id, 'Not run', 'No card was left to check.');
+  const passed = (id) => cards.length ? row(id, 'Passed', all) : row(id, 'Not run', record.proposed ? 'No card was left to check.' : 'No card has been written yet.');
   const reviewed = record.review === 'done';
   const unchecked = cards.filter(({ id }) => !record.checked.includes(id)).map(({ id }) => id);
   const wrongDate = cards.filter(({ sourceDate }) => !(sourceDate > record.since && sourceDate <= record.today)).map(({ id }) => id);

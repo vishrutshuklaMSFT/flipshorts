@@ -155,6 +155,8 @@ function activityText({ stage, data }) {
   }
 }
 
+const retryText = ({ reason, retryInSeconds, attempt, of }) => `${reason === 'network_or_interruption' ? 'The connection to Gemini was lost.' : 'Gemini is busy.'} Trying again in ${
+  retryInSeconds} ${retryInSeconds === 1 ? 'second' : 'seconds'}, attempt ${attempt + 1} of ${of}.`;
 const tabNames = { shorts: 'Shorts please!', catchup: 'Catch me up since...', comments: 'Kya bolti public?' };
 
 export function startWorkflowView({ article, highlight, openSettings, motion, debug: debugView, shorts }) {
@@ -184,11 +186,48 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.preview.hidden = true;
     replay = undefined;
     showNote(view);
-    setStatus(view, view.final.kind, view.final.text);
+    showFinal(view);
   }
   function setStatus(view, kind, text, options) {
     showMessage(view.status, kind, text, options);
     showMessage(view.debugStatus, kind, text);
+  }
+  // What the run is doing now. A retry replaces it for a moment.
+  function progress(view, text) {
+    view.progress = text;
+    showMessage(view.status, 'progress', text);
+  }
+  // How the run ended. After a failure that can be repeated, the box says what each button does.
+  function showFinal(view, options) {
+    setStatus(view, view.final.kind, view.final.text, options);
+    view.offered = undefined;
+    offer(view);
+  }
+  // Try again belongs to the searches that ran. Once the reader changes one, only a new run fits.
+  function offer(view) {
+    if (!view.retry || view.cancelRun || replay?.view === view) return;
+    const same = !view.editor || sentSearches(view) === view.retry.searches;
+    if (view.offered === same) return;
+    view.offered = same;
+    view.status.querySelector('.try-again')?.remove();
+    const box = add(view.status, 'span', '', 'try-again');
+    const again = view.start.textContent;
+    if (same) button(box, 'Try again', (event) => { if (event.isTrusted) tryAgain(view); });
+    add(box, 'span', same ? `Try again continues from the step that failed and keeps ${view.editor ? 'what was already found' : 'the comments already read'}. ${again} starts over.`
+      : `You changed a search, so only a new run is possible. ${again} starts over.`);
+  }
+  const sentSearches = (view) => view.editor.values.filter(Boolean).join('\n');
+  function tryAgain(view) {
+    if (!view.retry) return;
+    if (port) {
+      say(view, 'notice', 'Another workflow is running. Wait for it to finish, then select Try again.');
+      return;
+    }
+    say(view);
+    follow(view, { kind: view.kind, ticket: view.retry.ticket, again: true }, view.retry);
+    // The button is gone, so keyboard focus moves to the line that says what happens now.
+    view.status.tabIndex = -1;
+    view.status.focus({ preventScroll: true });
   }
   // Passing messages get their own line, so the result of the run stays in the tab and in Debug.
   function say(view, kind = 'info', text = '') {
@@ -380,7 +419,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     brief.hidden = true;
     const approval = kind === 'catchup' ? createApproval(panel, { approve: resume, skip: () => views.catchup.waiting?.unused ? resume([], 'skipped') : decline(),
       watching: () => selected === 'catchup' && !debugView.open && document.visibilityState === 'visible' && get('inline-settings').hidden }) : undefined;
-    if (editor) editor.box.addEventListener('change', () => { start.disabled = !editor.values.some(Boolean) || Boolean(views[kind]?.cancelRun); });
+    if (editor) editor.box.addEventListener('change', () => { start.disabled = !editor.values.some(Boolean) || Boolean(views[kind]?.cancelRun); if (views[kind]) offer(views[kind]); });
     const reading = {};
     let preview;
     if (kind === 'catchup') {
@@ -460,7 +499,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     }
     const { source, documentId } = article();
     if (found) plugin('Shorts searches not usable', { rejected: found.rejected, theme: found.theme || null });
-    view.editor.wait('Gemini is reading the article to work out what to look for…');
+    const reading = 'Gemini is reading the article to work out what to look for…';
+    view.editor.wait(reading);
     let connection;
     const mine = {};
     asking = mine;
@@ -478,7 +518,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
         if (asking !== mine) return;
         if (event.type === 'run') {
           begin({ model: event.model, notes: event.notes });
-        } else if (event.type === 'trace') early(event);
+        } else if (event.type === 'trace') {
+          early(event);
+          if (event.stage === 'retry') view.editor.busy(retryText(event.data));
+          else if (event.stage === 'retry-start') view.editor.wait(reading);
+        }
         else if (event.type === 'error') end(() => settle({ theme: '', specifics: [], searches: [], problem: event.message }, 'guess'));
         else if (event.type === 'complete') end(() => {
           if (untouched()) view.trace.finish();
@@ -525,14 +569,14 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     else if (view.record.review === 'done') view.record.gap = how;
     record(view, view.record, view.cards);
   }
-  function end(view, message, outcome, { saved = false, field } = {}) {
+  function end(view, message, outcome, { saved = false, field, ticket } = {}) {
     view.start.disabled = Boolean(view.editor) && !view.editor.values.some(Boolean);
     view.preview.hidden = true;
     view.info.duration = performance.now() - view.started - view.waited;
     view.info.waited = view.waited;
     view.info.outcome = message;
-    trace(view, { stage: 'outcome', kind: outcome === 'error' ? 'error' : 'plugin', actor: 'FlipShorts', title: 'Run ended', group: 'Result',
-      label: 'FlipShorts · Run ended', ms: performance.now() - view.started, data: { message } });
+    trace(view, { stage: 'outcome', kind: outcome === 'error' ? 'error' : 'plugin', actor: 'FlipShorts', title: ticket ? 'Run stopped' : 'Run ended', group: 'Result',
+      label: `FlipShorts · Run ${ticket ? 'stopped' : 'ended'}`, ms: performance.now() - view.started, data: { message } });
     view.trace.finish();
     view.missing = view.requested && view.called && outcome !== 'error' && outcome !== 'cancelled' && !view.notes.some(({ text }) => text);
     if (saved) {
@@ -543,8 +587,9 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.play.hidden = !(view.savedRecords ?? view.trace.events).length;
     view.debugReplay.hidden = !view.trace.events.length;
     view.final = { kind: outcome, text: message };
+    view.retry = ticket ? { ticket, since: performance.now(), searches: view.sent } : undefined;
     const focusing = field && selected === view.kind && !debugView.open;
-    setStatus(view, outcome, message, { focus: focusing });
+    showFinal(view, { focus: focusing });
     if (focusing) field.focus();
     if (outcome !== 'detail' && selected === view.kind) (debugView.open ? view.debugStatus : view.status).scrollIntoView({ block: 'nearest' });
   }
@@ -587,7 +632,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     say(view);
     follow(view, { kind: 'catchup', ticket: view.waiting.ticket, searches, how }, view.waiting);
   }
-  // Carries one connection to its end: a whole run, or the part after an approval.
+  // Carries one connection to its end: a whole run, or the part after an approval or a failed step.
   function follow(view, request, waiting) {
     const { kind } = view;
     let connection;
@@ -595,7 +640,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     let accepted = !waiting;
     view.start.disabled = true;
     view.cancel.hidden = false;
-    setStatus(view, 'progress', request.how === 'skipped' ? 'Writing cards from results already found…' : waiting ? 'Running the extra searches…' : kind === 'catchup' ? 'Follow-up in progress…' : 'Starting workflow…');
+    progress(view, request.again ? 'Continuing from the step that failed…' : request.how === 'skipped' ? 'Writing cards from results already found…' : waiting ? 'Running the extra searches…' : kind === 'catchup' ? 'Follow-up in progress…' : 'Starting workflow…');
+    showMessage(view.debugStatus, 'progress', view.progress);
     function finish(then) {
       if (terminal) return;
       terminal = true;
@@ -606,13 +652,15 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       connection?.disconnect();
     }
     // Not accepted means nothing was sent, so the reader can fix it and try again.
-    const refused = (message, index) => finish(() => {
-      view.start.disabled = !view.editor.values.some(Boolean);
-      setStatus(view, view.final.kind, view.final.text);
-      view.approval.reject(message, index);
+    const refused = (message, index, gone) => finish(() => {
+      view.start.disabled = Boolean(view.editor) && !view.editor.values.some(Boolean);
+      if (gone) view.retry = undefined;
+      showFinal(view);
+      if (request.again) say(view, 'error', message);
+      else view.approval.reject(message, index);
     });
     const stop = (message, outcome, options) => finish(() => {
-      if (outcome === 'error' || outcome === 'cancelled') unfinished(view, outcome === 'error' ? 'failed' : 'canceled');
+      if ((outcome === 'error' || outcome === 'cancelled') && !options?.recorded) unfinished(view, outcome === 'error' ? 'failed' : 'canceled');
       end(view, view.fresh && outcome !== 'detail' && outcome !== 'notice' ? `${message} The cards written so far are kept.` : message, outcome, { saved: view.fresh, ...options });
     });
     const fail = (message) => accepted ? stop(message, 'error') : refused(message);
@@ -620,7 +668,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       port = connection = chrome.runtime.connect({ name: 'flipshorts:workflow' });
       view.cancelRun = (message) => {
         if (!accepted) view.waited += performance.now() - waiting.since;
-        view.waiting = undefined;
+        view.waiting = view.retry = undefined;
         stop(typeof message === 'string' ? message : view.fresh ? 'Workflow canceled.' : 'Workflow canceled. Select the action again to start a new run.', 'cancelled');
       };
       connection.onDisconnect.addListener(() => fail('The workflow connection closed before finishing. Try again; if it keeps happening, reopen FlipShorts.'));
@@ -630,7 +678,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           if (!accepted) {
             accepted = true;
             view.waited += performance.now() - waiting.since;
-            view.waiting = undefined;
+            view.waiting = view.retry = undefined;
           }
           view.requested = event.notes === true;
           view.info.model = event.model;
@@ -638,8 +686,12 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           showMessage(view.debugNotes, 'info', view.requested ? '' : notesOff);
         } else if (event.type === 'trace') {
           trace(view, event);
-          if (view.activity) showMessage(view.debugStatus, 'progress', event.label);
-          else setStatus(view, 'progress', event.label);
+          if (event.stage === 'retry') setStatus(view, 'notice', retryText(event.data));
+          else {
+            if (!view.activity) progress(view, event.label);
+            else if (event.stage === 'retry-start') progress(view, view.progress);
+            showMessage(view.debugStatus, 'progress', event.label);
+          }
         } else if (event.type === 'cards') {
           view.fresh = true;
           view.preview.hidden = true;
@@ -647,7 +699,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           view.activity.open = false;
           showCards(view, kind, event);
           record(view, event.record, event.cards);
-          showMessage(view.status, 'progress', waiting ? 'New cards added. They are being checked…' : event.record.review === 'none' ? 'The first cards are ready. They are being checked for mistakes and open questions…' : 'Looking for what is still missing…');
+          progress(view, event.cards.some(({ added }) => added) ? 'New cards added. They are being checked…' : event.record.review === 'none' ? 'The first cards are ready. They are being checked for mistakes and open questions…' : 'Looking for what is still missing…');
         } else if (event.type === 'complete') {
           const { result, ticket } = event;
           if (result.cards?.length) {
@@ -655,17 +707,18 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
             showCards(view, kind, result);
           }
           record(view, result.record, result.cards);
-          if (ticket) finish(() => wait(view, result, ticket));
-          else stop(result.message + (!view.fresh && view.savedRecords ? ' The previous result is still shown below.' : ''), result.kind);
+          if (ticket && result.offered) finish(() => wait(view, result, ticket));
+          else stop(result.message + (!view.fresh && view.savedRecords ? ' The previous result is still shown below.' : ''), result.kind, { ticket: result.again ? ticket : undefined });
         } else if (event.type === 'error') {
           if (!accepted) {
-            refused(event.message, event.index);
+            refused(event.message, event.index, event.gone);
             return;
           }
           const old = !view.fresh && view.results.childElementCount > 0;
+          if (event.record) record(view, event.record, []);
           const field = event.field === 'search' ? view.editor?.reject(event.index) : undefined;
           stop(old ? `${event.message} The previous ${kind === 'catchup' ? 'timeline' : 'summary'} is still shown below.` : event.message,
-            event.kind === 'cancelled' ? 'cancelled' : 'error', { field });
+            event.kind === 'cancelled' ? 'cancelled' : 'error', { field, ticket: event.ticket, recorded: Boolean(event.record) });
         }
       });
       connection.postMessage({ ...request, source: article().source, documentId: article().documentId });
@@ -678,8 +731,9 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (port) { refuse('notice', 'Another workflow is running. Return to its tab to cancel it, or wait and try again.'); return; }
     if (!article()) { refuse('error', 'Could not verify the originating article. Reopen FlipShorts on a supported public page.'); return; }
     // A new run replaces one that was still waiting.
-    view.waiting = undefined;
+    view.waiting = view.retry = undefined;
     view.approval?.close();
+    view.sent = view.editor ? sentSearches(view) : '';
     view.started = performance.now();
     view.waited = 0;
     view.fresh = false;
@@ -706,14 +760,16 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   select('shorts');
   function exportRun(view, kind) {
     if (!view.info) return null;
-    let usage = {}, cost = 0;
-    for (const { event: { data } } of view.trace.steps) {
+    let usage = {}, cost = 0, automatic = 0, asked = 0;
+    for (const { event: { data, stage } } of view.trace.steps) {
+      if (stage === 'retry-start') automatic++;
+      if (stage === 'resume') asked++;
       if (!data?.usage) continue;
       usage = addUsage(usage, data.usage);
       cost += data.estimatedUsd === null ? NaN : data.estimatedUsd * 1e9;
     }
     return runText({ tab: tabNames[kind], ...view.info, started: view.info.startedAt, usage, cost: Object.keys(usage).length ? cost : NaN,
-      steps: view.trace.export(), dropped: view.trace.dropped, tests: view.record ? testsText(testResults(view.record, view.cards)) : '' });
+      steps: view.trace.export(), dropped: view.trace.dropped, retries: [automatic && `${automatic} automatic`, asked && `${asked} with Try again`].filter(Boolean).join(', ') || 'None', tests: view.record ? testsText(testResults(view.record, view.cards)) : '' });
   }
   return { get selected() { return selected; }, debugRun() {
     const kind = selected;
@@ -729,7 +785,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     for (const view of Object.values(views)) {
       if (view.cancelRun) view.cancelRun('Workflow canceled when the reader closed.');
       else if (view.waiting) decline('Closing the reader canceled the extra searches.', 'canceled');
-      else if (view.final) setStatus(view, view.final.kind, view.final.text);
+      else if (view.final) showFinal(view);
     }
   }, restore() {
     for (const view of Object.values(views)) {

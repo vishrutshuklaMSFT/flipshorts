@@ -32,7 +32,7 @@ export function httpFailure(status) {
 }
 
 function connectionFailure() {
-  return new SummaryError('The Gemini connection ended before verification. Try summarizing again.');
+  return Object.assign(new SummaryError('The Gemini connection ended before verification. Try summarizing again.'), { lost: true });
 }
 
 function retryAfterMs(header) {

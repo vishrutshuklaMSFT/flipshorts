@@ -2,8 +2,8 @@ import { fetchCommentsPage, readArticle } from './extract.js';
 import { defaultModel, geminiModels } from './contract.js';
 import { streamSummary, CanceledError, SummaryError, UnavailableError } from './gemini.js';
 import { detectArticleLanguage } from './article-language.js';
-import { approvedSearches, resumeFollowUp } from './followup.js';
-import { followUpBlocked, runWorkflow, suggestSearches } from './workflow.js';
+import { approvedSearches, continueFollowUp, resumeFollowUp } from './followup.js';
+import { continueComments, followUpBlocked, runWorkflow, suggestSearches } from './workflow.js';
 import { checkFollowUp } from './searches.js';
 
 function sourcePage(raw) {
@@ -201,9 +201,10 @@ const readerUrl = chrome.runtime.getURL('reader.html');
 const settingsUrl = chrome.runtime.getURL('settings.html');
 const extensionOrigin = `chrome-extension://${chrome.runtime.id}`;
 const launchKey = (tabId) => `reader:${tabId}`;
-// A run that waits for approval is kept here, so the wait can outlast this worker. Only the extension can read it.
-const waitingKey = (tabId) => `waiting:${tabId}`;
-const forget = (tabId) => chrome.storage.session.remove(waitingKey(tabId)).catch(() => console.warn('FlipShorts could not clear a waiting run.'));
+// A run that waits for approval, or for Try again, is kept here, so the wait can outlast this worker. Only the extension can read it.
+const waitingKey = (tabId, kind = 'catchup') => `waiting:${tabId}:${kind}`;
+const waitingKeys = (tabId) => ['catchup', 'comments'].map((kind) => waitingKey(tabId, kind));
+const forget = (tabId, kind) => chrome.storage.session.remove(kind ? waitingKey(tabId, kind) : waitingKeys(tabId)).catch(() => console.warn('FlipShorts could not clear a waiting run.'));
 const snapshots = new Map();
 const activeWorkflows = new Map();
 const launching = new Set();
@@ -296,7 +297,7 @@ async function handle(message, sender) {
   }
   if (message.type === 'flipshorts:forget-waiting') {
     const key = waitingKey(tabId);
-    if ((await chrome.storage.session.get(key))[key]?.ticket === message.ticket) await forget(tabId);
+    if ((await chrome.storage.session.get(key))[key]?.ticket === message.ticket) await forget(tabId, 'catchup');
     return {};
   }
   const tab = await chrome.tabs.get(tabId);
@@ -448,10 +449,14 @@ async function loadDiscussion(inspect, deadline) {
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   const active = activeStreams.get(tabId);
   if (active && change.url && change.url !== active.href) active.abort(changedPage);
-  if (change.url) chrome.storage.session.get(waitingKey(tabId)).then((stored) => {
-    const waiting = stored[waitingKey(tabId)];
-    if (waiting && waiting.href !== change.url) forget(tabId);
-  }, () => { /* A waiting run is also checked against the page before it continues. */ });
+  if (change.url || change.status === 'loading') chrome.storage.session.get(waitingKeys(tabId)).then(async (stored) => {
+    const [waiting] = Object.values(stored);
+    if (!waiting) return;
+    // A refresh keeps the address but replaces the document.
+    const gone = change.url ? waiting.href !== change.url
+      : await chrome.scripting.executeScript({ target: { tabId, documentIds: [waiting.documentId] }, func: () => true }).then(() => false, () => true);
+    if (gone) forget(tabId);
+  }).catch(() => { /* A waiting run is also checked against the page before it continues. */ });
   const snapshot = snapshots.get(tabId);
   if (snapshot && change.url && change.url !== snapshot.href) {
     snapshots.delete(tabId);
@@ -479,6 +484,14 @@ chrome.runtime.onConnect.addListener((port) => {
     controller.abort();
   });
   const post = (event) => { if (!disconnected) port.postMessage(event); };
+  // Saves a run that can go on and returns the ticket for it.
+  async function keep(tabId, kind, snapshot, state) {
+    if (!snapshot) return undefined;
+    const ticket = crypto.randomUUID();
+    await chrome.storage.session.set({ [waitingKey(tabId, kind)]: { ticket, href: snapshot.href, documentId: snapshot.documentId, since: Date.now(), state } });
+    if (controller.signal.aborted) await forget(tabId, kind);
+    return ticket;
+  }
   port.onMessage.addListener(async (message) => {
     if (started) return;
     started = true;
@@ -497,21 +510,30 @@ chrome.runtime.onConnect.addListener((port) => {
       const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
       const shared = { article: snapshot, key: geminiKey, tinyFishKey, signal: controller.signal, emit: post };
       let result, state;
-      if (message.kind === 'catchup') {
-        const waiting = (await chrome.storage.session.get(waitingKey(tabId)))[waitingKey(tabId)];
+      const { kind } = message, slot = waitingKey(tabId, kind);
+      const waiting = (await chrome.storage.session.get(slot))[slot];
+      const current = waiting?.ticket === message.ticket && waiting?.href === href && waiting?.documentId === snapshot.documentId;
+      if (message.again === true) {
+        if (!current) throw Object.assign(new SummaryError('This run can no longer be continued. Start it again.'), { gone: true });
+        if (!geminiKey || (kind === 'catchup' && !tinyFishKey)) throw new SummaryError('A key is missing. Add it in Settings, then select Try again.');
+        await forget(tabId, kind);
+        post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes });
+        ({ state, ...result } = await (kind === 'catchup' ? continueFollowUp : continueComments)(waiting.state, { ...shared, automatic: await searchesAutomatic() }));
+      } else if (kind === 'catchup') {
         if (message.ticket !== undefined) {
-          if (!waiting || waiting.ticket !== message.ticket || waiting.href !== href || waiting.documentId !== snapshot.documentId) {
+          if (!current) {
             throw new SummaryError('These searches are no longer available. Select Run again.');
           }
           if (!geminiKey || !tinyFishKey) throw new SummaryError('A key is missing. Add it in Settings, then select Search now.');
           const searches = approvedSearches(waiting.state, message.searches, [geminiKey, tinyFishKey], message.how);
-          await forget(tabId);
+          await forget(tabId, kind);
           post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes });
-          result = await resumeFollowUp(waiting.state, { ...shared, searches, how: ['countdown', 'skipped'].includes(message.how) ? message.how : 'button',
-            waitedMs: Math.max(0, Date.now() - waiting.since) });
-        } else if (waiting) await forget(tabId);
+          ({ state, ...result } = await resumeFollowUp(waiting.state, { ...shared, searches, how: ['countdown', 'skipped'].includes(message.how) ? message.how : 'button',
+            waitedMs: Math.max(0, Date.now() - waiting.since) }));
+        }
       }
       if (!result) {
+        if (waiting) await forget(tabId, kind);
         const model = await configuredModel();
         const notes = await notesRequested();
         post({ type: 'run', model, notes });
@@ -522,15 +544,11 @@ chrome.runtime.onConnect.addListener((port) => {
           snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) {
         throw new SummaryError(changedPage);
       }
-      let ticket;
-      if (state) {
-        ticket = crypto.randomUUID();
-        await chrome.storage.session.set({ [waitingKey(tabId)]: { ticket, href: snapshot.href, documentId: snapshot.documentId, since: Date.now(), state } });
-        if (controller.signal.aborted) await forget(tabId);
-      }
+      const ticket = state && await keep(tabId, kind, snapshot, state);
       post({ type: 'complete', result, ticket });
     } catch (error) {
-      post({ type: 'error', kind: error instanceof CanceledError ? 'cancelled' : 'error',
+      const ticket = error.state && !disconnected ? await keep(tabId, message.kind, snapshots.get(tabId), error.state).catch(() => undefined) : undefined;
+      post({ type: 'error', kind: error instanceof CanceledError ? 'cancelled' : 'error', ticket, record: error.record, gone: error.gone,
         message: error instanceof SummaryError ? error.message : 'FlipShorts could not finish this workflow. Reopen it on the article and try again.',
         ...(error instanceof SummaryError && error.field === 'search' ? { field: 'search', index: error.index } : {}) });
     } finally {

@@ -154,12 +154,13 @@ const version = () => globalThis.chrome?.runtime?.getManifest?.().version ?? 'un
 const rule = (mark) => mark.repeat(72);
 
 // The whole run as plain text, holding the same redacted content as the screen.
-export function runText({ tab, title, url, model, started, duration, usage, cost, outcome, notes, steps, dropped = 0, waited = 0, tests = '' }) {
+export function runText({ tab, title, url, model, started, duration, usage, cost, outcome, notes, steps, dropped = 0, waited = 0, tests = '', retries }) {
   const counts = Object.entries(usageFields).flatMap(([key, label]) => Number.isInteger(usage?.[key]) ? [`${label} ${usage[key].toLocaleString('en-US')}`] : []);
   const head = ['FLIPSHORTS RUN HISTORY', '', `FlipShorts version: ${version()}`,
     `Tab: ${tab}`, `Article: ${title}`, `URL: ${url}`, `Model: ${model ?? 'Not reached'}`,
     `Started: ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' }).format(started)}`,
     `Duration: ${Number.isFinite(duration) ? seconds(duration) : 'In progress'}${waited > 0 ? ` (not counting ${seconds(waited)} waiting for you)` : ''}`,
+    ...(retries ? [`Retries: ${retries}`] : []),
     `Tokens: ${counts.length ? counts.join(', ') : 'Not reported'}`,
     `Estimated cost: ${Number.isFinite(cost) ? `${formatCost(cost)} (Standard list price, not an actual charge)` : 'Unavailable'}`,
     `Outcome: ${outcome || 'In progress'}`,

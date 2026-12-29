@@ -119,11 +119,11 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
     return sse([{ text: JSON.stringify({ questions: review === 'scripted' ? [missing] : own, nothingMissing: run.review ? run.review.nothingMissing : review !== 'scripted',
       checks: checks.map(({ quote, ...item }) => item) }) }]);
   };
-  const shared = { ...keys, article, fetcher, signal: new AbortController().signal, emit: () => {} };
+  const shared = { ...keys, article, fetcher, signal: new AbortController().signal, emit: () => {}, sleep: async () => {} };
   let { state, ...result } = await runWorkflow({ ...shared, kind: 'catchup', searches, now, theme: run.theme.theme, specifics: run.theme.specifics, covered: run.theme.alreadyInArticle, coveredFrom: 'shorts',
     ...(asks ? { questions: [{ id: 'Q1', question: lawsuit.question, search: lawsuit.search }] } : {}) });
   const offered = state?.offered ?? [];
-  if (state) result = await resumeFollowUp(state, { ...shared, how: 'button', searches: approvedSearches(state, offered.map(({ id, search }) => ({ id, search })), [keys.key], 'button') });
+  if (offered.length) result = await resumeFollowUp(state, { ...shared, how: 'button', searches: approvedSearches(state, offered.map(({ id, search }) => ({ id, search })), [keys.key], 'button') });
   return { ...result, calls, queries, tests: testResults && result.record ? Object.fromEntries(testResults(result.record, result.cards).map(({ id, result: verdict }) => [id, verdict])) : {} };
 }
 

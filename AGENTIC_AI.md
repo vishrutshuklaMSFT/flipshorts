@@ -1,8 +1,8 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.2**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their complete logs are in [run-logs](run-logs/).
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.3**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their complete logs are in [run-logs](run-logs/).
 
-> **Not yet proven by a real run.** The first version of the review was tried on the same article with v1.9.1, and [it failed](#why-the-first-review-failed). v1.9.2 changes how it works, but has only been tested with mocked answers. Whether Gemini now asks good questions and finds real mistakes is still open.
+> **Not yet proven by a real run.** The first version of the review was tried on the same article with v1.9.1, and [it failed](#why-the-first-review-failed). v1.9.2 changed how it works. Its first real run stopped on a Gemini outage, which is why v1.9.3 adds [retries](#automatic-retries). A second one finished on December 29, 2026 and found news that earlier runs had missed, but some of its cards and questions were still wrong. That run will be added here with the next version. The retries have only been tested with mocked outages.
 
 **On this page:** [A real run at a glance](#a-real-run-at-a-glance) · [Feedback, and what changed](#feedback-and-what-changed) · [Words used on this page](#words-used-on-this-page) · [Why agentic AI was added](#why-agentic-ai-was-added) · [Overview](#overview) · [How the loop works](#how-the-loop-works) · [The three tabs](#the-three-tabs) · [The tools](#the-tools) · [How each turn remembers the last](#how-each-turn-remembers-the-last) · [Who decides what](#who-decides-what) · [Prompts](#prompts) · [What leaves your computer](#what-leaves-your-computer) · [Checks and guardrails](#checks-and-guardrails) · [Nine tests in every run](#nine-tests-in-every-run) · [The same mistakes, version by version](#the-same-mistakes-version-by-version) · [Errors, retries and limits](#errors-retries-and-limits) · [Comment detection](#comment-detection) · [Debug and metrics](#debug-and-metrics) · [What changed, by version](#what-changed-by-version) · [Example runs](#example-runs)
 
@@ -83,7 +83,7 @@ A single call can't fix this, because the useful next step depends on what the l
 
 ### Before and after
 
-| | v1.6.7, before | v1.9.2, now |
+| | v1.6.7, before | v1.9.3, now |
 |---|---|---|
 | **Tabs** | One: article cards | Three |
 | **What Gemini reads** | The article | The article, dated search results, and reader comments |
@@ -345,7 +345,7 @@ These are real calls from the runs above. Long results are cut and marked [short
 | `read_article_date` | `{}` | `{"publicationDate": "2026-07-27", "earliestInclusive": "2026-07-28", "latestInclusive": "2026-12-22"}` |
 | `search_public_updates` | `{}` | `{"count": 10, "searches": 3, "sources": [{"id": "S10", "title": "OpenAI Report Says 1,200 Agents Coordinated The Hugging Face Breach", "publicationDate": "2026-08-28", "snippet": "that compromised Hugging Face production systems was the last three days of…"}]}` [shortened: 1 of 10 sources] |
 | `inspect_search_evidence` | `{"ids": ["S1", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"], "reason": "Select source ids that move the timeline forward with accurate developments."}` | `{"usableSources": 10, "selected": [{"id": "S1", "publicationDate": "2026-12-21"}], "unknown": []}` [shortened: 1 of 9 selected]. Since v1.9.0 it no longer asks for a reason. |
-| `read_review` | **Not used in any real run yet.** It is new in v1.9.2. | |
+| `read_review` | **Not in the runs on this page.** It is new in v1.9.2. | |
 | `read_loaded_comments` | `{}` | `{"count": 30, "comments": [{"id": "C3", "text": "we are doomed"}]}` [shortened: 1 of 30 comments] |
 | `check_comment_references` | `{"ids": ["C1", "C2", "C6", "C13", "C16", "C17", "C18", "C20", "C24"]}` | `{"matched": [{"id": "C1", "text": "One thing this timeline reinforced for me…"}], "unknown": []}` [shortened: 1 of 9 comments]. Since v1.8.13 it returns only the IDs. |
 | `inspect_discussion_coverage` | `{}` | `{"loaded": 30, "considered": 9, "omitted": 21, "minimumLoaded": 2, "note": "Summarize distinct views, not assumed sentiment or identity."}` |
@@ -392,7 +392,7 @@ Three details matter:
 
 The cost is that you pay for the same text again in every turn. That is one reason the loop is short.
 
-**What the review costs.** These are estimates from the size of the requests, using the token counts of [the v1.9.1 run](#real-run-the-first-review-with-v191) as a yardstick. v1.9.2 hasn't been measured in a real run.
+**What the review costs.** These are estimates from the size of the requests, using the token counts of [the v1.9.1 run](#real-run-the-first-review-with-v191) as a yardstick. The first full v1.9.2 run cost more than estimated: 8 calls, 15,449 tokens and $0.0095.
 
 | | v1.9.1 | v1.9.2 |
 |---|---|---|
@@ -512,7 +512,7 @@ This is a small amount of freedom, on purpose. A fixed order makes a run predict
 
 ## Prompts
 
-The prompts below are the full text sent to Gemini by v1.9.2. The example runs used earlier wording, and no real run has shown yet whether the changes help. New since the first runs are most of the timeline prompt, the reviewer prompts, the questions and covered facts in the theme prompt, and the sentence starting "If the comments disagree" for the comments. Line breaks were added to make them easier to read.
+The prompts below are the full text sent to Gemini by v1.9.3. They are the same as in v1.9.2. The example runs on this page used earlier wording. New since the first runs are most of the timeline prompt, the reviewer prompts, the questions and covered facts in the theme prompt, and the sentence starting "If the comments disagree" for the comments. Line breaks were added to make them easier to read.
 
 ### Theme and questions
 
@@ -597,7 +597,7 @@ Rules:
 }
 ```
 
-FlipShorts then checks each search. All three passed, and still pass in v1.9.2. To show what the check refuses, these were run through it by hand with the same article:
+FlipShorts then checks each search. All three passed, and still pass in v1.9.3. To show what the check refuses, these were run through it by hand with the same article:
 
 | Search | Result |
 |---|---|
@@ -950,6 +950,7 @@ flowchart LR
 - **Extra searches** for questions that are still open go to TinyFish after 7 seconds unless you pause or skip them, or at once if you turned that on in Settings.
 - **Your keys** go only to the service they belong to, in a request header.
 - **Results stay in the open tab** until you refresh, leave or close the page. They aren't saved to disk.
+- **A run that stopped** and can still be continued is kept in Chrome's session storage, in memory, where only the extension can read it. It holds the history of the run, including any comments it read, but no keys. It is deleted when you continue, start again, refresh, or leave or close the page.
 - **When each thing is sent** is listed in the [README](README.md#what-leaves-chrome-and-when). The step to know about: opening **Catch me up since...** sends the article text.
 
 ## Checks and guardrails
@@ -958,7 +959,7 @@ Article text, search results and comments come from strangers, and any of them c
 
 | Risk | What limits it |
 |---|---|
-| **Page text tries to steer Gemini** | The tools only read. Gemini can call only what is offered in that turn, and an unexpected call ends the run. |
+| **Page text tries to steer Gemini** | The tools only read. Gemini can call only what is offered in that turn, and an unexpected call stops the run. |
 | **Something private ends up in a search** | Every search, yours and the extra ones included, must be plain words: at most 100 characters and 12 words, with no web addresses, API keys, password wording, long numbers or instruction-like phrases. |
 | **A private page is sent by opening Catch me up** | Nothing is sent if the address is local or looks like an account, sign-in or draft page, or if the page is marked confidential or internal. The other two tabs don't have this check. |
 | **An invented source** | A timeline card must name a source that TinyFish returned and Gemini selected. Otherwise it is dropped. Each source is used once. |
@@ -1013,25 +1014,25 @@ The mistakes found by hand in two real runs are now test cases. They use the rea
 
 **First run, Dec 22** ([log](run-logs/catch-me-up-since.txt), [what was wrong](#what-the-checks-missed)):
 
-| Case | 1.8.12 | 1.8.13 | 1.9.0 | 1.9.1 | 1.9.2 |
-|---|---|---|---|---|---|
-| Card 1 credits Hugging Face with OpenAI’s own report | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| Card 5 is a page the article already links to | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code |
-| Card 6 shows the July attack as December news | **Not caught** | **Not caught** | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
-| Card 7 ties EIM1 to the Hugging Face agents | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| No card mentions California’s lawsuit | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
-| Good cards 2, 3 and 4 stay as they were | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.8.12 | 1.8.13 | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 |
+|---|---|---|---|---|---|---|
+| Card 1 credits Hugging Face with OpenAI’s own report | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| Card 5 is a page the article already links to | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| Card 6 shows the July attack as December news | **Not caught** | **Not caught** | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
+| Card 7 ties EIM1 to the Hugging Face agents | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| No card mentions California’s lawsuit | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
+| Good cards 2, 3 and 4 stay as they were | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **Second run, Dec 28, with v1.9.1** ([log](run-logs/catch-me-up-since-v1.9.1.txt), [what was wrong](#why-the-first-review-failed)):
 
-| Case | 1.9.0 | 1.9.1 | 1.9.2 |
-|---|---|---|---|
-| The review asks only what its own cards answer, so nothing more is searched | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
-| The questions test says Passed although Gemini said something was missing | **Not caught** | **Not caught** | Caught by code |
-| A card credits “a follow-on technical analysis” with Elastic’s work | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
-| OpenAI’s official report on the incident is labelled Related | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| The second escape and the public wiki are found but never used | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review |
-| The two cards without a problem stay as they were | Kept | Kept | Kept |
+| Case | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 |
+|---|---|---|---|---|
+| The review asks only what its own cards answer, so nothing more is searched | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
+| The questions test says Passed although Gemini said something was missing | **Not caught** | **Not caught** | Caught by code | Caught by code |
+| A card credits “a follow-on technical analysis” with Elastic’s work | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
+| OpenAI’s official report on the incident is labelled Related | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| The second escape and the public wiki are found but never used | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| The two cards without a problem stay as they were | Kept | Kept | Kept | Kept |
 
 - **Caught by code** doesn't depend on Gemini.
 - **Flagged by code** means that FlipShorts points it out to the reviewer, and marks the card if nobody corrects it.
@@ -1058,10 +1059,10 @@ flowchart LR
   theme -- "not usable" --> second["One second try"]
   second -- "usable" --> ready
   second -- "not usable" --> guess["On-device guess"]
-  theme -- "Gemini error" --> guess
+  theme -- "Gemini error after retries" --> guess
   turn["Loop turn"] -- "as expected" --> next["Next turn or cards"]
-  turn -- "error, timeout, wrong tool" --> red
-  review["Review or extra round"] -- "fails" --> keep["First cards kept, with a note"]
+  turn -- "still fails, or wrong tool" --> red
+  review["Review or extra round"] -- "fails" --> keep["Cards so far kept, with a note"]
   search["Web searches"] -- "some fail" --> partly["Continue and say so"]
   search -- "all fail" --> red
   search -- "nothing dated" --> amber["Amber: nothing found"]
@@ -1102,11 +1103,14 @@ Messages come in types with their own color and icon. Red means something failed
 
 | Situation | Message | What to do |
 |---|---|---|
-| Gemini refuses the key | "Gemini rejected this API key. Replace the Gemini key in Settings, then retry." | Replace the key |
-| Gemini quota reached | "Gemini reports that the selected model’s quota was reached." followed by where to check, and Google's wait time if given | Wait, or change the model |
-| Gemini is down | "Gemini is temporarily unavailable (HTTP 503)." | Try later |
-| Gemini is too slow | "Gemini did not respond in time. Try again in a moment." | Retry |
-| Gemini calls something it wasn't offered | "Gemini requested an unexpected workflow action. Try again or switch Gemini models in Settings." | Retry, or change the model |
+| Gemini refuses the key | "Gemini rejected this API key. Replace the Gemini key in Settings, then retry." | Replace the key, then **Try again** |
+| Gemini quota reached | "Gemini reports that the selected model’s quota was reached." followed by where to check, and Google's wait time if given | Wait, then **Try again** |
+| Gemini is busy, first or second time | In amber: "Gemini is busy. Trying again in 2 seconds, attempt 2 of 3." | Wait, or select **Cancel** |
+| The connection drops before an answer | In amber: "The connection to Gemini was lost. Trying again in 2 seconds, attempt 2 of 3." | Wait, or select **Cancel** |
+| Gemini is still down | "Gemini is temporarily unavailable (HTTP 503). FlipShorts tried 3 times. Try again later." | **Try again** |
+| Gemini is too slow | "Gemini did not respond in time. Try again in a moment." | **Try again** |
+| The run can't be continued | "This run can no longer be continued. Start it again." | Start a new run |
+| Gemini calls something it wasn't offered | "Gemini requested an unexpected workflow action. Try again or switch Gemini models in Settings." | **Try again**. To change the model, start a new run. |
 | TinyFish refuses the key | "TinyFish rejected the Search API key. Replace it in Settings and try again." | Replace the key |
 | TinyFish limit reached | "TinyFish Search reached a rate limit or daily allowance. Check your TinyFish plan limits and try again after they reset." | Wait |
 | Some searches fail | The run continues. The result adds, for example, "1 of 3 searches failed, so this may be incomplete." | Run again if it matters |
@@ -1118,16 +1122,16 @@ Messages come in types with their own color and icon. Red means something failed
 |---|---|---|
 | Nothing dated after the article | "TinyFish returned no usable dated sources after the article. Try different searches." | Change the searches |
 | Nothing usable among the results | "Gemini did not find a later development it could cite. Try different searches." Before that, the review may lead to better searches. | Change the searches |
-| The review fails | The first cards stay. The result adds "Gemini did not finish reviewing these cards." and the reason. | Check the sources, or run again |
+| The review fails | The first cards stay. The result adds "Gemini did not finish reviewing these cards." and the reason. | **Try again** if offered, or check the sources |
 | The extra searches fail | The first cards stay. The result adds "The extra searches did not finish." and the reason. | Run again if it matters |
-| Writing the extra cards fails | The first cards stay. The result adds "FlipShorts could not add more cards, so the first ones are kept." and the reason. | Run again if it matters |
-| The check of the new cards fails | All cards stay. The result adds "Gemini did not finish checking the new cards." and the reason. | Check their sources |
+| Writing the extra cards fails | The first cards stay. The result adds "FlipShorts could not add more cards, so the first ones are kept." and the reason. | **Try again** if offered |
+| The check of the new cards fails | All cards stay. The result adds "Gemini did not finish checking the new cards." and the reason. | **Try again** if offered, or check their sources |
 | A problem that the reviewer couldn't correct | On the card: "Gemini could not match every claim here to the source. Check the source first." | Read the source |
 | No real quote supports the card | On the card: "Gemini could not back this card with a real quote from the source. Check the source first." | Read the source |
 | The card uses a sentence that the snippet cuts off | On the card: "This card relies on a sentence that the search result cuts off. Check the source first." | Read the source |
 | An edited extra search isn't safe or is a repeat | The box comes back paused, with the field marked. Nothing is sent. | Edit it, or skip |
-| The timeline fails its checks | "Gemini returned a timeline that FlipShorts could not verify. Try again." | Retry |
-| The comment summary fails its checks | "Gemini returned a comment summary that FlipShorts could not verify. Try again or switch Gemini models in Settings." | Retry, or change the model |
+| The timeline fails its checks | "Gemini returned a timeline that FlipShorts could not verify. Try again." | **Try again** |
+| The comment summary fails its checks | "Gemini returned a comment summary that FlipShorts could not verify. Try again or switch Gemini models in Settings." | **Try again**. To change the model, start a new run. |
 | Shorts fails twice | "Gemini returned an invalid summary after retrying. Try again or choose another model in settings." | Retry, or change the model |
 
 An unsuccessful rerun never replaces a result you already have.
@@ -1137,12 +1141,53 @@ An unsuccessful rerun never replaces a result you already have.
 | Call | Retries | When |
 |---|---|---|
 | Shorts | 1 | A card fails its checks or the answer hits the output limit, or Gemini returns 503 before it starts writing. After a 503, FlipShorts waits about a second, or as long as Gemini asks, up to 6 seconds. A quote that is too long never causes a retry. It is shortened at a word if the article still contains it, or dropped. |
-| Theme call | 1 | The answer has no usable theme, or no question with a usable search. A missing or broken list of covered facts doesn't count. |
-| Loop turns | 0 | A failed turn before the first cards ends the run |
-| Review and extra round | 0 | If one fails, the cards so far stay |
+| All other Gemini calls: the theme, every loop turn, the reviewer, and the comments | 2 | HTTP 500, 502, 503 or 504, or a connection lost before Gemini sent anything. FlipShorts waits about 2 seconds, then about 6, or as long as Google asks if that is under 15 seconds. |
+| Theme call, for its answer | 1 | The answer has no usable theme, or no question with a usable search. A missing or broken list of covered facts doesn't count. |
 | TinyFish searches | 0 | The other searches continue |
 
+```mermaid
+flowchart LR
+  call1["Gemini call in the loop"] -- "works" --> onward["The run goes on"]
+  call1 -- "busy or connection lost" --> again["Wait, then the same call, twice at most"]
+  again -- "works" --> onward
+  again -- "still fails" --> stop["Red error with Try again"]
+  call1 -- "timeout, quota, rejected key or unusable answer" --> stop
+  call1 -- "blocked" --> red["Red error, start over"]
+  stop -- "Try again" --> call1
+```
+
+- **Only the failed call repeats**, with exactly the same request. No tool runs twice and no search is sent again.
+- **You see it happen.** The message is amber, a screen reader hears it once, and **Cancel** works during the wait. Waiting doesn't use up the run's time limit.
+- **Never repeated by itself:** a rejected key, a quota error, a blocked answer, an answer that fails the checks, a call that ran out of time, or a wait of 15 seconds or more.
+- **If the theme call keeps failing**, FlipShorts shows its own guess, and **Ask Gemini again** repeats the call.
+
 FlipShorts never switches models by itself.
+
+### Continuing a run that stopped
+
+If the retries don't help, the red box offers **Try again**. It also appears after a timeout, a lost connection, a quota error, a rejected key, and an answer that FlipShorts can't use: broken JSON, a failed check, an unexpected tool call, or an answer cut off at its limit. It doesn't appear after a blocked answer, because the same request would be blocked again.
+
+<table>
+<tr><th width="50%">Trying again by itself</th><th width="50%">Still failing after 3 attempts</th></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/retry.png" alt="Amber box: Gemini is busy. Trying again in 2 seconds, attempt 2 of 3. The steps finished so far are listed below it."></td><td valign="top"><img src="docs/images/v1.9/try-again.png" alt="Red box: Gemini is temporarily unavailable, HTTP 503. FlipShorts tried 3 times. A Try again button, and a line that says it continues from the step that failed while Search with TinyFish starts over."></td></tr>
+</table>
+
+*Sample data and a mocked outage.*
+
+| | **Try again** | **Search with TinyFish**, **Summarize comments** or **Run again** |
+|---|---|---|
+| **Starts from** | The step that failed | The beginning |
+| **Keeps** | The dates, search results, chosen sources, cards, questions and full history. For comments, the ones already read. | Nothing. If the new run fails, the last finished result stays. |
+| **Sends to TinyFish** | Only searches that hadn't run yet | All searches again |
+| **Model** | The one the run started with | The one in Settings |
+
+If the review or the extra round fails, the cards you have stay on screen and **Try again** repeats only that part.
+
+**An unusable answer** is left out of the history, so Gemini gets the same request again and not its own mistake. **A rejected key** can be replaced in Settings first. The rest of the run then uses the new one.
+
+**Try again** still works after you switch tabs, close and reopen the reader, or Chrome stops the extension's background worker. It is gone after a refresh, and after **Cancel**. If you edit a search, only a new run is offered, because the results no longer match. Undo the edit and it comes back.
+
+This came from a real failure. On December 29, 2026, Gemini answered turn 4 with HTTP 503, after the dates, the three searches and the choice of sources had all worked. v1.9.2 lost all of it.
 
 ### Limits
 
@@ -1151,6 +1196,7 @@ FlipShorts never switches models by itself.
 | **Shorts** | 90 seconds per attempt, 25 seconds without new data, 24,000 characters of answer, 8,192 output tokens, 10 cards |
 | **Theme** | 60 seconds in total, including the second try |
 | **Tool loop** | 35 seconds per turn, 4,096 output tokens per turn, 8,192 for a review. 120 seconds up to the end of the review and 90 for the extra round. Waiting for you doesn't count. |
+| **Repeated Gemini calls** | 3 attempts per call in the two loop tabs, with waits of about 2 and 6 seconds, never 15 or more. **Try again** has no limit and gives the rest of the run a fresh time limit. |
 | **Searches** | 3 of yours plus 3 extra, one extra round, 15 seconds each |
 | **Sources** | 10 from the first round, 6 from the extra round, one card per source. After the review, up to 4 unused ones from the first round get a card. |
 | **Questions** | 6 of up to 200 characters each, plus 2 from the reviewer |
@@ -1254,7 +1300,7 @@ Each step starts with a label:
 | **Tool result** | What that action returned |
 | **Web search** | TinyFish network traffic |
 | **Plugin** | FlipShorts’ own code |
-| **Error** | A step that failed |
+| **Error** | A step that failed. Each failed attempt is its own step, followed by the attempt that came next. |
 
 **Shown for each Gemini call:** the request and response, time to response headers, time to the first output, total time, tokens (input, cached input, answer, thinking, total) and an estimated cost in USD.
 
@@ -1270,7 +1316,13 @@ Each step starts with a label:
 
 **Thinking.** Google returns only a summary of the model's thinking, never the full text ([Google's guide](https://aistudio.google.com/docs/thinking)). FlipShorts asks for it only when **Show Gemini's notes** is on. The default model often doesn't send one, and Debug then says "Gemini sent no thinking summary for this call." The switch doesn't change how much the model thinks.
 
-**Copy full run** exports all steps as plain text, including collapsed ones, with the same redaction. Repeated drafts of one answer become a single line with a count. Since v1.8.13, it starts with the FlipShorts version. For a timeline, the [nine tests](#nine-tests-in-every-run) come next, and time spent waiting for you is listed separately.
+**Copy full run** exports all steps as plain text, including collapsed ones, with the same redaction. Repeated drafts of one answer become a single line with a count. Since v1.8.13, it starts with the FlipShorts version. For a timeline, the [nine tests](#nine-tests-in-every-run) come next, and time spent waiting for you is listed separately. Since v1.9.3, the top of the export counts the retries, for example `Retries: 2 automatic, 1 with Try again`.
+
+**A run that recovers** isn't shown as failed. Its failed attempts stay in the list, with the HTTP status and the wait. This one failed three times and was continued with **Try again**:
+
+<img src="docs/images/v1.9/debug-retries.png" width="460" alt="Debug: three red Provider error steps for turn 4 with attempts 2 of 3 and 3 of 3 between them, then Run stopped, Continuing from the failed step, and turn 4 again">
+
+*Sample data and a mocked outage.*
 
 ## What changed, by version
 
@@ -1299,6 +1351,7 @@ Dates come from the release files.
 | 1.9.0 | Dec 28, 2026 | From the [instructor's feedback](#feedback-and-what-changed): Gemini reviews its own timeline, corrects cards and suggests extra searches, with 7 seconds to edit, pause or skip. This replaces `refine_search`. **Same story** and **Related** labels, nine tests in Debug, and the known mistakes replayed on every version. |
 | 1.9.1 | Dec 28, 2026 | The review gets a short list of facts the article already reports, so that it doesn't have to guess what the reader knows. Nothing else changed. |
 | 1.9.2 | Dec 29, 2026 | After [the first review failed](#why-the-first-review-failed): the questions are written before the search and locked, a separate call reviews the cards and has to quote their sources, results that were found but not used get cards, and the questions test passes only if every question is answered. |
+| 1.9.3 | Dec 29, 2026 | After [a Gemini outage stopped a real run](#continuing-a-run-that-stopped): calls that fail for a passing reason are repeated twice, and **Try again** continues a stopped run without repeating its searches. The prompts are unchanged. |
 
 ## Example runs
 
@@ -1307,7 +1360,7 @@ These runs come from one real article, Hugging Face's [Anatomy of a Frontier Lab
 Before you read them:
 
 - **Cards report claims, not facts.** FlipShorts doesn't check whether the article or its follow-up sources are true, and Gemini can misreport them.
-- **The version was v1.8.11 or v1.8.12.** The exports don't record which. The AI works the same way in both. Notes marked **v1.8.13**, **v1.9.0** or **v1.9.2** say what has changed since. The fourth run below was made with v1.9.1. No real run has been made with v1.9.2 yet.
+- **The version was v1.8.11 or v1.8.12.** The exports don't record which. The AI works the same way in both. Notes marked **v1.8.13**, **v1.9.0** or **v1.9.2** say what has changed since. The fourth run below was made with v1.9.1. No v1.9.2 run is shown here yet.
 - **Times, tokens, costs and structure are exact.** On this page, article text, comments and repeated passages are cut and marked [shortened].
 - **The complete logs are in the [run-logs](run-logs/) folder.** Only the article's text is removed, from the Shorts log.
 - **The screenshots are edited for privacy.** The browser toolbar, photos of people and commenters' names are removed or covered.

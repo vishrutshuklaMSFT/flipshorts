@@ -7,6 +7,8 @@ import { boundedJson } from './tinysearch.js';
 export const plain = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit &&
   value.isWellFormed() && !invalidCardText.test(value);
 export const failure = (message) => new SummaryError(message);
+// Gemini answered, but not with something FlipShorts can use. It is not asked again by itself, only if the reader wants to.
+export const unusable = (message) => Object.assign(failure(message), { again: true });
 export const canceled = () => new CanceledError('Workflow canceled.');
 // Nothing broke, but there is nothing to show.
 export const nothing = (message) => ({ message, kind: 'notice' });
@@ -16,6 +18,12 @@ export const idList = { type: 'array', minItems: 1, maxItems: 10, items: str };
 export const object = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
 const finishReasons = new Set(['STOP', 'MAX_TOKENS', 'SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT',
   'SPII', 'MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'OTHER']);
+// Failures on Google's side that usually pass. A repeated call sends exactly the same request.
+const temporary = new Set([500, 502, 503, 504]);
+const maxAttempts = 3;
+const retryWaits = [2000, 6000];
+const longestWait = 15;
+const blockedFinish = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
 const recognizedFinish = (value) => finishReasons.has(value) ? value : 'unavailable';
 
 function retryDelay(response, details) {
@@ -52,7 +60,42 @@ function quotaReason(details, reasons) {
   return reasons.includes('QUOTA_EXCEEDED') ? 'quota_unspecified' : 'not confirmed';
 }
 
-async function providerFailure(response, { trace, headersMs, name }) {
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    function stop() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
+// A time limit that stands still while FlipShorts waits before it repeats a call.
+export function timeLimit(ms, outer, pause = sleep) {
+  const controller = new AbortController();
+  let left = ms, since, current;
+  function start() {
+    since = performance.now();
+    const timer = current = AbortSignal.timeout(Math.max(0, Math.round(left)));
+    timer.addEventListener('abort', () => { if (timer === current) controller.abort(timer.reason); });
+  }
+  start();
+  return { signal: AbortSignal.any([outer, controller.signal]), async wait(delay) {
+    left -= performance.now() - since;
+    current = undefined;
+    try { await pause(delay, outer); } finally { start(); }
+  } };
+}
+
+// `again` marks a failure after which the same call may work, by itself or once a key was replaced. `temporary` marks one that FlipShorts repeats by itself.
+const problem = (head, tail, marks) => Object.assign(failure(head + tail), { head, tail, ...marks });
+
+async function providerFailure(response, { headersMs }) {
   let details = [];
   let providerStatus;
   try {
@@ -70,13 +113,12 @@ async function providerFailure(response, { trace, headersMs, name }) {
   ]);
   const confirmed = reasons.map((reason) => codes.get(reason)).find(Boolean);
   const reason = confirmed?.[0] ?? (response.status === 429 ? quotaReason(details, reasons) : 'not confirmed');
-  const retryAfterSeconds = [429, 503].includes(response.status) ? retryDelay(response, details) : 0;
+  const passing = temporary.has(response.status);
+  const retryAfterSeconds = passing || response.status === 429 ? retryDelay(response, details) : 0;
   const wait = retryAfterSeconds ? ` Google says to wait at least ${retryAfterSeconds} ${retryAfterSeconds === 1 ? 'second' : 'seconds'} before retrying.` : '';
-  trace('error', 'Gemini', `${name} · Provider error`, {
-    httpStatus: response.status, headersMs, reason, ...(providerStatus ? { providerStatus } : {}),
-    ...(retryAfterSeconds ? { retryAfterSeconds } : {})
-  });
-  if (confirmed) return failure(confirmed[1]);
+  const step = { title: 'Provider error', data: { httpStatus: response.status, headersMs, reason, ...(providerStatus ? { providerStatus } : {}),
+    ...(retryAfterSeconds ? { retryAfterSeconds } : {}) } };
+  if (confirmed) return problem(confirmed[1], '', { step, again: true });
   if (response.status === 429) {
     const message = {
       model_quota: 'Gemini reports that the selected model’s quota was reached.',
@@ -85,10 +127,12 @@ async function providerFailure(response, { trace, headersMs, name }) {
       'not confirmed': 'Gemini rejected the request (HTTP 429) without identifying the limit.'
     }[reason];
     const check = 'Check the selected model’s limits for the project tied to your key in Google AI Studio.';
-    return failure(`${message} ${check}${wait || ' Try again later.'}`);
+    return problem(`${message} ${check}`, wait || ' Try again later.', { step, again: true });
   }
-  if (response.status >= 500) return failure(`Gemini is temporarily unavailable (HTTP ${response.status}).${wait || ' Try again later.'}`);
-  return failure(httpFailure(response.status));
+  if (response.status >= 500) {
+    return problem(`Gemini is temporarily unavailable (HTTP ${response.status}).`, wait || ' Try again later.', { step, again: passing, temporary: passing, retryAfter: retryAfterSeconds });
+  }
+  return problem(httpFailure(response.status), '', { step, again: [401, 403].includes(response.status) });
 }
 
 export function sanitized(value, secrets) {
@@ -141,7 +185,35 @@ function timelineDraft(text, secrets, finished) {
   return draft;
 }
 
-export async function turn({ model, key, signal, fetcher, contents, instructions, tools, schema, timeline, trace, number, name = `Model turn ${number}`, withSummary, secrets, outputLimit = 4096, enough = () => false }) {
+// One call to Gemini. A temporary failure is shown and the same call repeated, twice at most. Nothing before it runs again.
+export async function turn({ wait = (ms) => sleep(ms, options.signal), ...options }) {
+  const { signal, trace, name = `Model turn ${options.number}` } = options;
+  for (let attempt = 1; ; attempt++) {
+    const seen = { attempt, output: false };
+    try { return await oneAttempt({ ...options, name }, seen); }
+    catch (error) {
+      // Canceled by the reader, not by a time limit.
+      if (signal.aborted && signal.reason?.name !== 'TimeoutError') throw error;
+      let failed = error;
+      if (!(error instanceof SummaryError) || error.lost) {
+        const { reason, message } = connectionProblem(error, signal);
+        const [head] = message.split(/(?<=\.) /);
+        failed = problem(head, message.slice(head.length), { again: true, temporary: reason !== 'timeout' && !seen.output, step: { title: 'Connection interrupted', data: { reason } } });
+      }
+      const again = failed.temporary && attempt < maxAttempts && !(failed.retryAfter >= longestWait);
+      const delay = again ? Math.max(retryWaits[attempt - 1], (failed.retryAfter ?? 0) * 1000) * (1 + Math.random() * .08) : 0;
+      if (failed.step) {
+        trace('error', 'Gemini', `${name} · ${failed.step.title}`, { ...failed.step.data, ...(failed.temporary ? { attempt, of: maxAttempts } : {}),
+          ...(again ? { retryInSeconds: Math.round(delay / 1000) } : {}) }, again ? { stage: 'retry' } : {});
+      }
+      if (!again) throw failed.temporary && attempt > 1 ? problem(`${failed.head} FlipShorts tried ${attempt} times.`, failed.tail, { again: true }) : failed;
+      await wait(delay);
+      trace('model', 'Gemini', `${name} · Attempt ${attempt + 1} of ${maxAttempts}`, { request: 'The same request as before.' }, { stage: 'retry-start' });
+    }
+  }
+}
+
+async function oneAttempt({ model, key, signal, fetcher, contents, instructions, tools, schema, timeline, trace, number, name, withSummary, secrets, outputLimit = 4096, enough = () => false }, seen) {
   const body = {
     systemInstruction: { parts: [{ text: instructions }] }, contents,
     generationConfig: { maxOutputTokens: outputLimit,
@@ -152,7 +224,7 @@ export async function turn({ model, key, signal, fetcher, contents, instructions
     toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: tools.map((tool) => tool.name) } } } : {})
   };
   const label = name;
-  trace('model', 'Gemini', `${label} · Request JSON`, { ...body, contents: contents.map(visibleContent) });
+  if (seen.attempt === 1) trace('model', 'Gemini', `${label} · Request JSON`, { ...body, contents: contents.map(visibleContent) });
   const start = performance.now();
   const turnSignal = AbortSignal.any([signal, AbortSignal.timeout(35000)]);
   turnSignal.throwIfAborted();
@@ -161,8 +233,8 @@ export async function turn({ model, key, signal, fetcher, contents, instructions
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
   });
   const headersMs = performance.now() - start;
-  if (!response.ok) throw await providerFailure(response, { trace, headersMs, name });
-  if (!response.body) throw failure('Gemini returned no workflow response. Try again.');
+  if (!response.ok) throw await providerFailure(response, { headersMs });
+  if (!response.body) throw unusable('Gemini returned no workflow response. Try again.');
   const parts = [];
   let terminal, usage, text = '', summary = '', cut = false, firstMs;
   let published = 0;
@@ -182,21 +254,27 @@ export async function turn({ model, key, signal, fetcher, contents, instructions
   }
   stream: for await (const payload of readEvents(response.body, turnSignal)) {
     let data;
-    try { data = JSON.parse(payload); } catch { throw failure('Gemini returned unreadable workflow data. Try again.'); }
+    try { data = JSON.parse(payload); } catch { throw unusable('Gemini returned unreadable workflow data. Try again.'); }
+    const passing = temporary.has(data.error?.code);
+    if (passing && !parts.length) {
+      throw problem(`Gemini is temporarily unavailable (HTTP ${data.error.code}).`, ' Try again later.', { again: true, temporary: true,
+        step: { title: 'Provider error', data: { httpStatus: data.error.code, insideStream: true, elapsedMs: performance.now() - start } } });
+    }
     if (data.error || data.promptFeedback?.blockReason || (data.candidates?.length ?? 0) > 1) {
       showSummary();
       trace('error', 'Gemini', `${label} · Interrupted`, { blocked: !!data.promptFeedback?.blockReason,
         providerError: !!data.error, elapsedMs: performance.now() - start });
-      throw failure('Gemini blocked or interrupted this response. Try again or choose another public article.');
+      throw problem('Gemini blocked or interrupted this response.', ' Try again or choose another public article.', { again: !data.promptFeedback?.blockReason && (!data.error || passing || data.error.code === 429) });
     }
     usage = data.usageMetadata ?? usage;
     const candidate = data.candidates?.[0];
     if (!candidate) continue;
     terminal = candidate.finishReason ?? terminal;
-    if (candidate.content?.role && candidate.content.role !== 'model') throw failure('Gemini returned an invalid workflow response role.');
+    if (candidate.content?.role && candidate.content.role !== 'model') throw unusable('Gemini returned an invalid workflow response role.');
     for (const part of candidate.content?.parts ?? []) {
-      if (!part || typeof part !== 'object' || parts.length >= 1000) throw failure('Gemini returned too many workflow stream parts.');
+      if (!part || typeof part !== 'object' || parts.length >= 1000) throw unusable('Gemini returned too many workflow stream parts.');
       parts.push(part);
+      seen.output = true;
       firstMs ??= performance.now() - start;
       if (part.thought === true) {
         if (withSummary && !cut && typeof part.text === 'string') {
@@ -207,7 +285,7 @@ export async function turn({ model, key, signal, fetcher, contents, instructions
       } else if (typeof part.text === 'string') {
         text += part.text;
         if (text.length > 16000) {
-          if (!enough(text)) throw failure('Gemini exceeded the workflow answer limit.');
+          if (!enough(text)) throw unusable('Gemini exceeded the workflow answer limit.');
           terminal = 'MAX_TOKENS';
           break stream;
         }
@@ -215,35 +293,39 @@ export async function turn({ model, key, signal, fetcher, contents, instructions
       }
     }
   }
+  if (!terminal && !parts.length) throw Object.assign(failure('Gemini closed the connection before it answered.'), { lost: true });
   // `enough` says that an answer cut off at its limit already holds what is needed.
   if (terminal !== 'STOP' && !(terminal === 'MAX_TOKENS' && enough(text))) {
     showSummary();
     trace('error', 'Gemini', `${label} · Incomplete response`, { finishReason: recognizedFinish(terminal), elapsedMs: performance.now() - start });
-    throw failure('Gemini did not finish this response. Try again or switch Gemini models in Settings.');
+    throw problem('Gemini did not finish this response.', ' Try again or switch Gemini models in Settings.', { again: !blockedFinish.has(terminal) });
   }
   if (schema) showDraft(true);
   showSummary();
   const counts = tokenUsage(usage);
   const estimate = estimateCost(counts, textRates(model));
-  trace('model', 'Gemini', `${label} · Response JSON and metrics`, { model, headersMs, firstMs,
+  trace('model', 'Gemini', `${label} · Response JSON and metrics`, { model, ...(seen.attempt > 1 ? { attempt: seen.attempt } : {}), headersMs, firstMs,
     elapsedMs: performance.now() - start, usage: counts, estimatedUsd: estimate === null ? null : estimate / 1e9,
     finishReason: terminal, content: visibleContent({ role: 'model', parts }) }, { stage: 'response' });
   return { content: { role: 'model', parts }, text };
 }
 
-// Runs the tools Gemini asks for, one turn after another. Every turn carries the whole history.
-export async function runTools({ tools, next, contents, trace, secrets, signal, validId, badIds }) {
-  for (const tool of tools) {
+// Every accepted answer joins the history, so its length says which turn comes next.
+export const nextTurn = (contents) => contents.filter(({ role }) => role === 'model').length + 1;
+
+// Runs the tools Gemini asks for, one turn after another. Every turn carries the whole history. `done` tools finished before a
+// failure, so they are skipped. A call and its result join the history together, which keeps it whole if anything fails between them.
+export async function runTools({ tools, done = 0, finished = () => {}, next, contents, trace, secrets, signal, validId, badIds }) {
+  for (const tool of tools.slice(done)) {
     const { content } = await next([tool]);
     signal.throwIfAborted();
     const calls = content.parts.filter((part) => part.functionCall).map((part) => part.functionCall);
     const call = calls[0];
     if (calls.length !== 1 || call.name !== tool.name || schemaProblem(call.args ?? {}, tool.parameters ?? object({})) ||
         (call.id !== undefined && (typeof call.id !== 'string' || call.id.length > 200))) {
-      throw failure('Gemini requested an unexpected workflow action. Try again or switch Gemini models in Settings.');
+      throw unusable('Gemini requested an unexpected workflow action. Try again or switch Gemini models in Settings.');
     }
-    if (call.args?.ids?.some((id) => !validId.test(id))) throw failure(badIds);
-    contents.push(content);
+    if (call.args?.ids?.some((id) => !validId.test(id))) throw unusable(badIds);
     const args = call.args ?? {};
     const actor = tool.actor ?? 'FlipShorts';
     const stage = (action) => ({ stage: tool.phase ? `${tool.phase}-${action}` : undefined });
@@ -256,11 +338,12 @@ export async function runTools({ tools, next, contents, trace, secrets, signal, 
       trace('error', actor, `Tool error · ${tool.name}`, { message, elapsedMs: performance.now() - toolStart }, stage('error'));
       throw failure(message);
     }
-    signal.throwIfAborted();
     trace('tool-result', actor, tool.name, { output, elapsedMs: performance.now() - toolStart }, stage('done'));
-    contents.push({ role: 'user', parts: [{ functionResponse: {
+    contents.push(content, { role: 'user', parts: [{ functionResponse: {
       name: tool.name, ...(call.id === undefined ? {} : { id: call.id }), response: sanitized(output, secrets)
     } }] });
+    finished();
+    signal.throwIfAborted();
   }
 }
 

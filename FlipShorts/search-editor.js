@@ -156,6 +156,8 @@ export function createSearchEditor(parent, { describedBy, retry, jump }) {
       showMessage(origin, 'info');
       showMessage(status, 'progress', message);
     },
+    // Gemini is busy, and the same request follows shortly.
+    busy(message) { showMessage(status, 'notice', message); },
     // `from` is gemini, shorts or guess. Searches the reader already typed are kept.
     show({ theme: sentence, questions = [], searches, from, problem }) {
       placeholder.hidden = true;

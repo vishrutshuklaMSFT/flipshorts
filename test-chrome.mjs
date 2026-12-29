@@ -1359,7 +1359,7 @@ try {
     assert.equal(await read(`document.featurePolicy.allowsFeature('clipboard-write')`), true, 'an ordinary page allows the clipboard');
     const text = await checkCopies(reader, page, targetId);
     const total = list.length;
-    assert.match(text, /^FLIPSHORTS RUN HISTORY\n\nFlipShorts version: \d+\.\d+\.\d+\nTab: Kya bolti public\?\nArticle: .+\nURL: http.+\nModel: gemini-3\.5-flash-lite\nStarted: .+\nDuration: [\d.]+ s\nTokens: Input 60, Answer 40, Thinking 20, Total 120\nEstimated cost: \$/);
+    assert.match(text, /^FLIPSHORTS RUN HISTORY\n\nFlipShorts version: \d+\.\d+\.\d+\nTab: Kya bolti public\?\nArticle: .+\nURL: http.+\nModel: gemini-3\.5-flash-lite\nStarted: .+\nDuration: [\d.]+ s\nRetries: None\nTokens: Input 60, Answer 40, Thinking 20, Total 120\nEstimated cost: \$/);
     assert.equal(text.match(/^STEP \d+ of \d+ \| /gm).length, total);
     assert.match(text, new RegExp(`STEP ${total} of ${total} \\| PLUGIN \\| FlipShorts \\| \\+[\\d.]+ s \\| Run ended`));
     assert.match(text, /\| THINKING \| Gemini \| .+\n-+\nI weighed the <i>evidence<\/i> first\.\n\nThinking tokens: 5\n/);
@@ -1376,7 +1376,7 @@ try {
     await click('#debug-copy');
     await until(() => read(`document.activeElement.id==='debug-copy-box'`), 'the text is offered when copying is blocked');
     const offered = await read(`(() => { const box=document.querySelector('#debug-copy-box'); return [box.value,box.selectionEnd===box.value.length,document.querySelector('#debug-copy-note').dataset.kind]; })()`);
-    assert.match(offered[0], /This is the last draft\.\n\{[^]*\| ERROR \| Gemini \| [^]*\| ERROR \| FlipShorts \| .+Run ended/);
+    assert.match(offered[0], /This is the last draft\.\n\{[^]*\| ERROR \| Gemini \| [^]*\| ERROR \| FlipShorts \| .+Run stopped/);
     assert.deepEqual(offered.slice(1), [true, 'error']);
     assert.equal(await read(`document.querySelectorAll('#workflow-debug .step[data-kind=error]').length`), 2, 'the failing call is marked in the list');
     await read(`document.querySelector('#workflow-debug .step').open=true`);
@@ -1411,7 +1411,7 @@ try {
     // Requests wait for release() while hold is set, so that slow answers can be observed.
     let service = worker;
     const install = () => evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret',tinyFishKey:'fixture-tinyfish-secret'});
-      Object.assign(globalThis,{log:[],queries:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},gaps:false,unused:false,themeStatus:200});
+      Object.assign(globalThis,{log:[],queries:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},gaps:false,unused:false,themeStatus:200,runCalls:0,usedKey:'',outage:{}});
       globalThis.release=()=>{hold=false;for(const go of waiting.splice(0)) go();};
       globalThis.fetch=async (url,options)=>{
         const gate=()=>new Promise((go,stop)=>{if(!hold) return go();waiting.push(go);options.signal?.addEventListener('abort',()=>{aborted++;stop(options.signal.reason)});});
@@ -1421,11 +1421,14 @@ try {
         }
         const q=JSON.parse(options.body),schema=q.generationConfig.responseJsonSchema?.properties??{},name=q.tools?.[0].functionDeclarations[0].name;
         const kind=schema.languageTag?'shorts':schema.theme?'theme':'run';log.push(kind);bodies.push(q);await gate();
+        if(kind==='run'){ usedKey=options.headers['x-goog-api-key'];
+          if(++runCalls>=outage.from&&runCalls<outage.from+outage.times) return outage.text===undefined?new Response(null,{status:outage.status??503})
+            :new Response('data: '+JSON.stringify({candidates:[{content:{role:'model',parts:[{text:outage.text}]},finishReason:'STOP'}]})+'\\n\\n'); }
         if(kind==='theme'&&themeStatus!==200) return new Response(null,{status:themeStatus});
         const last=q.contents.at(-1).parts.at(-1).text??'',told=last?JSON.parse(last):{},review=q.contents.at(-1).parts.at(-1).functionResponse?.response.sourcesToUse&&q.contents.at(-1).parts.at(-1).functionResponse.response,fine=(card)=>({card,supported:true,quote:'A later report about it.',story:'same',falseLink:false});
         const write=(sourceId,heading)=>({cards:[{heading,copy:'The council released a report.',keyword:'Report',sourceId,story:'same'}]});
-        const part=name?{functionCall:{name,id:'c'+q.contents.length,args:name==='inspect_search_evidence'?{ids:['S1']}:{}}}
-          :{text:JSON.stringify(kind==='theme'?suggestion:kind==='shorts'?{...${JSON.stringify(shortDeck)},...(shortsBlock===undefined?{}:{followUp:shortsBlock})}
+        const part=name?{functionCall:{name,id:'c'+q.contents.length,args:name==='inspect_search_evidence'?{ids:['S1']}:name==='check_comment_references'?{ids:['C1','C2']}:{}}}
+          :{text:JSON.stringify(schema.cards?.items.properties.ids?{cards:[{heading:'More reading space',copy:'A reader welcomed it.',keyword:'Access',ids:['C1']}]}:kind==='theme'?suggestion:kind==='shorts'?{...${JSON.stringify(shortDeck)},...(shortsBlock===undefined?{}:{followUp:shortsBlock})}
             :schema.unused?{answers:[{question:'Q1',answeredBy:'T1'},{question:'Q2',answeredBy:'T1'},{question:'Q3',answeredBy:gaps?'':'T1',search:'reading room evening opening hours'}],
               added:gaps?[{question:'Who pays for it?',answeredBy:'',search:'https://evil.example.com?key=1'}]:[],unused:unused?[{source:'S3',question:''}]:[],checks:[fine('T1')]}
             :schema.answers?{answers:[{question:'Q3',answeredBy:told.cards.at(-1).id}],checks:told.cards.map(({id})=>fine(id))}
@@ -1453,7 +1456,7 @@ try {
           await until(async () => await shown() !== before && (before || await read(`document.activeElement.id==='reader-body'`)), 'the toolbar button toggles the reader');
         },
         fields: () => read(`[...document.querySelectorAll('.search-list textarea')].map(n=>n.value)`), text: (selector) => read(`document.querySelector('${selector}').textContent`),
-        ready: () => until(() => read(`document.querySelector('.search-list textarea') && document.querySelector('.search-loading').hidden`), 'suggestions shown') };
+        ready: () => until(() => read(`document.querySelector('.search-list textarea') && document.querySelector('.search-loading').hidden`), 'suggestions shown', 150) };
     }
 
     // One call per page, however fast the tabs change. Closing cancels it, and reopening on the tab asks again.
@@ -1617,10 +1620,121 @@ try {
     await status('/1 card added from the extra searches/', 'automatic run ends');
     assert.deepEqual([await first.read('boxes'), (await sent()).at(-1)], [0, 'reading room evening opening hours']);
     await evaluate(service, `chrome.storage.local.set({autoSearch:false});gaps=false`);
+
+    // A temporary failure is shown in amber, said once, and only that call is repeated.
+    const outage = (value) => evaluate(service, `runCalls=0;queries.length=0;outage=${JSON.stringify(value)}`);
+    const box = () => first.read(`(() => { const n=document.querySelector('#catchup-status');return [n.dataset.kind??'',n.querySelector('.try-again button')?.textContent??'',n.textContent]; })()`);
+    const verdicts = () => first.read(`[...document.querySelectorAll('.tests li')].map(n=>n.dataset.test+' '+n.querySelector('.test-badge').textContent.slice(2))`);
+    const runEnds = (label) => until(async () => await first.read(`document.querySelector('#catchup-panel .workflow-controls button:nth-of-type(2)').hidden`), label, 200);
+    await outage({ from: 4, times: 1 });
+    await first.read(`globalThis.said=[];new MutationObserver(()=>said.push(document.querySelector('#catchup-status').textContent)).observe(document.querySelector('#catchup-status'),{childList:true,characterData:true,subtree:true});0`);
+    await first.click('#catchup-panel .primary');
+    await until(async () => (await box())[2] === 'Gemini is busy. Trying again in 2 seconds, attempt 2 of 3.', 'the retry is announced');
+    assert.deepEqual([(await box())[0], await first.read(`document.querySelector('#catchup-panel .workflow-controls button:nth-of-type(2)').textContent+document.querySelector('#catchup-panel .workflow-controls button:nth-of-type(2)').hidden`)], ['notice', 'Cancelfalse']);
+    await status('/^1 supported update · 4 dated TinyFish sources\\. 3 of 3 questions answered/', 'recovered run ends');
+    assert.equal((await first.read('said')).filter((text) => /Gemini is busy/.test(text)).length, 1);
+    assert.deepEqual([(await box())[0], (await sent()).length, await saved()], ['detail', 2, 0]);
+    await first.click('#debug-toggle');
+    assert.match(await first.text('#workflow-debug'), /Error.*Model turn 4 · Provider error[^]*"httpStatus": 503[^]*"retryInSeconds": 2[^]*Model turn 4 · Attempt 2 of 3/);
+    await first.read(`globalThis.copied=undefined`);
+    await first.click('#debug-copy');
+    const recovered = await until(() => first.read('globalThis.copied'), 'recovered run copied');
+    assert.match(recovered, /\nRetries: 1 automatic\n[^]*\nOutcome: 1 supported update/);
+    assert.match(recovered, /\| ERROR \| Gemini \| [^|]*\| Model turn 4 · Provider error\n[^]*\| Model turn 4 · Attempt 2 of 3\n[^]*\| Model turn 4 · Response JSON and metrics\n/);
+    await first.click('#debug-toggle');
+
+    // Cancel works while waiting.
+    await outage({ from: 2, times: 3 });
+    await first.click('#catchup-panel .primary');
+    await until(async () => /Trying again/.test((await box())[2]), 'waiting to retry');
+    await first.click('#catchup-panel .workflow-controls button:nth-of-type(2)');
+    await until(async () => (await box())[0] === 'cancelled', 'canceled');
+    await sleep(2500);
+    assert.deepEqual([await evaluate(service, 'runCalls'), await saved(), (await box())[1]], [2, 0, ''], 'nothing more is sent, and a canceled run offers no retry');
+
+    // All three attempts fail after the searches. Try again outlasts tabs, closing, edits and the service worker.
+    await outage({ from: 4, times: 3 });
+    await first.click('#catchup-panel .primary');
+    await until(async () => /in 6 seconds, attempt 3 of 3/.test((await box())[2]), 'second wait', 100);
+    await runEnds('gives up');
+    const [kind, action, text] = await box();
+    assert.deepEqual([kind, action], ['error', 'Try again']);
+    assert.match(text, /^Gemini is temporarily unavailable \(HTTP 503\)\. FlipShorts tried 3 times\..*Try again continues from the step that failed and keeps what was already found\. Run again starts over\.$/);
+    assert.deepEqual([(await sent()).length, await saved()], [2, 1]);
+    assert((await verdicts()).filter((line) => !/^(?:newer|linked) /.test(line)).every((line) => line.endsWith('Not run')));
+    const edit = (value) => first.read(`(() => { const field=document.querySelector('#catchup-search-1');field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('input')); })()`);
+    await edit('reading room weekend plans');
+    assert.match((await box()).slice(1).join('|'), /^\|.*You changed a search, so only a new run is possible\. Run again starts over\.$/);
+    await edit(asked[0]);
+    assert.equal((await box())[1], 'Try again');
+    await first.tab('comments');
+    await first.toolbar();
+    await first.toolbar();
+    await first.tab('catchup');
+    assert.deepEqual((await box()).slice(0, 2), ['error', 'Try again']);
+    const [{ targetId: old }] = (await targets()).filter((entry) => entry.type === 'service_worker' && entry.url.includes(id));
+    await cdp('Target.closeTarget', { targetId: old });
+    await until(async () => !(await targets()).some((entry) => entry.targetId === old), 'service worker stopped again');
+    await first.read(`chrome.runtime.sendMessage({type:'flipshorts:key-status'})`);
+    service = await attach((await until(async () => (await targets()).find((entry) => entry.type === 'service_worker' && entry.url.includes(id)), 'service worker back again')).targetId);
+    await install();
+    await first.click('.try-again button');
+    assert.equal(await first.read('document.activeElement.id'), 'catchup-status');
+    await status('/^1 supported update · 4 dated TinyFish sources\\. 3 of 3 questions answered/', 'continued run ends');
+    assert.deepEqual([await sent(), await evaluate(service, 'runCalls'), await saved(), (await box())[1]], [[], 2, 0, ''], 'the cards and the review, and no search');
+    assert.equal(await evaluate(service, 'bodies[0].contents.length'), 7, 'with the whole history');
+    await first.click('#debug-toggle');
+    await first.read(`globalThis.copied=undefined`);
+    await first.click('#debug-copy');
+    assert.match(await until(() => first.read('globalThis.copied'), 'continued run copied'), /Duration: [\d.]+ s \(not counting [\d.]+ s waiting for you\)\nRetries: 2 automatic, 1 with Try again\n[^]*\nOutcome: 1 supported update[^]*\| Run stopped\n[^]*\| Continuing from the failed step\n[^]*\| Run ended\n/);
+    await first.click('#debug-toggle');
+
+    // A failed review keeps the cards, and Try again repeats only the review. A quota is not repeated by itself.
+    await outage({ from: 5, times: 1, status: 429 });
+    await first.click('#catchup-panel .primary');
+    await runEnds('review fails');
+    assert.deepEqual([(await box()).slice(0, 2), await evaluate(service, 'runCalls'), await first.read(`document.querySelectorAll('#catchup-panel .workflow-card').length`)], [['notice', 'Try again'], 5, 1]);
+    assert.match((await verdicts()).join(), /source Passed.*claims Not run.*questions Not run/);
+    await first.click('.try-again button');
+    await status('/3 of 3 questions answered/', 'review repeated');
+    assert.deepEqual([(await sent()).length, await evaluate(service, 'runCalls'), await saved()], [2, 6, 0]);
+
+    // The comments tab continues too, next to a timeline that can also continue.
+    await outage({ from: 4, times: 1, status: 429 });
+    await first.click('#catchup-panel .primary');
+    await runEnds('timeline stops');
+    await first.tab('comments');
+    await outage({ from: 3, times: 1, status: 429 });
+    await first.click('#comments-panel .primary');
+    await until(() => first.read(`document.querySelector('#comments-status .try-again')?.textContent.includes('keeps the comments already read')`), 'comments can continue');
+    assert.equal(await saved(), 2);
+    await first.click('#comments-status .try-again button');
+    await until(() => first.read(`document.querySelectorAll('#comments-panel .workflow-card').length===1 && /1 distinct view/.test(document.querySelector('#comments-status').textContent)`), 'comments continued');
+    assert.deepEqual([await evaluate(service, 'runCalls'), await saved()], [5, 1]);
+    await first.tab('catchup');
+    assert.equal((await box())[1], 'Try again');
+    await first.click('.try-again button');
+    await status('/3 of 3 questions answered/', 'timeline continued');
+
+    // An unusable answer and a rejected key are not repeated by themselves. Once the key is replaced, the run goes on with the new one.
+    for (const [failure, message] of [[{ text: '{"cards":[{}]}' }, /could not verify/], [{ status: 401 }, /did not accept the API key/]]) {
+      await outage({ from: 4, times: 1, ...failure });
+      await first.click('#catchup-panel .primary');
+      await runEnds('stops at the cards');
+      assert.deepEqual([(await box()).slice(0, 2), await evaluate(service, 'runCalls')], [['error', 'Try again'], 4]);
+      assert.match((await box())[2], message);
+      if (failure.status) await evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-replaced'})`);
+      await first.click('.try-again button');
+      await status('/3 of 3 questions answered/', 'continued after an unusable answer or a new key');
+      assert.deepEqual([(await sent()).length, await evaluate(service, 'runCalls'), await evaluate(service, 'usedKey')], [2, 6, failure.status ? 'fixture-gemini-replaced' : 'fixture-gemini-secret']);
+    }
+    await evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret'})`);
+    await outage({});
+
     const settled = await counts();
     await first.toolbar();
     await first.toolbar();
-    await until(() => first.read(`document.querySelector('#catchup-panel .page-result-status .hint').getClientRects().length>0 && document.querySelectorAll('#catchup-panel .workflow-card').length===2`), 'saved result restored');
+    await until(() => first.read(`document.querySelector('#catchup-panel .page-result-status .hint').getClientRects().length>0 && document.querySelectorAll('#catchup-panel .workflow-card').length===1`), 'saved result restored');
     assert.deepEqual(await counts(), settled);
 
     // Shorts already read the page: nothing is sent twice. While it is still reading, the tab waits for it.
@@ -1663,18 +1777,30 @@ try {
       await until(async () => reason.test(await page.text('#catchup-search-status')), `${path} says why`);
       assert.deepEqual(await counts(), calls);
     }
-    await evaluate(service, 'themeStatus=503');
+    // After a refresh there is nothing left to continue.
+    const refreshed = await open('/article?refreshed');
+    await evaluate(service, `runCalls=0;outage={from:1,times:1,status:429}`);
+    await refreshed.tab('catchup');
+    await refreshed.ready();
+    await refreshed.click('#catchup-panel .primary');
+    await until(() => refreshed.read(`Boolean(document.querySelector('.try-again button'))`), 'can continue before the refresh');
+    assert.equal(await saved(), 1);
+    await cdp('Page.reload', {}, refreshed.page);
+    await until(async () => await saved() === 0, 'a refresh forgets the run');
+
+    await evaluate(service, 'themeStatus=503;outage={}');
     const failing = await open('/article?failing');
     await failing.tab('catchup');
+    await until(async () => /^Gemini is busy\. Trying again in 2 seconds, attempt 2 of 3\.$/.test(await failing.text('#catchup-search-status')), 'the theme call says that it waits');
     await failing.ready();
     assert.match(await failing.text('#catchup-search-origin'), /own guess from the article text, not from Gemini/);
-    assert.match(await failing.text('#catchup-search-status'), /Gemini could not suggest searches\. Gemini is temporarily unavailable/);
+    assert.match(await failing.text('#catchup-search-status'), /Gemini could not suggest searches\. Gemini is temporarily unavailable \(HTTP 503\)\. FlipShorts tried 3 times/);
     assert.equal(await failing.read(`document.querySelector('#catchup-theme').hidden`), true);
     await evaluate(service, 'themeStatus=200');
     await failing.click('.search-actions button:last-child');
     await until(() => failing.read(`!document.querySelector('#catchup-theme').hidden`), 'asking again works');
     assert.deepEqual(await failing.fields(), asked);
-    console.log(`PASS: ${version.product} theme and searches from Gemini or Shorts, one call per page, editing, review, countdown, pause, fallbacks and restored results.`);
+    console.log(`PASS: ${version.product} theme and searches from Gemini or Shorts, one call per page, editing, review, countdown, pause, retries, Try again, fallbacks and restored results.`);
   } else if (process.env.FLIPSHORTS_SNAPSHOTS) {
     const deck = { title: 'From old depot to public reading room', languageTag: 'en', theme: 'blueprint', cards: [
       { heading: 'The council approves the plan', copy: 'The old depot is set to become a public reading room. The council approved the proposal after months of consultation, but the opening date still depends on an inspection.', labels: ['Council approval', 'Public reading room', 'Inspection pending'], scene: 'pipeline' },

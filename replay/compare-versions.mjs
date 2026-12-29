@@ -9,7 +9,7 @@ import { cases, replay, runs } from './cases.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 1 << 26 });
-const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30']];
+const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30'], ['1.9.2', 'f5405ea']];
 const temporary = mkdtempSync(join(tmpdir(), 'flipshorts-replay-'));
 
 async function load(folder) {
