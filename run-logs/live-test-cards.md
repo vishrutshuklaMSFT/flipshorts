@@ -205,3 +205,17 @@ Six real runs on December 29, 2026: v1.9.8 and v1.9.9, once each on three articl
 | 3 | Extra search | [SpaceX Repairs Thruster Valve to Launch Crew-13 Station Mission](https://suaragarut.id/en/spacex-repairs-valve-launches-crew-13) | Repeats another card | The same repair as card 1, with a quote that makes little sense by itself. |
 | 4 | Extra search | [Crew-12 Astronauts Return to Earth](https://space.com/space-exploration/international-space-station/spacex-crew-12-iss-astronaut-mission-return-to-earth) | Misleading or wrong | Dated October 6. The crew landed on October 8, and the page was updated later. |
 | 5 | Extra search | [NASA's SpaceX Crew-12 mission returns to Earth after nearly 8 months in space](https://english.news.cn/20261009/260c7f89f9414c4eb752e91953c2683b/c.html) | Repeats another card | The same landing as card 4. |
+
+## Chosen run: v1.9.12, Hugging Face
+
+This run isn't one of the live tests, and its cards aren't counted in the 84. FlipShorts’ author [chose it as a good example](../AGENTIC_AI.md#real-runs-v1912-one-per-tab).
+
+5 of 5 good.
+
+| Card | Added | Heading | Verdict | Why |
+|---|---|---|---|---|
+| 1 | First | [OpenAI and Hugging Face Release Technical Postmortems](https://postmortem.io/incidents/openai--2026-08-26--hugging-face-incident-and-the-road-ahead) | **Good** | The heading credits both companies. The page and the card’s text are about OpenAI’s report. |
+| 2 | Extra search | [Lawsuit Filed Against OpenAI Over Hugging Face Hack](https://arstechnica.com/tech-policy/2026/09/lawsuit-demands-openai-halt-unsafe-development-that-caused-hugging-face-hack) | **Good** | With OpenAI’s reply. |
+| 3 | First | [California Attorney General Issues Investigative Subpoena](https://theguardian.com/us-news/2026/oct/01/california-opens-investigation-openai-hack) | **Good** | “Department of Justice” means California’s. |
+| 4 | Extra search | [OpenAI Firing of Safety Researchers Sparks Controversy](https://fortune.com/2026/10/09/openai-fired-researchers-questions-stattements-hugging-face) | **Good** | Both sides, but without the researchers’ denial. |
+| 5 | First | [EU AI Office Initiates Investigations Into Lab Incidents](https://euronews.com/2026/10/14/eus-ai-rules-face-first-enforcement-test-over-lab-incidents) | **Good** | “Formal” isn’t in the source. |

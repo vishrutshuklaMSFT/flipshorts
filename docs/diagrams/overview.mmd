@@ -9,7 +9,7 @@ flowchart TD
   plan --> edit["You: edit and search"]
   edit --> loop["Gemini: tool loop, 4 turns<br/>TinyFish: searches, source pages"]
   loop --> review["Gemini: separate review"]
-  review -- "something is missing" --> extra["One extra round, second review<br/>You: 7 seconds to stop extra searches"]
+  review -- "a question was not searched yet<br/>or something is missing" --> extra["One extra round, second review<br/>You: 7 seconds to stop extra searches"]
   public --> read["FlipShorts: reads the comments"]
   read --> loop2["Gemini: tool loop, 4 turns"]
   single --> checks["FlipShorts: checks every card"]

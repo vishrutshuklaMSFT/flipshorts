@@ -1,7 +1,7 @@
 %%{init: {"flowchart": {"wrappingWidth": 260, "nodeSpacing": 40}}}%%
 flowchart LR
-  shorts["Shorts please!"] -- "article, language, tone" --> gem["Google Gemini"]
-  catchup["Catch me up since..."] -- "article, theme, questions,<br/>facts, search results,<br/>parts of source pages" --> gem
+  shorts["Shorts please!"] -- "article text, language, tone" --> gem["Google Gemini"]
+  catchup["Catch me up since..."] -- "article text, theme, questions,<br/>facts, search results,<br/>parts of source pages" --> gem
   catchup -- "searches, dates,<br/>addresses of results" --> tiny["TinyFish"]
   public["Kya bolti public?"] -- "title, text of comments" --> gem
   public -- "asks for its comments<br/>page, without cookies" --> site["The article's own site"]

@@ -6,11 +6,11 @@ sequenceDiagram
   You->>F: Open the tab
   Note over F: Sends nothing if the page looks private,<br/>has no clear date, or no key is saved
   opt Shorts has not sent the theme yet
-    F->>G: Theme call: the article
+    F->>G: Theme call: the article text
     G-->>F: Theme, names, facts,<br/>one search for the whole story
   end
   F->>G: Questions call: title, dates, theme, names, facts
-  G-->>F: One question of each kind, each with<br/>a search, and the 6 kinds that matter most
+  G-->>F: One question for each kind that fits,<br/>each with a search, and the 6 that matter most
   Note over F: Drops settled questions, side details<br/>and unsafe searches. Locks up to 6,<br/>one of each kind first.
   F->>You: Questions, up to 4 searches go first
   You->>F: Edit or remove, then Search with TinyFish

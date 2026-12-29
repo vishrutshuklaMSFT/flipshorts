@@ -16,9 +16,9 @@
   <img src="docs/images/hero.png" alt="FlipShorts' three tabs side by side. Read it in cards: an illustrated card about how the intruder moved between systems. See what happened next: two dated news cards with source links. Hear what readers said: two cards summing up reader views.">
 </picture>
 
-**A real example:** FlipShorts' author wanted to understand in detail how OpenAI's agents broke into Hugging Face, but [the article explaining it](https://huggingface.co/blog/agent-intrusion-technical-timeline) was a 50,470-character read. FlipShorts turned it into five cards, then looked for what happened next and summed up the comments.
+**A real example:** FlipShorts' author wanted to understand in detail how OpenAI's agents broke into Hugging Face, but [the article explaining it](https://huggingface.co/blog/agent-intrusion-technical-timeline) was a 34,500-character read. With v1.9.12, FlipShorts turned it into six cards in 14 seconds, found five later developments, and summed up what readers said in four views. [What these runs got right and wrong](AGENTIC_AI.md#real-runs-v1912-one-per-tab)
 
-*Unless marked as sample data, the screenshots on this page are from that run. Photos and commenters' names were removed.*
+*Unless marked as sample data, the screenshots on this page are from an older run on the same article, with v1.8.11 or v1.8.12. Photos and commenters' names were removed.*
 
 ## Three tabs
 
@@ -30,14 +30,14 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, plus one search for the story as a whole, and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then has to name the source sentence that proves each sentence, and the one that is new. A card that it can't confirm is corrected, replaced by a quote from its source, or left out, and two cards about the same event become one. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
+**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, plus one search for the story as a whole, and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then has to name the source sentence that proves each sentence, and the one that is new. A card that it can't confirm is corrected, replaced by a quote from its source, or left out, and two cards about the same event become one. If questions were not searched yet or are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
 
 <table>
 <tr><th width="50%">Your questions, before the search</th><th width="50%">The timeline, with the questions folded to one line</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story, and six questions, each with an editable search. The first three questions are searched first, the others only if they are still open."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 5 updates in large type, Questions 5 of 6 answered with Run again, links to five cards, and the timeline"></td></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story, and six questions, each with an editable search. The first three questions are searched first, the others after the first cards."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 5 updates in large type, the closed Questions block with Run again, links to five cards, and the timeline"></td></tr>
 </table>
 
-*Sample data, v1.9.9 on the left and v1.9.11 on the right. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
+*Sample data, v1.9.12. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
 
 ### Kya bolti public?
 
@@ -45,7 +45,7 @@
 
 ![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
 
-**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with diagrams and [real runs](AGENTIC_AI.md#example-runs). It also says [what changed after the instructor's feedback](AGENTIC_AI.md#feedback-and-what-changed), and how well that works. The logs of 13 runs are in [run-logs](run-logs/).
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with diagrams and [real runs](AGENTIC_AI.md#example-runs). It also says [what changed after the instructor's feedback](AGENTIC_AI.md#feedback-and-what-changed), and how well that works. The logs of 16 runs are in [run-logs](run-logs/).
 
 **Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -85,7 +85,7 @@ The bug button shows every step of the latest run in the current tab: each Gemin
 
 <img src="docs/images/example/debug-catch-me-up-1.png" width="420" alt="Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn">
 
-*From the real run above, made with v1.8.11 or v1.8.12. Today a run has more steps.*
+*From a real run with v1.8.11 or v1.8.12. Today a run has more steps.*
 
 **If Gemini is busy** in one of the last two tabs, FlipShorts repeats the call twice by itself. If it can't use Gemini's answer, it asks once more and says what was wrong. If that doesn't help, **Try again** continues from the step that failed and [keeps what was already found](AGENTIC_AI.md#continuing-a-run-that-stopped).
 
@@ -106,6 +106,7 @@ If something else fails, the message says what to do next. This one is from a te
 | Close the reader while they wait | Nothing more | Nothing more |
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |
 
+- **The article text can include the comments below it.** FlipShorts leaves comments out only where a page marks them in a way it knows. On Hugging Face's blog, for example, they are sent to Gemini with the article, although the tab says that comments are not sent. This is a [known fault](AGENTIC_AI.md#comments-in-the-article-text).
 - The countdown stops when you pause it or select a field, and holds while you can't see it. With **Run extra searches without asking** on, there is no countdown.
 - If a result that was already found still needs a card after the review, its address can go to TinyFish without a countdown. No new search is sent for that.
 - With **Read source pages** off, TinyFish gets no addresses and Gemini gets no text from source pages.
@@ -123,7 +124,7 @@ If something else fails, the message says what to do next. This one is from a te
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Many cards aren't good.** With v1.9.11, 14 of 17 cards in [four runs](AGENTIC_AI.md#real-runs-v1911) were good. With v1.9.10 it was all 7 on [two new articles](AGENTIC_AI.md#real-runs-v1910), but only 9 of 18 on the long article that FlipShorts was developed with. On [three other articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) it was 7 of 13 with v1.9.9. The others repeated a card, had nothing new, were about something else, or had a wrong date or answer. These are small samples, and results vary a lot between runs.
+- **Many cards aren't good.** v1.9.12 has had one real timeline run, [chosen as a good example](AGENTIC_AI.md#real-runs-v1912-one-per-tab), with 5 of 5 good cards. With v1.9.11, 14 of 17 cards in [four runs](AGENTIC_AI.md#real-runs-v1911) were good. With v1.9.10 it was all 7 on [two new articles](AGENTIC_AI.md#real-runs-v1910), but only 9 of 18 on the long article that FlipShorts was developed with. On [three other articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) it was 7 of 13 with v1.9.9. The others repeated a card, had nothing new, were about something else, or had a wrong date or answer. These are small samples, and results vary a lot between runs.
 - **News can be missed.** On the airline strike and the museum theft, v1.9.11 found 6 of 9 important later developments, and on the long article 3 of 7 in each run. Good news about other companies is also left out if the card doesn't name anyone from the article.
 - **Everything depends on the questions.** Since v1.9.10 they cover more sides of a story, but broad ones, such as whether the same happened elsewhere, also bring loosely related news. You can edit or remove them before you search.
 - **Some source pages can't be read.** In eight live runs, between half and all but one were, and in six later ones between 2 of 13 and 8 of 11. For the others, the short search extract or the headline is used, and Debug says so.
@@ -156,7 +157,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 ## More
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
-- [run-logs](run-logs/): logs of 13 real runs, and [all 84 cards](run-logs/live-test-cards.md) of the live tests with a verdict for each
+- [run-logs](run-logs/): logs of 16 real runs, and [all 84 cards](run-logs/live-test-cards.md) of the live tests with a verdict for each
 - [replay/RESULTS.md](replay/RESULTS.md): the mistakes from four real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7

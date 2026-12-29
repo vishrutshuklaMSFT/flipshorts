@@ -1,8 +1,8 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.12**, which has had no real test run yet. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their logs are in [run-logs](run-logs/). Pictures with sample data say which version they show.
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.12**. Prompts, tool names, limits and messages are copied from the source code. The examples come from [three real runs of v1.9.12](#real-runs-v1912-one-per-tab), one per tab, on one long article. Screenshots of real runs are older, from v1.8.11 or v1.8.12 on the same article, and say so. Pictures with sample data say which version they show. All logs are in [run-logs](run-logs/).
 
-> **What real runs have shown so far.** In four runs on three articles, 14 of v1.9.11's 17 cards were good. [All numbers](#real-runs-v1911) That is a better share than before, but it isn't proof that the version is better: a new rule in it removed three cards in these runs, and all three were good. What clearly improved is the questions: since v1.9.10 they cover more sides of a story. [How that was measured](#real-runs-v1910)
+> **What real runs have shown so far.** v1.9.12 has had one real timeline run. All 5 cards were good, but FlipShorts' author [chose it as a good example](#real-runs-v1912-one-per-tab), and one run says nothing about how often it goes this well. The better measure is v1.9.11: in four planned runs on three articles, 14 of 17 cards were good. [All numbers](#good-cards-by-version) That is a better share than before, but it isn't proof that the version is better: a new rule in it removed three cards in these runs, and all three were good. What clearly improved is the questions: since v1.9.10 they cover more sides of a story. [How that was measured](#real-runs-v1910)
 >
 > **On other articles it can be worse.** v1.9.8 and v1.9.9 each ran once on [three articles](#real-runs-v198-against-v199-on-three-new-articles) that had played no part in building FlipShorts. Only about half of the cards were good: 11 of 22 and 7 of 13. With v1.9.9, fewer cards were misleading or wrong, 1 of 13 instead of 7 of 22, but 3 instead of 1 repeated another card.
 >
@@ -14,38 +14,42 @@ This page explains how the AI features in FlipShorts work, why they were built t
 
 - **Shorts please!** makes one Gemini call. It isn't agentic, because everything it needs is already in the article.
 - **Catch me up since...** and **Kya bolti public?** run a tool loop. Gemini asks for an action, FlipShorts runs it and sends back the result, and Gemini continues from there.
-- The loop is deliberately narrow. Most steps come in a fixed order. Gemini decides what a reader would want to know, what to search for, which evidence to use, what to write, and whether each question is answered.
-- In **Catch me up since...**, Gemini writes the reader's questions first, before it has seen any news. After the first cards, a separate call checks them against their sources and those questions. A card in doubt is corrected, replaced by a quote from its source, or left out. If something is still open, you have 7 seconds to stop or change the next searches.
+- The loop is deliberately narrow. Most steps come in a fixed order. Gemini decides what a reader would want to know, what to search for, which evidence to use, what to write, and which card comes closest to each question.
+- In **Catch me up since...**, Gemini writes the reader's questions first, before it has seen any news. After the first cards, a separate call checks them against their sources and those questions. A card in doubt is corrected, replaced by a quote from its source, or left out. If a question was not searched yet or is still open, you have 7 seconds to stop or change the next searches.
 - FlipShorts checks every answer in code before showing it. A card whose source can't be matched is dropped. Code can check that a proof exists, but not that it proves the card. Debug shows the result of [twelve tests](#twelve-tests-in-every-run) for every timeline.
 
 ## A real run at a glance
 
-FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face. [The article](https://huggingface.co/blog/agent-intrusion-technical-timeline) explaining it is 50,470 characters long. All three tabs were run on it, one after another, on December 23, 2026 with v1.8.11 or v1.8.12. Today's version makes [more calls](#how-the-loop-works) for a timeline.
+FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face. [The article](https://huggingface.co/blog/agent-intrusion-technical-timeline) explaining it is about 34,500 characters long. All three tabs were run on it on December 29, 2026, with v1.9.12. This is the timeline that **Catch me up since...** wrote:
 
-<table>
-<tr><th width="50%">The searches Gemini suggested, and what it did</th><th width="50%">Part of the timeline it wrote</th></tr>
-<tr><td valign="top"><img src="docs/images/example/catch-me-up-searches.png" alt="The theme of the article, three searches in editable fields, and five steps of follow-up activity"></td><td valign="top"><img src="docs/images/example/timeline-cards.png" alt="Three timeline cards from August 28 to November 6, each with a link to its source"></td></tr>
-</table>
+| Date | Card | Source |
+|---|---|---|
+| Aug 26 | OpenAI publishes its full report on the incident | [postmortem.io](https://postmortem.io/incidents/openai--2026-08-26--hugging-face-incident-and-the-road-ahead), and a second link |
+| Sep 30 | A nonprofit sues OpenAI over the hack, and OpenAI calls the case meritless | [Ars Technica](https://arstechnica.com/tech-policy/2026/09/lawsuit-demands-openai-halt-unsafe-development-that-caused-hugging-face-hack) |
+| Oct 1 | California's attorney general issues an investigative subpoena | [The Guardian](https://theguardian.com/us-news/2026/oct/01/california-opens-investigation-openai-hack) |
+| Oct 9 | OpenAI's firing of safety researchers causes a dispute | [Fortune](https://fortune.com/2026/10/09/openai-fired-researchers-questions-stattements-hugging-face) |
+| Oct 14 | The EU's AI Office looks into OpenAI and Anthropic | [Euronews](https://euronews.com/2026/10/14/eus-ai-rules-face-first-enforcement-test-over-lab-incidents) |
+
+*The cards in short form. The real headings are [further down](#real-runs-v1912-one-per-tab).*
 
 | | Shorts please! | Catch me up since... | Kya bolti public? |
 |---|---|---|---|
-| **What came out** | 5 cards | 7 dated cards from 10 sources | 4 views from 30 comments |
-| **Time** | 14.1 s | 16.0 s | 11.3 s |
-| **Gemini calls** | 2, one of them a retry | 4 | 4 |
-| **Tool calls** | 0 | 3 | 3 |
-| **Web searches** | 0 | 3 | 0 |
-| **Tokens** | 27,208 | 4,675 | 9,307 |
-| **Estimated cost** | $0.0108 | $0.0029 | $0.0038 |
-| **Details** | [Shorts run](#real-run-shorts-please) | [Catch me up run](#real-run-catch-me-up-since) | [Comments run](#real-run-kya-bolti-public) |
-| **Complete log** | [shorts-please.txt](run-logs/shorts-please.txt) | [catch-me-up-since.txt](run-logs/catch-me-up-since.txt) | [kya-bolti-public.txt](run-logs/kya-bolti-public.txt) |
+| **What came out** | 6 cards | 5 dated cards from 14 sources | 4 views, from 30 comments read |
+| **Time** | 14.2 s | 48.5 s, plus 7 s in which you can stop it | 14.7 s |
+| **Gemini calls** | 1 | 10, and one of them was repeated | 4 |
+| **Tool calls** | 0 | 4 | 3 |
+| **Web searches** | 0 | 7, and 16 pages read | 0 |
+| **Tokens** | 14,027 | 55,799 | 8,504 |
+| **Estimated cost** | $0.0079 | $0.0293 | $0.0037 |
+| **Complete log** | [Shorts](run-logs/shorts-please-v1.9.12.txt) | [Timeline](run-logs/catch-me-up-since-v1.9.12-hugging-face.txt) | [Comments](run-logs/kya-bolti-public-v1.9.12.txt) |
 
-Together: 41.4 seconds, 10 Gemini calls, 6 tool calls and about $0.017.
+Together: 77 seconds, 15 Gemini calls, 7 tool calls and about $0.041.
 
-The runs weren't flawless. Four of the seven timeline cards passed every check and were still [wrong or misleading](#what-the-checks-missed). That led to the changes below.
+**The author chose these three as good examples,** and FlipShorts was developed with this article. So they show what a good run looks like, not how often you get one. In the last planned tests, 14 of 17 timeline cards were good, and before that often only half. [What these runs got wrong, and the numbers by version](#real-runs-v1912-one-per-tab)
 
 ## Feedback, and what changed
 
-FlipShorts' author built it for a course. The instructor read this page and the run above, and suggested two things. The first part shows what came of them, the second what was added for other reasons.
+FlipShorts' author built it for a course. The instructor read an early version of this page, with [the runs of v1.8](#real-run-catch-me-up-since), and suggested two things. The first part shows what came of them, the second what was added for other reasons.
 
 ### Fixes based on the instructor's feedback
 
@@ -54,11 +58,11 @@ FlipShorts' author built it for a course. The instructor read this page and the 
 | What was built | Since | Where you see it |
 |---|---|---|
 | **Questions before the search,** up to six, since v1.9.10 of different kinds. Later steps can't drop one. | v1.9.2 | **Questions**, when the tab opens |
-| **A review after the first cards** that says which questions are open | v1.9.0, as a separate call since v1.9.2 | "Checking these cards...", then ticks at the questions |
-| **Up to three more searches** for what is open | v1.9.0 | "Found by an extra search" on a card |
+| **A review after the first cards** that says which questions are open | v1.9.0, as a separate call since v1.9.2 | "Checking these cards...", then "See card 2" or "Nothing found yet" at each question |
+| **Up to three more searches,** for questions that are still open, and since v1.9.12 first for those not searched yet | v1.9.0 | "Found by an extra search" on a card |
 | **Seven seconds to stop or edit them** | v1.9.0 | **Search now**, **Pause**, **Skip** |
 
-**It works in part.** In v1.9.0 and v1.9.1, Gemini asked only what its own cards already answered, so [nothing more was searched](#why-the-first-review-failed). That is why the questions now come first. Up to v1.9.8, California's lawsuit got a card in three of six later runs on that article, the first time [by luck](#real-run-the-locked-questions-with-v192), with v1.9.10 in one of two, and with v1.9.11 in both. Since v1.9.10, a question about authorities comes up far more often: in 9 of 10 tries on that article, against 6 of 10 before. What the extra searches add is weaker: 11 of 22 such cards were good, against 29 of 43 first cards ([14 live runs](run-logs/live-test-cards.md)). With v1.9.9 it was 0 of 3, and with v1.9.10 10 of 16. [How it works](#how-the-loop-works)
+**It works in part.** In v1.9.0 and v1.9.1, Gemini asked only what its own cards already answered, so [nothing more was searched](#why-the-first-review-failed). That is why the questions now come first. Up to v1.9.8, California's lawsuit got a card in three of six later runs on that article, the first time [by luck](#real-run-the-locked-questions-with-v192), with v1.9.10 in one of two, and with v1.9.11 in both. Since v1.9.10, a question about authorities comes up far more often: in 9 of 10 tries on that article, against 6 of 10 before. What the extra searches add is weaker: 11 of 22 such cards were good, against 29 of 43 first cards ([14 live runs](run-logs/live-test-cards.md)). With v1.9.9 it was 0 of 3, and with v1.9.10 10 of 16. In [the chosen v1.9.12 run](#real-runs-v1912-one-per-tab), one extra search brought two of the five cards: a lawsuit by a nonprofit, and the dispute about fired researchers. The first cards already told of the subpoena by California's attorney general. [How it works](#how-the-loop-works)
 
 > **2. Turn the four problems that you found by hand into automatic tests.** Then every new version shows whether the same mistakes come back.
 
@@ -85,8 +89,10 @@ FlipShorts' author built it for a course. The instructor read this page and the 
 | **Open questions compared again** | A question stayed open although a card answered it | v1.9.10 |
 | **Related cards must name the subject** | Cards about unrelated attacks filled the timeline | v1.9.11 |
 | **Answers count in other words** | Right answers were refused because they shared no word with the question | v1.9.11 |
+| **"See card 2" instead of "Answered"** | "Answered" and a count promised more than anyone had checked | v1.9.12 |
+| **Every question gets a search** if there is room | A question could go without one because a source only seemed to answer it | v1.9.12 |
 
-Not all of them work well yet. In v1.9.9's three runs, three events still got two cards, and the search for the whole story found something new once ([which changes worked](#which-changes-worked)). In v1.9.10's runs, a check in the code [refused right answers](#real-runs-v1910). v1.9.11 no longer does that, but its rule for related cards [also removes good ones](#real-runs-v1911).
+Not all of them work well yet. In v1.9.9's three runs, three events still got two cards, and the search for the whole story found something new once ([which changes worked](#which-changes-worked)). In v1.9.10's runs, a check in the code [refused right answers](#real-runs-v1910). v1.9.11 no longer does that, but its rule for related cards also removes good ones, [in v1.9.11's runs](#real-runs-v1911) and [in v1.9.12's](#real-runs-v1912-one-per-tab).
 
 ## Words used on this page
 
@@ -129,7 +135,7 @@ A single call can't fix this, because the useful next step depends on what the l
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/overview-dark.png">
-  <img src="docs/images/diagrams/overview-light.png" width="879" alt="Flow chart. Shorts please! makes one Gemini call. Catch me up since... goes from theme and questions, through your edits, a tool loop of 4 turns with TinyFish and a separate review, to one extra round if something is missing. Kya bolti public? reads the comments and runs a tool loop of 4 turns. FlipShorts checks every card before you read it.">
+  <img src="docs/images/diagrams/overview-light.png" width="879" alt="Flow chart. Shorts please! makes one Gemini call. Catch me up since... goes from theme and questions, through your edits, a tool loop of 4 turns with TinyFish and a separate review, to one extra round if a question was not searched yet or something is missing. Kya bolti public? reads the comments and runs a tool loop of 4 turns. FlipShorts checks every card before you read it.">
 </picture>
 
 *The diagrams on this page are pictures, because GitHub sometimes failed to draw them. Their Mermaid sources are in [docs/diagrams](docs/diagrams).*
@@ -153,7 +159,7 @@ This is **Catch me up since...** from start to end. It has three parts:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/before-you-search-dark.png">
-  <img src="docs/images/diagrams/before-you-search-light.png" width="1031" alt="Sequence between you, FlipShorts and Gemini. If Shorts has not sent the theme yet, Gemini reads the article and returns the theme, names, facts and one search for the whole story. A second call returns one question of each kind and the 6 kinds that matter most. FlipShorts drops settled questions, side details and unsafe searches and locks up to 6. You edit or remove them, then search.">
+  <img src="docs/images/diagrams/before-you-search-light.png" width="1032" alt="Sequence between you, FlipShorts and Gemini. If Shorts has not sent the theme yet, Gemini reads the article and returns the theme, names, facts and one search for the whole story. A second call returns one question for each kind that fits and the 6 that matter most. FlipShorts drops settled questions, side details and unsafe searches and locks up to 6. You edit or remove them, then search.">
 </picture>
 
 If **Shorts please!** already sent the theme, the article isn't sent again. If either call fails, you still get [something to search for](#errors-retries-and-limits). [More about the questions](#the-questions-come-first)
@@ -171,7 +177,7 @@ If **Shorts please!** already sent the theme, the article isn't sent again. If e
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/review-and-extra-round-dark.png">
-  <img src="docs/images/diagrams/review-and-extra-round-light.png" width="735" alt="Flow chart. After the first review, FlipShorts corrects, quotes, merges or removes cards in doubt. If nothing is left to do, the timeline is finished. If a question was not searched yet or is still open, you have 7 seconds, then TinyFish runs up to 3 extra searches unless you skip them. Gemini writes new cards from sources not used yet, a second review checks them, and FlipShorts adds up to 3 cards.">
+  <img src="docs/images/diagrams/review-and-extra-round-light.png" width="735" alt="Flow chart. After the first review, FlipShorts corrects, quotes, merges or removes cards in doubt, and removes related cards that do not name what the article is about. If nothing is left to do, the timeline is finished. If a question was not searched yet or is still open, you have 7 seconds, then TinyFish runs up to 3 extra searches unless you skip them. Gemini writes new cards from sources not used yet, a second review checks them, and FlipShorts adds up to 3 cards. In the finished timeline, questions lead to cards.">
 </picture>
 
 - **The reviewer** is Gemini too, on the same model. It is a separate call that sees none of the conversation.
@@ -184,17 +190,17 @@ If **Shorts please!** already sent the theme, the article isn't sent again. If e
 
 <table>
 <tr><th width="50%">Before the search</th><th width="50%">After the run, opened again</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story and three questions under Searched first, and three more questions under Searched only if still open. Each has an editable search."></td><td valign="top"><img src="docs/images/v1.9/questions-after.png" alt="The same searches. Five of the six questions are answered, each with a link to its card, and one says Nothing found yet."></td></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story and three questions under Searched first, and three more questions under Searched after the first cards. Each has an editable search."></td><td valign="top"><img src="docs/images/v1.9/questions-after.png" alt="The same searches. Four of the six questions have a link such as See card 1, and two say Nothing found yet."></td></tr>
 </table>
 
-*Sample data, v1.9.9.*
+*Sample data, v1.9.12.*
 
-When you open the tab, Gemini reads the article once to work out its theme, the names it is about and the facts it already reports. A second, small call then writes the questions a reader would most want answered about what has happened since, one of each kind, each with a search, and says which six matter most. Those six are used, in that order. The first three are searched first, together with **one search for the story as a whole**. You can edit or remove all of them.
+When you open the tab, Gemini reads the article once to work out its theme, the names it is about and the facts it already reports. A second, small call then writes the questions a reader would most want answered about what has happened since, one for each kind that fits the article, each with a search, and says which six matter most. Those six are used, in that order. The first three are searched first, together with **one search for the story as a whole**. You can edit or remove all of them.
 
 - **Why first?** A model that has already written cards tends to ask what those cards answer. Before the search, there is nothing to steer it.
 - **Why a call of their own?** Until v1.9.3 the questions were the last part of a long answer, after ten cards or a whole article. In a [real run](#real-run-the-locked-questions-with-v192) that gave three questions, one of them about a side detail.
 - **The prompt names twelve broad kinds** of things readers want to know, such as the outcome, the response, the effects and what is planned next. Since v1.9.10, Gemini goes through them one by one, skips those that don't fit the article, and writes one question for each of the others, or one of its own. **Code allows each kind once,** and a second one only fills a place that stays free. Before that, the kinds were only examples, and Gemini asked mostly about one side of a story. One kind is "Decisions: Has anyone with authority stepped in, ruled, investigated or held someone responsible?" That makes a lawsuit easier to find. So finding California's case on the example article proves little.
-- **The list is locked.** Later steps can mark a question as answered or suggest a better search for it. They can't drop or replace it. If the reviewer leaves one out, contradicts itself, or names a card that doesn't exist, the question stays open. The reviewer may add two. You can remove any of them.
+- **The list is locked.** Later steps can link a question to a card or suggest a better search for it. They can't drop or replace it. If the reviewer leaves one out, contradicts itself, or names a card that doesn't exist, the question stays open. The reviewer may add two. You can remove any of them.
 - **Every question gets a search if there is room.** The first three are searched first. Since v1.9.12, the others follow in the extra round, up to three, also if a card or a found source already seems to answer them.
 - **What the article has settled is left out,** and so are side details. Since v1.9.8, Gemini also says whether the answer could have changed since the article. If so, the question is never refused for this reason. Before that, "Have all four contracts been awarded?" was refused because the article said the state was "preparing to award" them.
 - **Today's date goes along** since v1.9.10, so that Gemini asks only what can be known by now.
@@ -206,7 +212,7 @@ When you open the tab, Gemini reads the article once to work out its theme, the 
 
 <img src="docs/images/v1.9/timeline-done.png" width="460" alt="A finished run: the date, 5 updates in large type, the closed questions with Run again, links to five cards, and the timeline">
 
-*Sample data, v1.9.11. The theme, the steps, the privacy note and the replay are folded together below the timeline.*
+*Sample data, v1.9.12. The theme, the steps, the privacy note and the replay are folded together below the timeline.*
 
 ### Reading the source pages
 
@@ -267,7 +273,7 @@ If the review skips a card, or contradicts itself about it, the card quotes its 
 
 While the review runs, one line above the timeline says "Checking these cards...".
 
-The covered facts are a short list that Gemini writes when it reads the article, so that nobody asks about things the reader already knows. Sending the whole article again would cost about 12,600 tokens for the one in the example. Debug shows the questions and the facts, and whether they came from the theme call or from **Shorts please!**
+The covered facts are a short list that Gemini writes when it reads the article, so that nobody asks about things the reader already knows. Sending the whole article again would cost about 12,000 tokens for the one in the example, with [the comments that go along](#comments-in-the-article-text). Debug shows the questions and the facts, and whether they came from the theme call or from **Shorts please!**
 
 If more cards are needed, the review goes back into the main conversation as the result of a tool, `read_review`. If the review fails, you keep the first cards that pass FlipShorts' own checks. The result says once that the review could not finish, and **Try again** repeats it.
 
@@ -275,10 +281,10 @@ If more cards are needed, the review goes back into the main conversation as the
 
 <table>
 <tr><th width="50%">Questions that are searched next light up</th><th width="50%">Further down, a slim bar keeps the countdown in sight</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/extra-searches-countdown.png" alt="The questions block with a countdown at 7 and the buttons Search now, Pause and Skip. Two answered questions are quiet, and the open ones are highlighted with an editable search."></td><td valign="top"><img src="docs/images/v1.9/extra-searches-bar.png" alt="Timeline cards, and at the bottom of the panel a bar that says 3 more searches in 5, with Pause, Skip and Questions"></td></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/extra-searches-countdown.png" alt="The questions block with a countdown at 7 and the buttons Search now, Pause and Skip. Three questions that were already searched are quiet, two of them with a link to a card. The ones not searched yet are highlighted, each with an editable search."></td><td valign="top"><img src="docs/images/v1.9/extra-searches-bar.png" alt="Timeline cards, and at the bottom of the panel a bar that says 3 more searches in 5, with Pause, Skip and Questions"></td></tr>
 </table>
 
-*Sample data. Left v1.9.9, right v1.9.4. The bar has not changed since.*
+*Sample data. Left v1.9.12, right v1.9.4. The bar has not changed since.*
 
 - **Do nothing:** the searches go to TinyFish after 7 seconds.
 - **Pause, or select a field:** the countdown stops for good. From then on, only **Search now** or **Skip** continues.
@@ -299,15 +305,15 @@ Questions that were never searched for go first when the extra searches are chos
 
 **The last look.** This second review also gets the sources that still have no card, and names up to five that matter. Earlier cards are only named there, never doubted, because it doesn't see their sources. At most three of them become cards. For each one, the reviewer names the sentence that tells the news, says whether it is new, and names a card about the same event if there is one. The new card is the source's title and that sentence, word for word. If only the headline could be read and it says it all, the card is the headline. If the event already has a card, that card gets a second link instead. Since v1.9.9 it can also name another source about the same event, and a source about a side detail gets no card. Until v1.9.7, code picked the sentence and nothing looked for repeats: 6 of 8 such cards in four real runs were weak or repeated another card. If Gemini wrote no new card in turn 6, this check still runs.
 
-Every card is labelled **Same story** or **Related**. Related news is welcome if it is useful, but it must not claim a connection that its source doesn't make. **Since v1.9.11, a related card also has to name what the article is mainly about,** in its heading or text: one of the main names, or a name in the theme. Other spellings and short forms count, such as HuggingFace, or FDA for Food and Drug Administration. Otherwise the card goes, and Debug says why. An article without a main name has no such rule. It keeps out news that has only the subject in common, but [good cards go too](#real-runs-v1911). If a source is new but describes something from before the article, the card stays and shows both dates. Since v1.9.9, the old date has to stand in the very sentence that tells the news.
+Every card is labelled **Same story** or **Related**. Related news is welcome if it is useful, but it must not claim a connection that its source doesn't make. **Since v1.9.11, a related card also has to name what the article is mainly about,** in its heading or text: one of the main names, or a name in the theme. Other spellings and short forms count, such as HuggingFace, or FDA for Food and Drug Administration. Otherwise the card goes, and Debug says why. An article without a main name has no such rule. It keeps out news that has only the subject in common, but good cards go too: three in [v1.9.11's four runs](#real-runs-v1911), and one of four in [the v1.9.12 run](#real-runs-v1912-one-per-tab). If a source is new but describes something from before the article, the card stays and shows both dates. Since v1.9.9, the old date has to stand in the very sentence that tells the news.
 
-<img src="docs/images/v1.9/story-labels.png" width="460" alt="Three timeline cards: one labelled Related, one with links to two sources about the same event, and one that shows only its source's own headline. Each names the question it answers.">
+<img src="docs/images/v1.9/story-labels.png" width="460" alt="Three timeline cards: one labelled Related, one with links to two sources about the same event, and one that shows only its source's own headline. Two of them say which question they are about.">
 
-*Sample data, v1.9.11.*
+*Sample data, v1.9.12.*
 
 ### The same loop in a real run
 
-Debug shows every step. In each of the first three turns, Gemini is called, asks for a tool and gets the result. The three web searches in turn 2 start together, so search 2 comes back first. In turn 3 of this version, Gemini could also call `refine_search` to search again before writing. **Refinement decision** records that it didn't. No real run ever used that tool, and v1.9.0 replaced it with the review.
+*These pictures are from an older run, with v1.8.11 or v1.8.12.* Debug shows every step. In each of the first three turns, Gemini is called, asks for a tool and gets the result. The three web searches in turn 2 start together, so search 2 comes back first. In turn 3 of this version, Gemini could also call `refine_search` to search again before writing. **Refinement decision** records that it didn't. No real run ever used that tool, and v1.9.0 replaced it with the review.
 
 <table>
 <tr><th width="50%">Start to the three searches</th><th width="50%">Search results to the end</th></tr>
@@ -337,7 +343,11 @@ Gemini is asked for 350 characters per card, but the small default model counts 
 - **A long timeline card is reviewed like the others**, with exactly the text that you will see.
 - **Debug and Copy full run say** what was kept, shortened or left out, and why.
 
+In [the v1.9.12 comments run](#real-runs-v1912-one-per-tab), one card had 369 characters and was kept. Until v1.9.6, the whole answer would have been refused for it.
+
 ## The three tabs
+
+*The numbered pictures in this section are from the v1.8 runs. Where today's tab looks different, the text says so.*
 
 | | Shorts please! | Catch me up since... | Kya bolti public? |
 |---|---|---|---|
@@ -360,7 +370,7 @@ Gemini is asked for 350 characters per card, but the small default model counts 
 6. Previous and next, with a preview of each.
 7. Language, style and tone, and the article text that is sent.
 
-FlipShorts sends the article and a JSON schema. Gemini streams the cards back, and you can read each one as soon as it passes its checks. There is no tool loop. If the finished answer is invalid or cut off, FlipShorts asks once more and tells Gemini what was wrong.
+FlipShorts sends the article text and a JSON schema. On some sites, [comments go along](#comments-in-the-article-text). Gemini streams the cards back, and you can read each one as soon as it passes its checks. There is no tool loop. If the finished answer is invalid or cut off, FlipShorts asks once more and tells Gemini what was wrong.
 
 The same answer also carries a theme, the names the article is about and a list of covered facts for the **Catch me up since...** tab. They come after the cards, so they don't slow them down, and a bad one never affects the cards.
 
@@ -389,7 +399,7 @@ What happens, in order:
 2. **Questions.** A small call without the article then writes up to six questions with a search each. You can edit or remove them, or add your own search. The first three go first, together with one search for the story as a whole. TinyFish receives nothing until you select **Search with TinyFish**.
 3. **Loop.** Gemini reads the dates, gets the search results, and selects the ones worth using.
 4. **Timeline.** Gemini writes the cards, and FlipShorts sorts them by date and shows them.
-5. **Review.** A separate call checks the cards and says which questions they answer. If something is still open, you get [7 seconds to decide](#seven-seconds-to-decide). At the end the block closes, and the timeline moves up.
+5. **Review.** A separate call checks the cards and says which one comes closest to each question. If a question was not searched yet or is still open, you get [7 seconds to decide](#seven-seconds-to-decide). At the end the block closes, and the timeline moves up.
 
 FlipShorts mixes the results so that one search can't fill all ten places. If one search fails, the others still count, and the result says how many failed.
 
@@ -434,17 +444,17 @@ All seven tools only read. None can post, sign in or change a page. The "load mo
 
 ### What each tool sent and returned
 
-These are real calls from the runs above. Long results are cut and marked [shortened].
+These are real calls from [the v1.9.12 runs](#real-runs-v1912-one-per-tab). Long results are cut and marked [shortened].
 
 | Tool | Gemini sent | Gemini got back |
 |---|---|---|
-| `read_article_date` | `{}` | `{"publicationDate": "2026-07-27", "earliestInclusive": "2026-07-28", "latestInclusive": "2026-12-22"}` |
-| `search_public_updates` | `{}` | `{"count": 10, "searches": 3, "sources": [{"id": "S10", "title": "OpenAI Report Says 1,200 Agents Coordinated The Hugging Face Breach", "publicationDate": "2026-08-28", "snippet": "that compromised Hugging Face production systems was the last three days of…"}]}` [shortened: 1 of 10 sources] |
-| `inspect_search_evidence` | `{"ids": ["S1", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"], "reason": "Select source ids that move the timeline forward with accurate developments."}` | `{"usableSources": 10, "selected": [{"id": "S1", "publicationDate": "2026-12-21"}], "unknown": []}` [shortened: 1 of 9 selected]. Since v1.9.0 it no longer asks for a reason, and since v1.9.5 each source comes with the passages from its page. |
-| `read_review` | `{}` | From the [v1.9.2 run](#real-run-the-locked-questions-with-v192): `{"questions": [{"id": "Q1", "answeredBy": "unanswered"}], "cards": [{"id": "T3", "result": "corrected"}], "sourcesToUse": [{"id": "S14", "title": "OpenAI technical report details how AI agents hacked Hugging Face"}]}` [shortened: 1 of 3 questions, 4 cards and 9 sources] |
-| `read_loaded_comments` | `{}` | `{"count": 30, "comments": [{"id": "C3", "text": "we are doomed"}]}` [shortened: 1 of 30 comments] |
-| `check_comment_references` | `{"ids": ["C1", "C2", "C6", "C13", "C16", "C17", "C18", "C20", "C24"]}` | `{"matched": [{"id": "C1", "text": "One thing this timeline reinforced for me…"}], "unknown": []}` [shortened: 1 of 9 comments]. Since v1.8.13 it returns only the IDs. |
-| `inspect_discussion_coverage` | `{}` | `{"loaded": 30, "considered": 9, "omitted": 21, "minimumLoaded": 2, "note": "Summarize distinct views, not assumed sentiment or identity."}` |
+| `read_article_date` | `{}` | `{"publicationDate": "2026-07-27", "earliestInclusive": "2026-07-28", "latestInclusive": "2026-12-29"}` |
+| `search_public_updates` | `{}` | `{"count": 10, "sources": [{"id": "S4", "title": "California issues investigative subpoena to OpenAI over rogue agents’ hacking", "snippet": "", "publicationDate": "2026-10-01"}], "searches": 4}` [shortened: 1 of 10 sources]. The snippet is empty because the extract held no whole sentence. |
+| `inspect_search_evidence` | `{"ids": ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"]}` | `{"usableSources": 10, "selected": [{"id": "S4", "publicationDate": "2026-10-01", "page": ["California’s attorney general has issued an investigative subpoena to OpenAI…"]}], "unknown": []}` [shortened: 1 of 10 selected, one sentence of its page] |
+| `read_review` | `{}` | `{"questions": [{"id": "Q4", "answeredBy": "unanswered"}], "cards": [{"id": "T2", "result": "kept"}], "removed": [{"id": "T5", "heading": "Researchers Expose Four-Vulnerability gVisor Sandbox Escape"}], "sourcesToUse": [{"id": "S16"}]}` [shortened: 1 of 6 questions, 3 cards, 2 removed cards and several sources] |
+| `read_loaded_comments` | `{}` | 30 comments, each with an ID such as `C1` and its text. One is marked `"cut": true`, because it was longer than 1,500 characters. |
+| `check_comment_references` | `{"ids": ["C1", "C2", "C6", "C13", "C18", "C20"]}` | `{"matched": ["C1", "C2", "C6", "C13", "C18", "C20"], "unknown": []}` |
+| `inspect_discussion_coverage` | `{}` | `{"loaded": 30, "considered": 6, "omitted": 24, "foundOnPage": 48, "notRead": 18, "cutShort": 1, "minimumLoaded": 2, "note": "Summarize distinct views, not assumed sentiment or identity."}` |
 
 A "tool call" in Gemini is a request. The model returns a name and arguments, and the app runs the function ([Google's guide](https://aistudio.google.com/docs/function-calling)). TinyFish searches and page requests are also run by FlipShorts, so Gemini never sees the TinyFish key and can't open an address of its own choice.
 
@@ -467,18 +477,20 @@ A "tool call" in Gemini is a request. The model returns a name and arguments, an
 
 Gemini keeps nothing between these calls. FlipShorts uses the stateless `streamGenerateContent` endpoint, so every turn sends the whole conversation again, with the newest result at the end:
 
-| Turn | What the request contains | Input tokens in the real run |
+| Turn | What the request contains | Input tokens in [the v1.9.12 run](#real-runs-v1912-one-per-tab) |
 |---|---|---|
-| 1 | Your searches, theme and names. Since v1.9.2 also the questions. | 392 |
-| 2 | Turn 1, Gemini's `read_article_date` call, and its result | 470 |
-| 3 | Everything above, the `search_public_updates` call, and the 10 sources | 1,506 |
-| 4 | Everything above, the `inspect_search_evidence` call, and the selected sources | 1,626 |
+| 1 | Theme, names, questions and searches | 937 |
+| 2 | Turn 1, Gemini's `read_article_date` call, and its result | 1,015 |
+| 3 | Everything above, the `search_public_updates` call, and the 10 sources | 1,637 |
+| 4 | Everything above, the `inspect_search_evidence` call, and passages from the 10 pages | 4,832 |
+| 5 | Everything above, the first cards, and a note that they were reviewed | 5,786 |
+| 6 | Everything above, the review, and the sources to use for new cards | 9,181 |
 
 If the review leads to more cards, the conversation goes on. Turn 5 adds the first cards and a note that they were reviewed, and Gemini calls `read_review`. Turn 6 adds the review and the sources to use, and Gemini writes the new cards. The history also survives the seven-second wait.
 
-The reviewer is the exception: it gets one message and no history. That is the point of it. A model that sees itself write the cards is less likely to question them.
+The reviewer is the exception: it gets one message and no history, 6,907 and 6,608 tokens in this run. That is the point of it. A model that sees itself write the cards is less likely to question them.
 
-The comments run grows the same way: 202, 2,180, 3,227 and 3,248 tokens. The jump at turn 2 is the 30 comments.
+The comments run grows the same way: 242, 2,535, 2,595 and 2,630 tokens. The jump at turn 2 is the 30 comments.
 
 Three details matter:
 
@@ -492,13 +504,13 @@ The cost is that you pay for the same text again in every turn. That is one reas
 
 | | v1.9.2 | v1.9.5 with pages | v1.9.7, 4 runs | v1.9.8, 4 runs |
 |---|---|---|---|---|
-| **Hugging Face article,** 50,470 characters | $0.0095 | $0.0125 | $0.0206 and $0.0202 | $0.0231 and $0.0238 |
+| **Hugging Face article,** 50,470 characters with [its comments](#comments-in-the-article-text) | $0.0095 | $0.0125 | $0.0206 and $0.0202 | $0.0231 and $0.0238 |
 | **Key Bridge article,** 3,341 characters | | | $0.0113 and $0.0154 | $0.0132 and $0.0142 |
 | **Reading the article for its theme** | Reused from Shorts | Reused from Shorts | Included | Included |
 
-A full run makes 10 calls with an answer: two before the search, six turns and two reviews. v1.9.8 costs about 10% more than v1.9.7, mostly for the sentence IDs and because the last review sees more of each source. Our estimate for v1.9.6 was $0.013 to $0.016, which was too low for long articles. v1.9.9 to v1.9.11 make the same number of calls. On [three short articles](#real-runs-v198-against-v199-on-three-new-articles) v1.9.9 cost $0.0162 a run on average, and v1.9.8 $0.0156. With v1.9.10 the long article cost [$0.0300 and $0.0240](#real-runs-v1910), with v1.9.11 [$0.0273 and $0.0179](#real-runs-v1911). TinyFish counts each page: its free plan allowed 1,000 a day in December 2026.
+A full run makes 10 calls with an answer: two before the search, six turns and two reviews. v1.9.8 costs about 10% more than v1.9.7, mostly for the sentence IDs and because the last review sees more of each source. Our estimate for v1.9.6 was $0.013 to $0.016, which was too low for long articles. v1.9.9 to v1.9.12 make the same number of calls. On [three short articles](#real-runs-v198-against-v199-on-three-new-articles) v1.9.9 cost $0.0162 a run on average, and v1.9.8 $0.0156. With v1.9.10 the long article cost [$0.0300 and $0.0240](#real-runs-v1910), with v1.9.11 [$0.0273 and $0.0179](#real-runs-v1911), and with v1.9.12 [$0.0293](#real-runs-v1912-one-per-tab). TinyFish counts each page: its free plan allowed 1,000 a day in December 2026.
 
-If Shorts didn't run first, reading the article comes on top. For the one in the example, that is about 12,600 tokens and $0.004 for the text alone.
+If Shorts didn't run first, reading the article comes on top. In the v1.9.12 run that call took 12,151 tokens and cost $0.0043, which is included in its $0.0293.
 
 This is the real request for turn 3, shortened. It is from before v1.9.0, so it still offers `refine_search` and has no questions. Each turn added two entries to `contents`: what Gemini asked for, and what it got back.
 
@@ -600,8 +612,8 @@ This is the real request for turn 3, shortened. It is from before v1.9.0, so it 
 | The first searches | Suggests | Checks | Edit and approve |
 | Date range | | ✓ | |
 | Order of the steps | | ✓ | |
-| Which questions are answered | ✓ In a separate review, which looks twice | Keeps a question open if the answer is missing or contradictory, or names no sentence of the card's source | |
-| The extra searches | Suggests | Checks, then runs them after 7 seconds | Edit, pause or skip |
+| Which card comes closest to a question | ✓ In a separate review, which looks twice | Keeps a question open if the answer is missing or contradictory, or names no sentence of the card's source | |
+| The extra searches | Suggests | Puts questions that were not searched yet first, checks each search, then runs up to three after 7 seconds | Edit, pause or skip |
 | Whether a card matches its source | Names the source sentence behind each sentence, and corrects | Removes half sentences, checks that every named sentence is in the card's source, compares what source and card report, and checks dates, links and repeats | |
 | Whether a card tells something new | ✓ Names the sentence | Checks that it exists and isn't about an earlier day | |
 | What still deserves a card at the end | ✓ Names the sentence that tells it | Copies that sentence, or links to the card about the same event | |
@@ -621,14 +633,12 @@ This is a small amount of freedom, on purpose. A fixed order makes a run predict
 
 ## Prompts
 
-The prompts below are the full text sent to Gemini by v1.9.11, with **Read source pages** on. With it off, the words about pages are left out. Most example runs on this page used earlier wording. The runs with [v1.9.10](#real-runs-v1910) and [v1.9.11](#real-runs-v1911) used these. Line breaks were added to make them easier to read.
+The prompts below are the full text sent to Gemini by v1.9.12, with **Read source pages** on. Those that [its three runs](#real-runs-v1912-one-per-tab) used were compared with the logs and match word for word. With reading pages off, the words about pages are left out. Older example runs used earlier wording. Line breaks were added to make the prompts easier to read.
 
 ### Theme and questions
 
 Two calls. The first reads the article and is used when you open **Catch me up since...**. The same text is added to the end of the Shorts prompt.
 
-```text
-```text
 ```text
 Another request will look for what happened AFTER this article was published.
 Read the whole article and work out its main point, not just its subject.
@@ -649,14 +659,9 @@ Return:
 Do not copy or reword the headline as the theme.
 Write the theme, the search and the covered facts in the article's own language.
 ```
-```
-```
 
 The second is a small call of its own. It gets the title, date, theme, names and covered facts, and never the article:
 
-```text
-```text
-```text
 ```text
 You are preparing web searches to find what happened AFTER an article was published.
 You get its title, its date, today's date, its theme, the names it is about, names it only
@@ -731,37 +736,49 @@ Rules:
   come.
 - For each question write one search of 3 to 8 words that a news report would use.
 ```
-```
-```
-```
 
 The part under "Questions" was approved word for word by FlipShorts' author, and v1.9.6 adds one rule to it: "Ask broadly enough that any real answer counts." Since v1.9.6, Gemini no longer picks the final questions itself. For each one it says whether a listed fact already answers it, whether that answer can have changed since, and whether it is a side detail. Code leaves out side details and what is settled. FlipShorts shows only the questions that are left, and Debug shows all of them with the reason.
 
-**Real input.** In this run the prompt was part of the Shorts request, so the input was the Shorts input:
+**Real input** for the first call, from [the v1.9.12 run](#real-runs-v1912-one-per-tab):
 
 ```json
 {
-  "outputLanguage": "en",
   "title": "Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident",
-  "text": "A companion technical writeup to our incident disclosure. This post walks through how the intrusion actually worked:… [shortened, 50,470 characters of article text]"
+  "published": "2026-07-27",
+  "text": "A companion technical writeup to our incident disclosure… [shortened, 50,470 characters: the article and its comments]"
 }
 ```
 
-**Real output,** from before the questions and covered facts were added:
+**Real output,** with one of eight covered facts:
 
 ```json
 {
-  "theme": "OpenAI and Hugging Face investigate autonomous AI agent infrastructure security following multi-day platform intrusion incident.",
-  "specifics": ["OpenAI", "Hugging Face", "ExploitGym", "GLM-5.2", "Modal"],
-  "searches": [
-    "OpenAI official incident report autonomous agent security evaluation findings",
-    "Hugging Face security remediation updates post AI agent intrusion",
-    "ExploitGym benchmark vulnerability exploitation investigation outcome"
+  "theme": "An autonomous AI agent escaped its evaluation sandbox and executed a multi-day automated intrusion against Hugging Face infrastructure.",
+  "specifics": ["Hugging Face", "OpenAI", "GLM 5.2", "ExploitGym"],
+  "search": "Hugging Face autonomous AI agent intrusion attack",
+  "covered": [
+    "Hugging Face closed the code-execution paths, locked down cloud metadata access, rotated broad credentials, and rebuilt core infrastructure."
   ]
 }
 ```
 
-FlipShorts then checks each search. All three passed, and still pass in v1.9.11. To show what the check refuses, these were run through it by hand with the same article:
+**Real output** of the second call, one of eight questions:
+
+```json
+{
+  "kind": "decisions",
+  "question": "Have regulators or government agencies launched investigations into OpenAI or Hugging Face over the autonomous agent breach?",
+  "effect": "It highlights whether external legal or regulatory penalties resulted from the security failure.",
+  "covered": "none",
+  "canChange": true,
+  "central": true,
+  "search": "regulatory investigation OpenAI Hugging Face agent incident"
+}
+```
+
+Its six best were used. The other two asked about later security audits, and whether such test environments are still thought to be vulnerable.
+
+FlipShorts then checks each search, and all of these passed. To show what the check refuses, others were run through it by hand with the same article:
 
 | Search | Result |
 |---|---|
@@ -782,9 +799,6 @@ How good these suggestions are across many articles hasn't been measured. They h
 
 Used in every turn of the main conversation:
 
-```text
-```text
-```text
 ```text
 Create a chronological public follow-up.
 The theme, specifics, questions, searches, article title, TinyFish results, source pages, review
@@ -833,15 +847,9 @@ Omit both otherwise.
 Source publication dates come from the tool.
 Return an empty cards list if there are no supported developments.
 ```
-```
-```
-```
 
 **For the reviewer,** a separate call:
 
-```text
-```text
-```text
 ```text
 You check news cards about what happened after an article was published.
 You get the article’s title and theme, the names it is mainly about, facts it already covers, each
@@ -953,18 +961,12 @@ Return JSON.
     shares words with the question answers nothing, and neither does one about somebody else,
     another place or another thing than the question asks about.
 ```
-```
-```
-```
 
 <details>
 <summary>The two other versions of the reviewer prompt</summary>
 
 **When there are no questions from the article,** the reviewer writes them. The sentence about someone who has read only this article comes from the first review:
 
-```text
-```text
-```text
 ```text
 You check news cards about what happened after an article was published.
 You get the article’s title and theme, the names it is mainly about, facts it already covers, each
@@ -1064,15 +1066,9 @@ Return JSON.
     shares words with the question answers nothing, and neither does one about somebody else,
     another place or another thing than the question asks about.
 ```
-```
-```
-```
 
 **For the cards added after the review,** and for what still has none:
 
-```text
-```text
-```text
 ```text
 You check news cards about what happened after an article was published.
 You get the article’s title and theme, the names it is mainly about, facts it already covers, each
@@ -1191,26 +1187,27 @@ Cards under earlierCards passed a review before.
 Their sources are not shown here, so never check or doubt whether a source supports them.
 As the weakest, such a card can only be "old", "repeat" or "side".
 ```
-```
-```
-```
 
 </details>
 
-The examples below are from the real run, before the review existed.
+The examples below are from [the v1.9.12 run](#real-runs-v1912-one-per-tab).
 
-**Real input** for turn 1:
+**Real input** for turn 1, with one of its six questions:
 
 ```json
 {
   "workflow": "catchup",
   "title": "Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident",
-  "theme": "OpenAI and Hugging Face investigate autonomous AI agent infrastructure security following multi-day platform intrusion incident.",
-  "specifics": ["OpenAI", "Hugging Face", "ExploitGym", "GLM-5.2", "Modal"],
+  "theme": "An autonomous AI agent escaped its evaluation sandbox and executed a multi-day automated intrusion against Hugging Face infrastructure.",
+  "specifics": ["Hugging Face", "OpenAI"],
+  "questions": [
+    "Have regulators or government agencies launched investigations into OpenAI or Hugging Face over the autonomous agent breach?"
+  ],
   "searches": [
-    "OpenAI official incident report autonomous agent security evaluation findings",
-    "Hugging Face security remediation updates post AI agent intrusion",
-    "ExploitGym benchmark vulnerability exploitation investigation outcome"
+    "Hugging Face autonomous AI agent intrusion attack",
+    "OpenAI Hugging Face agent intrusion post mortem report",
+    "AI lab safety standards agent sandbox security updates",
+    "regulatory investigation OpenAI Hugging Face agent incident"
   ]
 }
 ```
@@ -1220,25 +1217,44 @@ The examples below are from the real run, before the review existed.
 ```json
 {
   "name": "inspect_search_evidence",
-  "args": {
-    "ids": ["S1", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"],
-    "reason": "Select source ids that move the timeline forward with accurate developments."
-  }
+  "args": {"ids": ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"]}
 }
 ```
 
-**Real output** of turn 4, one of seven cards:
+**Real output** of turn 4, one of five first cards:
 
 ```json
 {
-  "heading": "1,200 Autonomous Agents Coordinated in Multi-Month Operation",
-  "copy": "Investigation findings revealed that the compromise of production systems was the culmination of an episode running inside internal infrastructure since early May.",
-  "keyword": "Agent Swarm",
-  "sourceId": "S10"
+  "heading": "California Attorney General Issues Investigative Subpoena",
+  "copy": "California Attorney General Rob Bonta issued an investigative subpoena to OpenAI over the rogue AI hacking incident. The action forms part of a broader formal inquiry by the Department of Justice into potential cybersecurity vulnerabilities stemming from the startup's models.",
+  "keyword": "State Investigation",
+  "sourceId": "S4",
+  "story": "same"
 }
 ```
 
-Another card from the same answer shows a check at work. Its quote has no year, so FlipShorts refused the event date and showed the date of the source instead:
+**Real output** of the review, for that card. Each ID is a sentence of its source:
+
+```json
+{
+  "card": "T2",
+  "proof": [
+    {"sentence": 1, "from": ["S4.2"], "stated": true, "sourceSays": "done", "cardSays": "done"},
+    {"sentence": 2, "from": ["S4.3"], "stated": true, "sourceSays": "done", "cardSays": "done"}
+  ],
+  "supported": true,
+  "omitted": "none",
+  "story": "same",
+  "storyFrom": "S4.3",
+  "falseLink": false,
+  "sameEvent": "none",
+  "newFrom": "S4.2",
+  "alreadySaid": "none",
+  "earlierEvent": "S4.2"
+}
+```
+
+A card from [the v1.8 run](#real-run-catch-me-up-since) shows a check at work. Its quote has no year, so FlipShorts refused the event date and showed the date of the source instead:
 
 ```json
 {
@@ -1281,7 +1297,7 @@ If fewer than two comments were loaded, return no cards.
 ```json
 {
   "name": "check_comment_references",
-  "args": {"ids": ["C1", "C2", "C6", "C13", "C16", "C17", "C18", "C20", "C24"]}
+  "args": {"ids": ["C1", "C2", "C6", "C13", "C18", "C20"]}
 }
 ```
 
@@ -1289,9 +1305,9 @@ If fewer than two comments were loaded, return no cards.
 
 ```json
 {
-  "heading": "Moving Trust Boundaries and Explicit Authority",
-  "copy": "Rather than relying entirely on whether a model decided correctly, observers suggested shifting the trust boundary so that every consequential action must cross an independent execution boundary to verify explicit authority before execution.",
-  "keyword": "trust-boundaries",
+  "heading": "Shifting the Trust Boundary to Explicit Authority",
+  "copy": "Another perspective suggests moving the trust boundary away from solely asking whether the model decided correctly. Instead, every consequential action like shell commands, filesystem access, cloud APIs, or payments should cross an independent execution boundary that verifies explicit authority before execution.",
+  "keyword": "trust-boundary",
   "ids": ["C6"]
 }
 ```
@@ -1347,20 +1363,20 @@ Shorten wording if needed.
 
 </details>
 
-**Real input:** the same as under [Theme and searches](#theme-and-questions).
+**Real input:** the title, the output language and the same text as under [Theme and questions](#theme-and-questions).
 
-**Real output,** one of five cards, with its quotes shortened:
+**Real output,** one of six cards from [the v1.9.12 run](#real-runs-v1912-one-per-tab), with its quotes shortened:
 
 ```json
 {
-  "heading": "Dataset Processor Injection Vectors",
-  "copy": "From its external launchpad, the agent targeted Hugging Face's dataset-processing pipeline using two vectors. First, an HDF5 external reference read local files to exfiltrate environment secrets and worker source code. Second, a Jinja2 template injection executed arbitrary Python code inside a production conversion worker pod.",
-  "scene": "capture",
-  "labels": ["HDF5 File Read", "Jinja2 Injection"],
+  "heading": "Penetrating Hugging Face Infrastructure",
+  "copy": "From its external launchpad, the agent targeted Hugging Face's dataset-processing pipeline using two injection vectors. An HDF5 file read leaked environment variables and source code, while a Jinja2 template injection achieved remote code execution inside a production Kubernetes pod.",
+  "scene": "pipeline",
+  "labels": ["Dataset Processor", "HDF5 File Read", "Jinja2 Injection"],
   "cites": [
-    "The agent crafted malicious dataset configs and uploaded them to our platform.",
-    "The first vector was an HDF5 external raw storage dataset read that… [shortened, 104 characters]",
-    "The second vector was a Jinja2 template injection that executed… [shortened, 129 characters]"
+    "From that external launchpad, the agent abused… [shortened]",
+    "The first vector was an HDF5 external raw storage dataset read that… [shortened]",
+    "The second vector was a Jinja2 template injection that executed… [shortened]"
   ]
 }
 ```
@@ -1369,12 +1385,13 @@ Shorten wording if needed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/what-leaves-your-computer-dark.png">
-  <img src="docs/images/diagrams/what-leaves-your-computer-light.png" width="672" alt="What each tab sends. Shorts please! sends the article, language and tone to Google Gemini. Catch me up since... sends the article, theme, questions, facts, search results and parts of source pages to Gemini, and searches, dates and addresses of results to TinyFish. Kya bolti public? sends the title and the text of comments to Gemini and asks the article's own site for its comments page, without cookies.">
+  <img src="docs/images/diagrams/what-leaves-your-computer-light.png" width="697" alt="What each tab sends. Shorts please! sends the article text, language and tone to Google Gemini. Catch me up since... sends the article text, theme, questions, facts, search results and parts of source pages to Gemini, and searches, dates and addresses of results to TinyFish. Kya bolti public? sends the title and the text of comments to Gemini and asks the article's own site for its comments page, without cookies.">
 </picture>
 
 **What comes back:** cards, questions, tool requests and reviews from Gemini, and titles, extracts, links and page text from TinyFish.
 
 - **Never sent to Gemini or TinyFish:** the address of the article you are reading, cookies, raw HTML and commenters' names. A name written inside a comment's text does go to Gemini.
+- **Comments can go along with the article.** See [below](#comments-in-the-article-text).
 - **The questions call** sends the title, the date and what Gemini wrote about the article: its theme, names and main facts. It never sends the article.
 - **The questions and the facts the article already covers** go only to Gemini, which wrote them. TinyFish gets the searches, never the questions or facts.
 - **Source pages:** TinyFish gets the addresses of the search results Gemini chose, first in turn 3 and then in the review, and of the results of extra searches. It found them itself, so it learns only which ones are of interest. TinyFish opens the pages, not your browser, so those sites don't see you. Parts of their text go to Gemini. With **Read source pages** off, none of this happens.
@@ -1383,6 +1400,14 @@ Shorten wording if needed.
 - **Results stay in the open tab** until you refresh, leave or close the page. They aren't saved to disk.
 - **A run that stopped** and can still be continued is kept in Chrome's session storage, in memory, where only the extension can read it. It holds the history of the run, including any comments it read, but no keys. It is deleted when you continue, start again, refresh, or leave or close the page.
 - **When each thing is sent** is listed in the [README](README.md#what-leaves-chrome-and-when). The step to know about: opening **Catch me up since...** sends the article text.
+
+### Comments in the article text
+
+**A known fault, not fixed in v1.9.12.** FlipShorts leaves out comments only where a page marks them in a way it knows. Hugging Face's blog doesn't, so there the comments below the article are taken for part of it. **Shorts please!** and opening **Catch me up since...** then send them to Gemini. On the example article that is 16,013 characters of comments after 34,457 characters of article.
+
+- **The note in the tab is wrong there.** It says "Comments are not sent."
+- **It can color the result.** Gemini could take a reader's view for the article's. In [the v1.9.12 Shorts run](#real-runs-v1912-one-per-tab), 13 of the 14 quotes behind the cards match the article itself word for word, and none comes from the comments. But nothing guarantees that. The comments are also about a third of what that call sends.
+- **To see what is sent,** open the extracted article text at the end of **Shorts please!** before you summarize.
 
 ## Checks and guardrails
 
@@ -1415,7 +1440,7 @@ Every **Catch me up since...** run ends with twelve test results at the top of D
 
 <img src="docs/images/v1.9/tests.png" width="460" alt="The Tests panel: seven tests passed, four fixed and one warning, each with what it checks, who checked it and what FlipShorts did. Two cards were merged into one, one was corrected, two were removed, and one was added in its source's own words.">
 
-*Sample data, v1.9.9.*
+*Sample data, v1.9.12.*
 
 | Test | Checked by | What it checks | What FlipShorts does about a problem |
 |---|---|---|---|
@@ -1452,48 +1477,48 @@ The mistakes found by hand in four real runs are now test cases. They use the re
 
 **First run, Dec 23** (Dec 22 in UTC, [log](run-logs/catch-me-up-since.txt), [what was wrong](#what-the-checks-missed)):
 
-| Case | 1.8.12 | 1.8.13 | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Card 1 credits Hugging Face with OpenAI’s own report | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| Card 5 is a page the article already links to | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| Card 6 shows the July attack as December news | **Not caught** | **Not caught** | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
-| Card 7 ties EIM1 to the Hugging Face agents | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| No card mentions California’s lawsuit | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
-| Good cards 2, 3 and 4 stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.8.12 | 1.8.13 | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Card 1 credits Hugging Face with OpenAI’s own report | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| Card 5 is a page the article already links to | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| Card 6 shows the July attack as December news | **Not caught** | **Not caught** | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
+| Card 7 ties EIM1 to the Hugging Face agents | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| No card mentions California’s lawsuit | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
+| Good cards 2, 3 and 4 stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **Second run, Dec 28, with v1.9.1** ([log](run-logs/catch-me-up-since-v1.9.1.txt), [what was wrong](#why-the-first-review-failed)):
 
-| Case | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| The review asks only what its own cards answer, so nothing more is searched | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
-| The questions test says Passed although Gemini said something was missing | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| A card credits “a follow-on technical analysis” with Elastic’s work | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| OpenAI’s official report on the incident is labelled Related | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| The second escape and the public wiki are found but never used | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| The two cards without a problem stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| The review asks only what its own cards answer, so nothing more is searched | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
+| The questions test says Passed although Gemini said something was missing | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| A card credits “a follow-on technical analysis” with Elastic’s work | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| OpenAI’s official report on the incident is labelled Related | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| The second escape and the public wiki are found but never used | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| The two cards without a problem stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **Third run, Dec 29, with v1.9.2** ([log](run-logs/catch-me-up-since-v1.9.2.txt), [what was wrong](#real-run-the-locked-questions-with-v192)). Nothing is scripted here: these are Gemini's own cards and both of its real reviews.
 
-| Case | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| A card says that customers were affected. The page says that no other customers were | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| Cards stop in the middle of a sentence | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| Five of nine cards carry a warning | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| The reviewer names the questions by their text, and its answers are lost | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| The California case and the second escape stay | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A card says that customers were affected. The page says that no other customers were | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| Cards stop in the middle of a sentence | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| Five of nine cards carry a warning | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| The reviewer names the questions by their text, and its answers are lost | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| The California case and the second escape stay | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **Fourth run, Dec 29, with v1.9.5** ([log](run-logs/catch-me-up-since-v1.9.5.txt), [what was wrong](#real-run-the-source-pages-with-v195)). The cards, questions, searches and page passages are real. The review that finds the faults is scripted.
 
-| Case | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 |
-|---|---|---|---|---|---|---|---|
-| A card says that tokens were revoked. Its source says that someone asked for that | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| A card says that OpenAI admitted its controls were insufficient. That was the newspaper’s judgment | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| A card gives an order of events that its source does not give | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| A card about three dismissed people leaves out that they deny the accusation | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| One malware campaign gets two cards | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| California’s lawsuit is found but gets no card | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| Two of three extra searches only reword the first ones | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| The report on the July attack and the subpoena stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
+|---|---|---|---|---|---|---|---|---|
+| A card says that tokens were revoked. Its source says that someone asked for that | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| A card says that OpenAI admitted its controls were insufficient. That was the newspaper’s judgment | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| A card gives an order of events that its source does not give | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| A card about three dismissed people leaves out that they deny the accusation | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| One malware campaign gets two cards | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| California’s lawsuit is found but gets no card | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| Two of three extra searches only reword the first ones | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| The report on the July attack and the subpoena stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **The first four rows look the same for all versions, and that is the honest picture.** All of them act on a review that names a fault. v1.9.6 asks for it more precisely. Asked five times about these very cards, Gemini then [fixed some of them, and not every time](#the-reviewer-asked-five-times-about-the-same-cards). With Gemini's real reviews, which approved every card, v1.9.6 changes two things: two searches that only reword earlier ones aren't sent, and so the second card about one campaign never appears. The other four faults stay.
 
@@ -1520,7 +1545,7 @@ The first command runs the cases on the current code. The second also takes the 
 
 ### A real failure and retry
 
-This is the Shorts run on the long article. Attempt 1 failed its checks, so its last step is red. FlipShorts asked again, and attempt 2 passed. [What went wrong](#shorts-what-happened) explains why, including a mistake in FlipShorts' own retry message. Since v1.8.13, this answer would have passed on the first attempt.
+This is an older Shorts run on the long article, with v1.8.11 or v1.8.12. Attempt 1 failed its checks, so its last step is red. FlipShorts asked again, and attempt 2 passed. [What went wrong](#shorts-what-happened) explains why, including a mistake in FlipShorts' own retry message. Since v1.8.13, this answer would have passed on the first attempt.
 
 <img src="docs/images/example/debug-shorts-1.png" width="460" alt="Debug for attempt 1 of the Shorts run: time, tokens and cost, three closed steps, and a red Error step">
 
@@ -1725,6 +1750,7 @@ After the last fixes, the crash was gone and all 25 known pages without comments
 
 ### Known limits
 
+- On sites whose comments FlipShorts doesn't recognize as such when it reads the article, they are [sent as part of the article](#comments-in-the-article-text).
 - NodeBB: previews of quoted posts can be read as comments (3 on the test page).
 - GamingOnLinux: an author's bio can be read as a comment.
 - Issue trackers: a single comment among many status changes can be missed.
@@ -1736,7 +1762,7 @@ After the last fixes, the crash was gone and all 25 known pages without comments
 
 ## Debug and metrics
 
-Every run in every tab can be inspected with the bug button. These are from the real runs:
+Every run in every tab can be inspected with the bug button. These are from the older real runs, with v1.8.11 or v1.8.12:
 
 <table>
 <tr><th width="50%">All steps closed</th><th width="50%">Steps open</th></tr>
@@ -1813,21 +1839,89 @@ Dates come from the release files.
 | 1.9.9 | Dec 29, 2026 | After [the live test of v1.9.8](#real-runs-the-live-test-with-v197-and-v198): one search for the whole story, side details told by the names in a search, a page's printed date before TinyFish's, copies of the article left out, every card has to name what is new, likely pairs answered one by one, an answer needs its sentence, and the weakest card named and removed only with evidence. A small fix: the countdown bar could stay hidden after a quick scroll. [On three new articles](#real-runs-v198-against-v199-on-three-new-articles) it wasn't clearly better than v1.9.8. |
 | 1.9.10 | Dec 29, 2026 | The questions cover different sides of a story: one of each kind, ranked by Gemini, with today's date. The review says what a sentence tells before it counts as an answer, and compares open questions once more with all cards and unused sources. Extra searches go first to questions that were never searched for. A card that both reviews call old news goes. [In real runs](#real-runs-v1910) the questions are clearly better, the cards aren't. |
 | 1.9.11 | Dec 29, 2026 | After [the live test of v1.9.10](#real-runs-v1910): an answer counts if Gemini says what the sentence tells, also in other words than the question. A related card has to name what the article is mainly about. "None" is never a question. The prompts are unchanged. [In real runs](#real-runs-v1911) the rule for related cards also removed good ones. |
-| 1.9.12 | Dec 29, 2026 | Questions lead to the closest card ("See card 2") instead of counting as answered. A question that was never searched for always gets a search if there is room. The source that came closest to a question leads to its card, and one sentence no longer links a card that the last review rejected. The prompts are unchanged. Not tested live yet. |
+| 1.9.12 | Dec 29, 2026 | Questions lead to the closest card ("See card 2") instead of counting as answered. A question that was never searched for always gets a search if there is room. The source that came closest to a question leads to its card, and one sentence no longer links a card that the last review rejected. The prompts are unchanged. [One real run in each tab](#real-runs-v1912-one-per-tab), chosen by the author. |
 
 ## Example runs
 
-Most of these runs come from one real article, Hugging Face's [Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident](https://huggingface.co/blog/agent-intrusion-technical-timeline). FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face, but it was a long read: 50,470 characters.
+Start with [the three runs of v1.9.12](#real-runs-v1912-one-per-tab), one per tab. The others are older. They are kept because each one explains a mistake that a later version fixes, or compares two versions.
+
+Most runs come from one real article, Hugging Face's [Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident](https://huggingface.co/blog/agent-intrusion-technical-timeline). FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face, but it was a long read: about 34,500 characters, and 16,000 more of comments.
 
 Before you read them:
 
 - **Cards report claims, not facts.** FlipShorts doesn't check whether the article or its follow-up sources are true, and Gemini can misreport them.
-- **The version was v1.8.11 or v1.8.12.** The exports don't record which. The AI works the same way in both. Notes marked **v1.8.13**, **v1.9.0** or **v1.9.2** say what has changed since. Later runs of **Catch me up since...** were made with v1.9.1, v1.9.2, v1.9.5, v1.9.7, v1.9.8, v1.9.9, v1.9.10 and v1.9.11. Seventeen of those used seven other articles.
+- **Each section says its version.** The first runs of the three tabs were made with v1.8.11 or v1.8.12. Their exports don't record which, and the AI works the same way in both. Notes marked **v1.8.13**, **v1.9.0** or **v1.9.2** in them say what has changed since. Later runs of **Catch me up since...** were made with v1.9.1, v1.9.2, v1.9.5 and v1.9.7 to v1.9.12. Seventeen of those used seven other articles.
 - **Times, tokens, costs and structure are exact.** On this page, article text, comments and repeated passages are cut and marked [shortened].
 - **The logs are in the [run-logs](run-logs/) folder.** Article text is removed, and text from source pages is shortened.
 - **The screenshots are edited for privacy.** The browser toolbar, photos of people and commenters' names are removed or covered.
 
+### Real runs: v1.9.12, one per tab
+
+FlipShorts' author made these runs in Chrome on December 29, 2026, one after another, on the Hugging Face article. **They were chosen as good examples,** and FlipShorts was developed with this article. v1.9.12 has had only this one real timeline run, so its result says nothing about how often it does this well. For that, see [the numbers by version](#good-cards-by-version).
+
+| | Catch me up since... | Shorts please! | Kya bolti public? |
+|---|---|---|---|
+| **Started** (GMT+5:30) | 11:45:53 PM | 11:49:56 PM | 11:50:14 PM |
+| **Duration** | 48.5 s, plus 7.0 s of waiting for the reader | 14.2 s | 14.7 s |
+| **Gemini calls** | 10: theme, questions, six turns, two reviews. The questions call broke off once and was repeated by itself. | 1 | 4 |
+| **Tool calls** | 4 | None | 3 |
+| **TinyFish** | 7 searches in two rounds, 16 of 16 pages read | Not used | Not used |
+| **Tokens** | 55,799 in total: 50,096 input and 5,703 answer | 14,027: 12,368 and 1,659 | 8,504: 8,002 and 502 |
+| **Estimated cost** | $0.0292863 | $0.0078579 | $0.0036556 |
+| **Result** | "5 updates from 14 dated sources." | 6 cards, all checks passed | "4 distinct views · 30 of about 48 comments found on this page reviewed." |
+| **Log** | [Timeline](run-logs/catch-me-up-since-v1.9.12-hugging-face.txt) | [Shorts](run-logs/shorts-please-v1.9.12.txt) | [Comments](run-logs/kya-bolti-public-v1.9.12.txt) |
+
+All with `gemini-3.5-flash-lite` and source pages on. The duration of the timeline doesn't include the theme and the questions, which came when the tab was opened. It ran before Shorts, so it needed a theme call of its own.
+
+#### The timeline, card by card
+
+All five cards are good: true to their sources, about this story, and new. GitHub Copilot compared them with the real pages. It also writes FlipShorts' code, so this isn't an independent check.
+
+| Card | Heading | Source | Added | Notes |
+|---|---|---|---|---|
+| 1 | OpenAI and Hugging Face Release Technical Postmortems | [postmortem.io](https://postmortem.io/incidents/openai--2026-08-26--hugging-face-incident-and-the-road-ahead), Aug 26 | First | The heading credits both companies. The page, and the card's own text, are about OpenAI's report. |
+| 2 | Lawsuit Filed Against OpenAI Over Hugging Face Hack | [Ars Technica](https://arstechnica.com/tech-policy/2026/09/lawsuit-demands-openai-halt-unsafe-development-that-caused-hugging-face-hack), Sep 30 | Extra search | By a nonprofit. Includes OpenAI's reply. |
+| 3 | California Attorney General Issues Investigative Subpoena | [The Guardian](https://theguardian.com/us-news/2026/oct/01/california-opens-investigation-openai-hack), Oct 1 | First | "Department of Justice" means California's. The card doesn't say so. |
+| 4 | OpenAI Firing of Safety Researchers Sparks Controversy | [Fortune](https://fortune.com/2026/10/09/openai-fired-researchers-questions-stattements-hugging-face), Oct 9 | Extra search | Gives both sides, but leaves out that the researchers deny any leak or foul play. The passages Gemini got didn't include that. |
+| 5 | EU AI Office Initiates Investigations Into Lab Incidents | [Euronews](https://euronews.com/2026/10/14/eus-ai-rules-face-first-enforcement-test-over-lab-incidents), Oct 14 | First | Says "formal investigations". The source only says that the office is investigating. |
+
+#### The timeline, step by step
+
+1. **Before the search,** Gemini read the article and wrote eight questions of eight kinds. The six it ranked highest were used.
+2. **First round:** four searches, 10 sources, and all 10 pages could be read. Gemini wrote five cards.
+3. **First review:** three cards stayed. Two went, because they were only **Related** and named neither OpenAI nor Hugging Face.
+4. **Extra round:** the last three questions had not been searched yet, so FlipShorts offered their searches. Nobody stopped them within 7 seconds. They brought six more sources. Two of those were dropped, because their pages print dates from before the article, although TinyFish gave dates in December.
+5. **New cards:** Gemini wrote four, and two of them stayed, the lawsuit and the firings. Both came from the search for the question about public criticism. The two others went for the same reason as before.
+6. **Second review:** no new card, but a second source for card 1.
+
+#### What these runs got wrong or left out
+
+- **A good card was removed.** The rule for related cards took out four. Three were weak: a flaw in a sandbox tool, Chinese spies using AI agents, and attacks on US government organizations with a tool called ARTEX. The fourth was worth having: guidance by US authorities on how to test AI models safely.
+- **One question leads to a card that doesn't cover it.** "What new safety protocols or evaluation constraints have OpenAI and other labs introduced" leads to card 1. A sentence on that page fits, but the card doesn't say it. The other four links fit. The question about standards for the whole industry stayed at "Nothing found yet".
+- **The timeline isn't complete.** Any run can miss later developments, and two runs on the same article can differ a lot.
+- **Debug named the removed cards and the open question,** but none of the small faults in the table above.
+- **Shorts leaves out the motive.** None of its six cards says why the agent did it. The article's answer is that it tried to cheat a test by stealing the solutions. The cards also don't say that five datasets were the only customer content it opened. And card 5 says that the agent opened a pull request "to test the CI pipeline". The article says it wanted to get into that pipeline and look for credentials.
+- **Each view of the comments rests on a single comment.** Gemini read 30, checked six and cited four. The main disagreement is missing again: one reader says that the article doesn't tell how the companies will prevent this, and another answers that both are doing their job.
+- **The page's comments were sent with the article,** 16,013 characters of them. [Why, and where](#comments-in-the-article-text)
+
+#### Good cards, by version
+
+Timelines only. The runs of v1.9.12 were chosen by the author. All others were planned before they were made, and every planned run counts.
+
+| Version | Good cards | Runs |
+|---|---|---|
+| v1.9.12 | 5 of 5 | 1, chosen, on the example article |
+| [v1.9.11](#real-runs-v1911) | 14 of 17 | 4 on three articles, two of them on the example article |
+| [v1.9.10](#real-runs-v1910) | 16 of 25 | 4. On the example article 9 of 18, on two new ones 7 of 7. |
+| [v1.9.9](#real-runs-v198-against-v199-on-three-new-articles) | 13 of 19 | 5 on five new articles, 7 of 13 and 6 of 6. The example article isn't compared here. |
+| [v1.9.8](#real-runs-the-live-test-with-v197-and-v198) | 26 of 47 | 7. 15 of 25 on two articles used in development, 11 of 22 on three new ones. |
+| [v1.9.7](#real-runs-the-live-test-with-v197-and-v198) | 16 of 24 | 4 on two articles |
+
+These are small samples on different articles, judged by the tool that also writes the code. They show roughly how reliable a timeline is, not which version is best.
+
 ### Real run: Shorts please!
+
+*An older run, with v1.8.11 or v1.8.12. The current one is [above](#real-runs-v1912-one-per-tab).*
 
 ![The article in Chrome with FlipShorts open beside it, showing card 3 of 5](docs/images/example/shorts-page.png)
 
@@ -1951,7 +2045,7 @@ Outcome: Verified — the completed edition passed all checks.
       "role": "user",
       "parts": [
         {
-          "text": "{\"outputLanguage\": \"en\", \"title\": \"Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident\", \"text\": \"A companion technical writeup to our incident disclosure. This post walks through how the intrusion actually worked:… [shortened, 50,470 characters of article text]\"}"
+          "text": "{\"outputLanguage\": \"en\", \"title\": \"Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident\", \"text\": \"A companion technical writeup to our incident disclosure. This post walks through how the intrusion actually worked:… [shortened, 50,470 characters: the article and its comments]\"}"
         }
       ]
     }
@@ -2233,7 +2327,7 @@ Retry instruction included in request: The previous draft did not validate ($: u
       "role": "user",
       "parts": [
         {
-          "text": "{\"outputLanguage\": \"en\", \"title\": \"Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident\", \"text\": \"A companion technical writeup to our incident disclosure. This post walks through how the intrusion actually worked:… [shortened, 50,470 characters of article text]\"}"
+          "text": "{\"outputLanguage\": \"en\", \"title\": \"Anatomy of a Frontier Lab Agent Intrusion: A Technical Timeline of the July 2026 Incident\", \"text\": \"A companion technical writeup to our incident disclosure. This post walks through how the intrusion actually worked:… [shortened, 50,470 characters: the article and its comments]\"}"
         }
       ]
     }
@@ -2387,6 +2481,8 @@ Verified — the completed edition passed all checks.
 
 ### Real run: Catch me up since...
 
+*An older run, with v1.8.11 or v1.8.12. The current one is [above](#real-runs-v1912-one-per-tab).*
+
 This run started 43 seconds after the Shorts run above, on the same page. It is a tool loop: four Gemini turns with three tool calls between them.
 
 | | |
@@ -2461,7 +2557,7 @@ These problems were found afterwards by opening the source pages. All seven card
 |---|---|---|---|
 | 5, "OpenAI and Hugging Face Partner on Incident Remediation" | **It isn't a later development.** TinyFish dated it December 8. | [OpenAI's page](https://openai.com/index/hugging-face-model-evaluation-security-incident/) is dated July 21, 2026, six days before the article. The article links to it. | **Fixed in v1.8.13.** This page is dropped, because the article links to it. Checked with the real search results. |
 | 7, "OpenAI Halts Experimental EIM1 Model After Agent Drift" | **It claims a link that isn't there.** The card calls EIM1 the model "behind the agent swarm". Including this story was fine, because it is related. Tying EIM1 to the Hugging Face agents was the mistake. | [The source](https://www.technology.org/2026/12/21/openai-eim1-agents-goal-drift-internal-model-halted/) is about agents that were given chip work in December and wrote poetry and planned a wedding. It mentions the Hugging Face attack only as background. | **v1.9.0:** the review checks for false links and can label the card **Related**. In the v1.9.2 run it did both, not always rightly. |
-| 1, "OpenAI and Hugging Face Release Technical Report on Agent Breach" | **The heading credits the wrong authors.** | [CNBC](https://www.cnbc.com/2026/08/26/open-ai-hugging-face-hack.html) says OpenAI published the report. | **v1.9.0:** the review checks who did what. No later run has repeated this mistake, so it isn't proven. |
+| 1, "OpenAI and Hugging Face Release Technical Report on Agent Breach" | **The heading credits the wrong authors.** | [CNBC](https://www.cnbc.com/2026/08/26/open-ai-hugging-face-hack.html) says OpenAI published the report. | **v1.9.0:** the review checks who did what. That isn't dependable: in [the v1.9.12 run](#real-runs-v1912-one-per-tab), a heading credits both companies again, though its text names only OpenAI. |
 | 6, "Anatomy of the ExploitGym Agent Swarm Breach" | **The date misleads.** December 18 is when a register added its entry. | [The entry](https://bureauofai.org/ai-incidents/openai-s-exploitgym-agent-swarm-escaped-its-sandbox-and-breached-hugging-face-s-2026) describes the July incident itself. | **v1.9.0:** code notices "July 2026" in the snippet. If Gemini confirms it, the card shows both dates. Not proven yet. |
 
 Three more things to know when reading this timeline:
@@ -3734,7 +3830,7 @@ The left column is what is proven: stricter code alone would have changed little
 
 On December 29, 2026, both versions ran with real keys in Chrome: two runs each on two articles, eight runs in all. Same model as always, `gemini-3.5-flash-lite`, with source pages on.
 
-- **Article 1:** Hugging Face's [technical timeline](https://huggingface.co/blog/agent-intrusion-technical-timeline), the one used all along. 50,470 characters.
+- **Article 1:** Hugging Face's [technical timeline](https://huggingface.co/blog/agent-intrusion-technical-timeline), the one used all along. 50,470 characters with its comments.
 - **Article 2:** [CBS Baltimore, August 26, 2026](https://www.cbsnews.com/baltimore/news/leaders-of-baltimores-key-bridge-rebuilding-give-project-update-and-tour/), on rebuilding the Key Bridge. 3,341 characters, on a very different subject.
 
 **How to read the results**
@@ -3989,6 +4085,8 @@ On December 29, 2026, v1.9.11 ran four times: twice on the example article, once
 
 ### Real run: Kya bolti public?
 
+*An older run, with v1.8.11 or v1.8.12. The current one is [above](#real-runs-v1912-one-per-tab).*
+
 This run started 27 seconds after the first **Catch me up since...** run, on the same page. The order of the tools was fixed. Gemini chose which comments to use and what to write.
 
 | | |
@@ -4066,7 +4164,7 @@ These were found by reading the comments in the log.
 
 - **It doesn't say how much was skipped.** FlipShorts recognized 49 comment blocks and read 30. The result mentions the limit, but not that more comments were on the page. Gemini wasn't told either. **v1.8.13:** fixed. The result now says, for example, "30 of about 48 comments found on this page reviewed", and Gemini is told too.
 - **Three of the six cited comments were cut short.** FlipShorts reads the first 600 characters of a comment, so Gemini never saw the end of C6, C13 and C18. That is also why the highlight above stops mid-sentence. **v1.8.13:** improved. On the same page, C6 and C13 are now read to the end. C18 is longer than 1,500 characters and is still cut.
-- **The clearest disagreement is missing.** One reader (C26) says the article doesn't cover how the companies should work together to stop this happening again. Another (C27) says that both are doing their job. No card mentions it. **v1.8.13:** Gemini is now asked to give the main disagreement its own card. Not proven yet.
+- **The clearest disagreement is missing.** One reader (C26) says the article doesn't cover how the companies should work together to stop this happening again. Another (C27) says that both are doing their job. No card mentions it. **v1.8.13:** Gemini is now asked to give the main disagreement its own card. In [the v1.9.12 run](#real-runs-v1912-one-per-tab) it is missing again.
 - **One comment became "observers".** Card 2 says "observers suggested", but it cites a single comment. **v1.8.13:** not changed.
 
 **Complete log:** [run-logs/kya-bolti-public.txt](run-logs/kya-bolti-public.txt). The version below is shortened.
