@@ -1,8 +1,7 @@
-import { createApproval } from './approval.js';
 import { testResults, testsText } from './checks.js';
 import { add, seconds, showMessage, showStart } from './messages.js';
 import { createNote } from './notes.js';
-import { createSearchEditor } from './search-editor.js';
+import { createQuestions } from './questions.js';
 import { addUsage, createSteps, legend, notesOff, runText } from './steps.js';
 import { createTests } from './tests-view.js';
 import { publicSource } from './tinysearch.js';
@@ -68,13 +67,10 @@ export function renderWorkflow(target, kind, result, highlight) {
     const title = add(item, 'h2', card.heading);
     title.tabIndex = -1;
     title.dir = 'auto';
-    const copy = add(item, 'p', card.copy);
+    // A quoted card holds nothing but the source's title and one of its sentences.
+    const copy = add(card.quoted ? add(item, 'blockquote', '', 'source-quote') : item, 'p', card.quoted ? `“${card.copy}”` : card.copy);
     copy.dir = 'auto';
-    if (card.problem) {
-      showMessage(add(item, 'p'), 'notice', { claims: 'Gemini could not match every claim here to the source. Check the source first.',
-        story: 'The source does not say how this connects to the article.', quote: 'Gemini could not back this card with a real quote from the source. Check the source first.',
-        cut: 'This card relies on a sentence that the search result cuts off. Check the source first.' }[card.problem]);
-    }
+    if (card.quoted) add(item, 'p', 'In the source’s own words', 'hint source-quote-note');
     if (timeline) {
       const source = publicSource(card.url);
       if (source) {
@@ -108,9 +104,9 @@ export function renderWorkflow(target, kind, result, highlight) {
 const descriptions = {
   catchup: {
     title: 'What happened next?',
-    help: 'Gemini reads this article and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for the first ones. Gemini writes a timeline from the dated results, and a separate review checks it and says which questions are answered.',
+    help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for the first ones. Gemini writes a timeline from the dated results, and a separate review checks it and says which questions are answered.',
     action: 'Search with TinyFish',
-    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. Comments are not sent. TinyFish gets only searches and dates, when you select Search. If questions are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
+    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Comments are not sent. TinyFish gets only searches and dates, when you select Search. If questions are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
   },
   comments: {
     title: 'What are readers saying?',
@@ -206,7 +202,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   // Try again belongs to the searches that ran. Once the reader changes one, only a new run fits.
   function offer(view) {
     if (!view.retry || view.cancelRun || replay?.view === view) return;
-    const same = !view.editor || sentSearches(view) === view.retry.searches;
+    const same = !view.editor || view.editor.signature === view.retry.searches;
     if (view.offered === same) return;
     view.offered = same;
     view.status.querySelector('.try-again')?.remove();
@@ -216,7 +212,6 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     add(box, 'span', same ? `Try again continues from the step that failed and keeps ${view.editor ? 'what was already found' : 'the comments already read'}. ${again} starts over.`
       : `You changed a search, so only a new run is possible. ${again} starts over.`);
   }
-  const sentSearches = (view) => view.editor.values.filter(Boolean).join('\n');
   function tryAgain(view) {
     if (!view.retry) return;
     if (port) {
@@ -381,16 +376,30 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const head = add(panel, 'header', '', 'workflow-head');
     add(head, 'p', kind === 'catchup' ? 'FOLLOW-UP / PUBLIC SOURCES' : 'DISCUSSION / THIS PAGE', 'eyebrow');
     add(head, 'h1', labels.title);
-    add(head, 'p', labels.help, 'hint');
+    const intro = add(head, 'p', labels.help, 'hint');
     let editor;
     if (kind === 'catchup') {
       dateNote = add(head, 'p', 'Finding the original publication date…', 'hint');
       dateNote.id = 'catchup-original-date';
-      editor = createSearchEditor(panel, { describedBy: `${dateNote.id} ${kind}-status`, retry: () => suggest(true), jump: (id) => {
+    }
+    const status = document.createElement('p');
+    status.className = 'workflow-status';
+    status.id = `${kind}-status`;
+    status.setAttribute('role', 'status');
+    const brief = document.createElement('p');
+    brief.className = 'workflow-brief';
+    brief.id = `${kind}-brief`;
+    brief.setAttribute('role', 'status');
+    brief.hidden = true;
+    if (kind === 'catchup') {
+      // The result comes first, right below the date.
+      panel.append(status, brief);
+      editor = createQuestions(panel, { describedBy: `${dateNote.id} ${kind}-status`, retry: () => suggest(true), jump: (id) => {
         const card = views.catchup.results.querySelector(`[data-card="${CSS.escape(id)}"]`);
         card?.querySelector('h2').focus({ preventScroll: true });
         card?.scrollIntoView({ block: 'nearest' });
-      } });
+      }, approve: resume, skip: () => views.catchup.waiting?.unused ? resume([], 'skipped') : decline(),
+      watching: () => selected === 'catchup' && !debugView.open && document.visibilityState === 'visible' && get('inline-settings').hidden });
     }
     const controls = add(panel, 'div', '', 'workflow-controls');
     const saved = add(controls, 'div', '', 'page-result-status');
@@ -402,6 +411,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const start = button(controls, labels.action, (event) => {
       if (event.isTrusted) run(kind);
     }, 'primary');
+    start.id = `${kind}-start`;
     const cancel = button(controls, 'Cancel', () => views[kind].cancelRun?.());
     cancel.hidden = true;
     const settings = button(controls, 'Settings', openSettings);
@@ -409,16 +419,9 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     settings.setAttribute('aria-controls', 'inline-settings');
     const playButton = button(controls, 'Replay recorded workflow', () => play(views[kind]));
     playButton.hidden = true;
-    showMessage(add(panel, 'p'), 'info', labels.disclosure);
-    const status = add(panel, 'p', '', 'workflow-status');
-    status.id = `${kind}-status`;
-    status.setAttribute('role', 'status');
-    const brief = add(panel, 'p', '', 'workflow-brief');
-    brief.id = `${kind}-brief`;
-    brief.setAttribute('role', 'status');
-    brief.hidden = true;
-    const approval = kind === 'catchup' ? createApproval(panel, { approve: resume, skip: () => views.catchup.waiting?.unused ? resume([], 'skipped') : decline(),
-      watching: () => selected === 'catchup' && !debugView.open && document.visibilityState === 'visible' && get('inline-settings').hidden }) : undefined;
+    const disclosure = add(panel, 'p');
+    showMessage(disclosure, 'info', labels.disclosure);
+    if (kind === 'comments') panel.append(status, brief);
     if (editor) editor.box.addEventListener('change', () => { start.disabled = !editor.values.some(Boolean) || Boolean(views[kind]?.cancelRun); if (views[kind]) offer(views[kind]); });
     const reading = {};
     let preview;
@@ -440,8 +443,19 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       preview.setAttribute('aria-label', 'Streaming unverified draft JSON');
     }
     preview.hidden = true;
+    const checking = kind === 'catchup' ? add(panel, 'p', 'Checking these cards…', 'cards-checking') : undefined;
+    if (checking) checking.hidden = true;
     const results = add(panel, 'div', '', 'workflow-results');
     const note = createNote(panel);
+    if (kind === 'catchup') {
+      const more = add(panel, 'details', '', 'workflow-activity workflow-more');
+      more.hidden = true;
+      add(more, 'summary', 'About this timeline');
+      const basis = add(more, 'p', '', 'hint workflow-basis');
+      // The slim countdown bar sticks to the end of the panel.
+      panel.append(panel.querySelector('.approval-slim'));
+      Object.assign(reading, { head, intro, more, basis, disclosure, controls, settings, checking });
+    }
     const debugGroup = document.createElement('section');
     const tests = kind === 'catchup' ? createTests(debugGroup) : undefined;
     const about = (text) => showMessage(add(debugGroup, 'p'), 'info', text);
@@ -456,11 +470,52 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     legend(debugGroup);
     const trace = createSteps(debugGroup);
     views[kind] = { ...reading, kind, start, cancel, saved, restored, editor, play: playButton, status, brief, preview, results, debug: debugGroup,
-      debugStatus, debugTime, debugNotes, debugReplay, trace, note, tests, approval, notes: [], sentSearches: [] };
+      debugStatus, debugTime, debugNotes, debugReplay, trace, note, tests, notes: [], sentSearches: [] };
     if (editor) start.disabled = true;
   }
+  // What the reader needs changes with the run. Before it: what this is, the questions and what gets sent. Afterwards the timeline comes
+  // first, and everything else waits, folded, at the end. Nodes are moved rather than reordered with CSS, so the keyboard follows.
+  function arrange(phase) {
+    const view = views.catchup, { editor, more } = view;
+    const focused = document.activeElement;
+    const after = phase !== 'before';
+    if (after) {
+      editor.bar.append(view.controls);
+      more.append(view.saved, view.intro, editor.theme, editor.origin, ...(phase === 'done' ? [view.activity] : []), view.play, view.disclosure);
+      if (phase === 'running') editor.box.after(view.activity);
+    } else {
+      view.head.querySelector('h1').after(view.intro);
+      editor.body.prepend(editor.body.firstElementChild, editor.theme, editor.origin);
+      editor.body.append(view.controls, view.disclosure);
+      view.controls.append(view.play);
+      editor.box.after(view.activity);
+    }
+    view.settings.hidden = after;
+    more.hidden = !after;
+    if (focused !== document.activeElement && focused?.isConnected) focused.focus({ preventScroll: true });
+  }
+  // Changes something above the cards without moving the card that is being read.
+  function steady(view, change) {
+    const body = get('reader-body'), edge = body.getBoundingClientRect().top;
+    const find = (id) => [...view.results.querySelectorAll('[data-card]')].find((card) => card.dataset.card === id);
+    const reading = debugView.open || selected !== view.kind || body.scrollTop < 1 ? []
+      : [...view.results.querySelectorAll('[data-card]')].filter((card) => card.getBoundingClientRect().bottom > edge + 24 && card.getBoundingClientRect().top < innerHeight)
+        .map((card) => [card.dataset.card, card.getBoundingClientRect().top]);
+    change();
+    const settle = () => {
+      const [id, from] = reading.find(([other]) => find(other)) ?? [];
+      const card = id && find(id);
+      if (card) body.scrollTop += card.getBoundingClientRect().top - from;
+    };
+    settle();
+    // Chrome may correct the position too, a frame later.
+    if (reading.length) requestAnimationFrame(settle);
+  }
+  arrange('before');
   // Gemini reads the article once per page, when this tab first opens. Shorts already read it if it finished here.
   let known;
+  // The theme, the names and the facts the article covers. They outlast a failed request for the questions.
+  let about;
   let asking;
   let themeEvents = [];
   const untouched = () => !port && !views.catchup.final;
@@ -480,27 +535,31 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       Object.assign(views.catchup.info, { duration: themeEvents.at(-1)?.ms ?? 0, outcome: 'No search has run yet. These are the steps that suggested the searches.' });
     }
   }
+  const nothingKnown = () => ({ theme: '', specifics: [], ...about, searches: [] });
   function suggest(again = false) {
     const view = views.catchup;
     if (!view || selected !== 'catchup' || asking || !article()) return;
     if (!again && (known?.from === 'gemini' || known?.from === 'shorts' || known?.skip === 'private' || known?.skip === 'date')) return;
-    const found = shorts.followUp();
-    if (found?.theme && found.searches.length) {
-      begin({ notes: true });
-      plugin('Theme reused from Shorts', { theme: found.theme, specifics: found.specifics, questions: found.questions,
-        alreadyInArticle: found.covered, ...(found.coveredRejected.length ? { pointsRejected: found.coveredRejected } : {}), geminiCalled: false });
-      settle(found, 'shorts');
-      return;
-    }
-    if (known?.from === 'guess' && !again) return;
-    if (shorts.running()) {
-      view.editor.wait('Shorts please! is reading this article. Its searches will appear here when it finishes…');
+    // The article is read once per page. After that, only the small request for the questions is made, here or when asking again.
+    const found = about ? undefined : shorts.followUp();
+    if (known?.from === 'guess' && !again && !found?.theme) return;
+    if (!about && !found?.theme && shorts.running()) {
+      view.editor.wait('Shorts please! is reading this article. The questions will appear here when it finishes…');
       return;
     }
     const { source, documentId } = article();
-    if (found) plugin('Shorts searches not usable', { rejected: found.rejected, theme: found.theme || null });
-    const reading = 'Gemini is reading the article to work out what to look for…';
-    view.editor.wait(reading);
+    if (found?.theme) {
+      const { coveredRejected, ...theme } = found;
+      about = { ...theme, from: 'shorts' };
+      begin({ notes: true });
+      plugin('Theme reused from Shorts', { theme: theme.theme, specifics: theme.specifics, alreadyInArticle: theme.covered, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}), articleSentAgain: false });
+    } else if (found) plugin('Shorts gave no usable theme', { specifics: found.specifics, alreadyInArticle: found.covered });
+    const waitText = () => about ? 'Gemini is writing the questions a reader would ask next…' : 'Gemini is reading the article to work out what it is about…';
+    const waitOn = () => {
+      view.editor.showTheme(about?.theme);
+      view.editor.wait(waitText());
+    };
+    waitOn();
     let connection;
     const mine = {};
     asking = mine;
@@ -513,17 +572,20 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     mine.cancel = () => end(() => view.editor.idle());
     try {
       connection = chrome.runtime.connect({ name: 'flipshorts:searches' });
-      connection.onDisconnect.addListener(() => end(() => settle({ theme: '', specifics: [], searches: [], problem: 'The connection closed early.' }, 'guess')));
+      connection.onDisconnect.addListener(() => end(() => settle({ ...nothingKnown(), problem: 'The connection closed early.' }, 'guess')));
       connection.onMessage.addListener((event) => {
         if (asking !== mine) return;
         if (event.type === 'run') {
           begin({ model: event.model, notes: event.notes });
+        } else if (event.type === 'theme') {
+          about = { ...event.theme, from: about?.from ?? 'gemini' };
+          waitOn();
         } else if (event.type === 'trace') {
           early(event);
           if (event.stage === 'retry') view.editor.busy(retryText(event.data));
-          else if (event.stage === 'retry-start') view.editor.wait(reading);
+          else if (event.stage === 'retry-start') waitOn();
         }
-        else if (event.type === 'error') end(() => settle({ theme: '', specifics: [], searches: [], problem: event.message }, 'guess'));
+        else if (event.type === 'error') end(() => settle({ ...nothingKnown(), problem: event.message }, 'guess'));
         else if (event.type === 'complete') end(() => {
           if (untouched()) view.trace.finish();
           const { result } = event;
@@ -532,26 +594,28 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
             if (untouched()) view.info = undefined;
             view.editor.skip(result.message);
           } else {
-            settle(result, result.guess ? 'guess' : 'gemini');
+            settle(result, result.guess ? 'guess' : about?.from ?? 'gemini');
           }
         });
       });
-      connection.postMessage({ source, documentId });
-    } catch { end(() => settle({ theme: '', specifics: [], searches: [], problem: 'Reopen the reader and try again.' }, 'guess')); }
+      connection.postMessage({ source, documentId, ...(about ? { theme: about } : {}) });
+    } catch { end(() => settle({ ...nothingKnown(), problem: 'Reopen the reader and try again.' }, 'guess')); }
   }
-  // Redraws the cards in place, so a reader who is already reading keeps their spot.
+  // Redraws the cards in place, so a reader who is already reading keeps their spot. A card that changed comes in softly.
   function showCards(view, kind, result) {
-    const cards = () => [...view.results.querySelectorAll('[data-card]')];
-    const at = cards().find((card) => card.getBoundingClientRect().bottom > 0);
-    const from = at?.getBoundingClientRect().top;
+    const texts = () => new Map([...view.results.querySelectorAll('[data-card]')].map((card) => [card.dataset.card, card.querySelector('h2').textContent + card.querySelector('h2 ~ :is(p, blockquote)').textContent]));
+    const before = texts();
     const focused = document.activeElement?.closest('[data-card]')?.dataset.card;
-    renderWorkflow(view.results, kind, result, (ids, linked) =>
-      highlight('comments', ids, article(), (outcome, message) => say(view, outcome, linked
-        ? `${message} ${linked} more ${linked === 1 ? 'cite is' : 'cites are'} on the comments page. Use the ${linked === 1 ? 'link' : 'links'} on the card.`
-        : message)));
-    const now = at && cards().find((card) => card.dataset.card === at.dataset.card);
-    if (now && from < 0 && !debugView.open && selected === kind) debugView.readerScroll += now.getBoundingClientRect().top - from;
-    if (focused) cards().find((card) => card.dataset.card === focused)?.querySelector('h2').focus({ preventScroll: true });
+    const draw = () => {
+      renderWorkflow(view.results, kind, result, (ids, linked) =>
+        highlight('comments', ids, article(), (outcome, message) => say(view, outcome, linked
+          ? `${message} ${linked} more ${linked === 1 ? 'cite is' : 'cites are'} on the comments page. Use the ${linked === 1 ? 'link' : 'links'} on the card.`
+          : message)));
+    };
+    steady(view, draw);
+    const card = (id) => [...view.results.querySelectorAll('[data-card]')].find((item) => item.dataset.card === id);
+    if (before.size) for (const [id, text] of texts()) card(id).toggleAttribute('data-changed', before.get(id) !== text);
+    if (focused) card(focused)?.querySelector('h2').focus({ preventScroll: true });
     view.saved.hidden = false;
     view.start.textContent = 'Run again';
   }
@@ -560,7 +624,28 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.record = value;
     view.cards = cards ?? [];
     view.tests.show(testResults(view.record, view.cards));
-    view.editor.mark(value.review === 'done' ? value.questions : [], view.cards);
+    view.editor.mark(value, view.cards);
+  }
+  // What the timeline rests on, and what was left out because it could not be confirmed.
+  function showBasis(view) {
+    const { record: basis } = view.fresh ? view : view.savedResult ?? view;
+    const removed = basis?.settled.filter(({ how }) => how === 'removed').length ?? 0;
+    view.basis.textContent = `Cards use the titles and short extracts of search results.${removed ? ` ${removed} ${removed === 1 ? 'result was' : 'results were'} left out because ${removed === 1 ? 'it' : 'they'} could not be confirmed.` : ''}`;
+  }
+  // The run is over. With a timeline on screen the questions fold to one line and everything else goes to the end.
+  function settleView(view, failed) {
+    if (!view.editor) return;
+    const shown = view.results.childElementCount > 0;
+    if (!view.fresh && view.savedResult) {
+      // The run left nothing new, so the questions describe the timeline that is still there.
+      view.editor.mark(view.savedResult.record, view.savedResult.cards);
+    }
+    view.checking.hidden = true;
+    showBasis(view);
+    steady(view, () => {
+      arrange(shown ? 'done' : 'before');
+      view.editor.finish(shown, { fold: shown && !failed });
+    });
   }
   // The run stopped before Gemini or the extra searches were done, so their tests must not look finished.
   function unfinished(view, how) {
@@ -582,8 +667,10 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (saved) {
       view.savedRecords = view.trace.events;
       view.savedNote = { notes: view.notes, missing: view.missing };
+      view.savedResult = { record: view.record, cards: view.cards };
     }
     showNote(view);
+    settleView(view, outcome === 'error' || outcome === 'cancelled');
     view.play.hidden = !(view.savedRecords ?? view.trace.events).length;
     view.debugReplay.hidden = !view.trace.events.length;
     view.final = { kind: outcome, text: message };
@@ -604,11 +691,14 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (view.fresh) {
       view.savedRecords = view.trace.events;
       view.savedNote = { notes: view.notes, missing: false };
+      view.savedResult = { record: view.record, cards: view.cards };
     }
+    view.checking.hidden = true;
     showNote(view);
     view.final = { kind: outcome, text: message };
     setStatus(view, outcome, message);
-    view.approval.open(offered, unused);
+    // Nothing scrolls. If the questions are out of sight, a slim bar carries the countdown.
+    steady(view, () => view.editor.ask(offered, unused));
   }
   function decline(why = 'You skipped the extra searches.', how = 'skipped') {
     const view = views.catchup;
@@ -616,16 +706,17 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     chrome.runtime.sendMessage({ type: 'flipshorts:forget-waiting', ticket: view.waiting.ticket }).catch(() => { /* The next run or the closed tab clears it. */ });
     view.waited += performance.now() - view.waiting.since;
     view.waiting = undefined;
-    view.approval.close();
+    const { text } = view.final;
+    view.editor.close();
     unfinished(view, how);
-    end(view, view.cards.length ? `${why} ${view.cards.length === 1 ? 'The first card is' : `The first ${view.cards.length} cards are`} kept.` : `${why} No later development was found.`,
+    end(view, view.cards.length ? `${text} ${why}` : `${why} No later development was found.`,
       view.cards.length ? 'detail' : 'notice', { saved: view.fresh });
   }
   function resume(searches, how) {
     const view = views.catchup;
     if (!view.waiting) return;
     if (port) {
-      view.approval.reject('Another workflow is running. Wait for it to finish, then select Search now.');
+      view.editor.refuse('Another workflow is running. Wait for it to finish, then select Search now.');
       return;
     }
     stopReplay();
@@ -657,7 +748,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       if (gone) view.retry = undefined;
       showFinal(view);
       if (request.again) say(view, 'error', message);
-      else view.approval.reject(message, index);
+      else view.editor.refuse(message, index);
     });
     const stop = (message, outcome, options) => finish(() => {
       if ((outcome === 'error' || outcome === 'cancelled') && !options?.recorded) unfinished(view, outcome === 'error' ? 'failed' : 'canceled');
@@ -679,6 +770,15 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
             accepted = true;
             view.waited += performance.now() - waiting.since;
             view.waiting = view.retry = undefined;
+            if (view.editor) steady(view, () => {
+              if (!request.again) {
+                view.editor.search(request.searches);
+                return;
+              }
+              arrange('running');
+              view.editor.resume(view.fresh);
+              view.checking.hidden = !view.fresh || (view.record?.review === 'done' && view.record.gap !== 'unchecked');
+            });
           }
           view.requested = event.notes === true;
           view.info.model = event.model;
@@ -686,6 +786,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           showMessage(view.debugNotes, 'info', view.requested ? '' : notesOff);
         } else if (event.type === 'trace') {
           trace(view, event);
+          if (event.stage === 'gap-start') steady(view, () => view.editor.search(event.data.searches));
           if (event.stage === 'retry') setStatus(view, 'notice', retryText(event.data));
           else {
             if (!view.activity) progress(view, event.label);
@@ -699,7 +800,12 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           view.activity.open = false;
           showCards(view, kind, event);
           record(view, event.record, event.cards);
-          progress(view, event.cards.some(({ added }) => added) ? 'New cards added. They are being checked…' : event.record.review === 'none' ? 'The first cards are ready. They are being checked for mistakes and open questions…' : 'Looking for what is still missing…');
+          const unchecked = event.record.review === 'none' || event.record.gap === 'unchecked';
+          steady(view, () => {
+            view.checking.hidden = !unchecked || !event.cards.length;
+            if (unchecked) view.editor.check();
+          });
+          progress(view, event.record.gap === 'unchecked' ? 'New cards added. They are being checked…' : event.record.review === 'none' ? 'The first cards are ready. They are being checked…' : 'Looking for what is still missing…');
         } else if (event.type === 'complete') {
           const { result, ticket } = event;
           if (result.cards?.length) {
@@ -716,7 +822,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           }
           const old = !view.fresh && view.results.childElementCount > 0;
           if (event.record) record(view, event.record, []);
-          const field = event.field === 'search' ? view.editor?.reject(event.index) : undefined;
+          const field = event.field === 'search' ? view.editor?.reject(event.index, event.question) : undefined;
           stop(old ? `${event.message} The previous ${kind === 'catchup' ? 'timeline' : 'summary'} is still shown below.` : event.message,
             event.kind === 'cancelled' ? 'cancelled' : 'error', { field, ticket: event.ticket, recorded: Boolean(event.record) });
         }
@@ -732,14 +838,12 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (!article()) { refuse('error', 'Could not verify the originating article. Reopen FlipShorts on a supported public page.'); return; }
     // A new run replaces one that was still waiting.
     view.waiting = view.retry = undefined;
-    view.approval?.close();
-    view.sent = view.editor ? sentSearches(view) : '';
+    view.sent = view.editor ? view.editor.signature : '';
     view.started = performance.now();
     view.waited = 0;
     view.fresh = false;
     view.record = undefined;
     view.tests?.show();
-    view.editor?.mark();
     say(view);
     view.restored.hidden = true;
     view.trace.clear();
@@ -754,8 +858,12 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.preview.hidden = true;
     view.play.hidden = view.debugReplay.hidden = true;
     showStart(view.debugTime, view.info.startedAt);
-    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, theme: known?.theme, specifics: known?.specifics,
-      questions: view.editor.questions, covered: known?.covered, coveredFrom: known?.from } : {}) });
+    if (view.editor) steady(view, () => {
+      arrange('running');
+      view.editor.start();
+    });
+    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, theme: about?.theme, specifics: about?.specifics,
+      questions: view.editor.questions, covered: about?.covered, coveredFrom: about?.from } : {}) });
   }
   select('shorts');
   function exportRun(view, kind) {
@@ -790,7 +898,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   }, restore() {
     for (const view of Object.values(views)) {
       view.restored.hidden = !view.savedRecords;
-      if (view.activity && view.savedRecords) view.activity.open = false;
+      if (view.activity && view.savedRecords) {
+        view.activity.open = view.more.open = false;
+        // After an error the block stays open, next to Try again.
+        if (!view.retry) view.editor.fold();
+      }
     }
     suggest();
   }, updateArticle() {

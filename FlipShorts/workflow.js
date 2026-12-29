@@ -2,7 +2,7 @@ import { followUpSchema, parseBeforeCovered, schemaProblem } from './contract.js
 import { conflictingDates, isEarlier, noDate, runFollowUp } from './followup.js';
 import { SummaryError } from './gemini.js';
 import { actionWords, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, plain, runTools, sanitized, str, timeLimit, turn, unusable } from './model-turn.js';
-import { checkFollowUp, searchPrompt } from './searches.js';
+import { checkQuestions, checkTheme, questionsPrompt, questionsSchema, themePrompt } from './searches.js';
 import { articleSearchFocus, looksPrivate, sourceDate } from './tinysearch.js';
 
 function emptyDiscussion(empty) {
@@ -57,45 +57,74 @@ export function followUpBlocked(article, secrets = [], now = new Date()) {
   return null;
 }
 
-// Reads the article once, before any search, to work out its theme and what to look for. Returns `skip` when nothing may be sent.
-export async function suggestSearches({ article, key, tinyFishKey, model, includeReasoning, signal: outerSignal, emit, fetcher = fetch, sleep, now = new Date() }) {
+// What to look for in Catch me up since.... Gemini reads the article once for its theme, unless Shorts already did, and then writes the
+// questions in a small call that gets the theme and not the article. `known` is a theme from Shorts or from an earlier try.
+// Never throws for a bad answer: the reader then gets a search from the article's own words.
+export async function suggestSearches({ article, key, tinyFishKey, model, includeReasoning, known, signal: outerSignal, emit, fetcher = fetch, sleep, now = new Date() }) {
   const secrets = [key, tinyFishKey];
   const blocked = followUpBlocked(article, secrets, now);
   if (blocked) return blocked;
   if (!key) return { skip: 'key', message: 'Nothing was sent to Gemini. Add a Gemini key in Settings, and FlipShorts will suggest searches for this article.' };
-  const { signal, wait } = timeLimit(60000, outerSignal, sleep);
   const start = performance.now();
+  let group = 'Theme';
   const trace = (kind, actor, title, data, { stage } = {}) => emit({ type: 'trace', early: true, ms: performance.now() - start,
-    kind, actor, title, group: 'Theme', label: `${actor} · ${title}`, stage, data: sanitized(data, secrets) });
-  const contents = [{ role: 'user', parts: [{ text: JSON.stringify(sanitized({ title: article.title, ...(article.subtitle ? { subtitle: article.subtitle } : {}),
-    published: article.date, text: article.text }, secrets)) }] }];
-  let problem = 'Gemini’s suggestions could not be used.';
-  let covered = [], questions = [];
-  try {
-    for (const attempt of [1, 2]) {
-      const { content, text } = await turn({ model, key, signal, wait, fetcher, contents, instructions: searchPrompt, schema: followUpSchema, trace, number: attempt,
-        name: attempt === 1 ? 'Theme call' : 'Theme call, second try', withSummary: includeReasoning === true, secrets, enough: (partial) => Boolean(parseBeforeCovered(partial)) });
-      signal.throwIfAborted();
-      let answer;
-      // An answer with nothing usable is asked for once more. A missing or broken list of covered points alone is not.
-      try { answer = JSON.parse(text); } catch { answer = parseBeforeCovered(text); }
-      const { theme, specifics, questions: asked, searches, rejected, covered: points, coveredRejected } = checkFollowUp(answer, article, secrets);
-      if (points.length) covered = points;
-      if (asked.length) questions = asked;
-      trace('plugin', 'FlipShorts', 'Question check', { theme: theme || null, specifics, questions: asked, rejected,
-        alreadyInArticle: points, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}) });
-      if (searches.length && (theme || attempt === 2)) return { theme, specifics, questions, searches, covered };
-      contents.push(content, { role: 'user', parts: [{ text: JSON.stringify({ problem: 'FlipShorts could not use this answer. Return a new one that follows every rule.',
-        rejected: rejected.length ? rejected : 'The answer had no usable questions with searches.', ...(theme ? {} : { theme: 'missing, too long or a copy of the headline' }) }) }] });
+    kind, actor, title, group, label: `${actor} · ${title}`, stage, data: sanitized(data, secrets) });
+  // Asks once more if `read` finds nothing usable. A failed connection has been repeated by then.
+  async function ask(name, message, options, read) {
+    const { signal, wait } = timeLimit(60000, outerSignal, sleep);
+    const contents = [{ role: 'user', parts: [{ text: JSON.stringify(sanitized(message, secrets)) }] }];
+    try {
+      for (const attempt of [1, 2]) {
+        let answer;
+        try {
+          answer = await turn({ model, key, signal, wait, fetcher, contents, trace, number: attempt, name: attempt === 1 ? name : `${name}, second try`,
+            withSummary: includeReasoning === true, secrets, ...options });
+        } catch (error) {
+          if (attempt === 1 && error.unusable) continue;
+          throw error;
+        }
+        const { content, text } = answer;
+        signal.throwIfAborted();
+        const problem = read(text);
+        if (!problem) return '';
+        contents.push(content, { role: 'user', parts: [{ text: JSON.stringify({ problem: 'FlipShorts could not use this answer. Return a new one that follows every rule.', rejected: problem }) }] });
+      }
+      return 'Gemini’s suggestions could not be used.';
+    } catch (error) {
+      if (outerSignal.aborted) throw canceled();
+      return error instanceof SummaryError ? error.message : signal.aborted || error?.name === 'TimeoutError' ? 'Gemini did not respond in time.' : 'FlipShorts could not connect to Gemini.';
     }
-  } catch (error) {
-    if (outerSignal.aborted) throw canceled();
-    problem = error instanceof SummaryError ? error.message
-      : signal.aborted || error?.name === 'TimeoutError' ? 'Gemini did not respond in time.' : 'FlipShorts could not connect to Gemini.';
+  }
+  const parse = (text) => { try { return JSON.parse(text); } catch { return parseBeforeCovered(text); } };
+  let about = known ? checkTheme(known, article) : { theme: '', specifics: [], covered: [] };
+  let problem = '';
+  if (!about.theme) {
+    problem = await ask('Theme call', { title: article.title, ...(article.subtitle ? { subtitle: article.subtitle } : {}), published: article.date, text: article.text },
+      { instructions: themePrompt, schema: followUpSchema, enough: (partial) => Boolean(parseBeforeCovered(partial)) }, (text) => {
+        const { coveredRejected, ...answer } = checkTheme(parse(text), article);
+        about = { theme: answer.theme || about.theme, specifics: answer.specifics.length ? answer.specifics : about.specifics, covered: answer.covered.length ? answer.covered : about.covered };
+        trace('plugin', 'FlipShorts', 'Theme check', { theme: answer.theme || null, specifics: answer.specifics, alreadyInArticle: answer.covered, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}) });
+        return answer.theme ? '' : 'The theme was missing, too long or a copy of the headline.';
+      });
+  }
+  // Kept from here on, so that asking again repeats only the questions.
+  if (about.theme) emit({ type: 'theme', theme: about });
+  let found = { questions: [], searches: [] };
+  if (about.theme || about.specifics.length || about.covered.length) {
+    group = 'Questions';
+    problem = await ask('Questions call', { title: article.title, published: article.date, ...(about.theme ? { theme: about.theme } : {}),
+      ...(about.specifics.length ? { names: about.specifics } : {}), ...(about.covered.length ? { coveredFacts: about.covered } : {}) },
+    { instructions: questionsPrompt, schema: questionsSchema }, (text) => {
+      const answer = checkQuestions(parse(text), { article, specifics: about.specifics, secrets });
+      trace('plugin', 'FlipShorts', 'Question check', { questions: answer.questions, candidates: answer.candidates, rejected: answer.rejected });
+      if (answer.questions.length) found = answer;
+      return answer.searches.length ? '' : answer.rejected.length ? answer.rejected : 'The answer had no usable questions with searches.';
+    });
+    if (found.searches.length) return { ...about, questions: found.questions, searches: found.searches };
   }
   const guess = articleSearchFocus(article, secrets);
   trace('plugin', 'FlipShorts', 'On-device guess used instead', { guess: guess || null, reason: problem });
-  return { theme: '', specifics: [], questions, searches: guess ? [guess] : [], covered, guess: true, problem };
+  return { ...about, questions: found.questions, searches: guess ? [guess] : [], guess: true, problem };
 }
 
 export function runWorkflow({ kind, ...options }) {

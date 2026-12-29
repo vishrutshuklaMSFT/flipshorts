@@ -1,7 +1,7 @@
 import { defaultModel, geminiModels, languageError, outputLanguage, requestCaptureLimit, requestSchema, scenes, summaryLimit, tones } from './contract.js';
 import { DeckStream } from './deck-stream.js';
 import { estimateCost, textRates, tokenUsage } from './diagnostics.js';
-import { searchPrompt } from './searches.js';
+import { themePrompt } from './searches.js';
 
 export class SummaryError extends Error {}
 
@@ -264,7 +264,7 @@ export async function streamSummary({ article, language, tone, key, model = defa
     'For each card, include cites with 1–3 exact consecutive quotes from the article text that directly support it (24–180 characters per quote, without quotation delimiters). Copy original wording even when the card is translated. Omit cites when no precise quote supports the card. Do not copy article quotes into the card copy.',
     'Available local scene IDs: ' + JSON.stringify(scenes),
     'After the cards, fill followUp. It is separate from the cards: ignore the output language and tone above, and follow only these rules for it.',
-    searchPrompt
+    themePrompt
   ].join('\n');
   const contents = [{ role: 'user', parts: [{ text: JSON.stringify({ outputLanguage: requestedLanguage, title: article.title, text: article.text }) }] }];
   const generationConfig = { responseMimeType: 'application/json', responseJsonSchema: requestSchema, maxOutputTokens: 8192 };

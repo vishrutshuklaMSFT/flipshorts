@@ -30,19 +30,14 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini reads the article and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, and Gemini writes a dated timeline where every card links to its source. A separate review checks the cards and marks which questions are answered. If some are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
+**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, and Gemini writes a dated timeline where every card links to its source. A separate review then checks the cards. One that it can't confirm is corrected, replaced by a quote from its source, or left out. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
 
 <table>
-<tr><th width="50%">You check the searches</th><th width="50%">You get a dated timeline</th></tr>
-<tr><td valign="top"><img src="docs/images/example/catch-me-up-searches.png" alt="The theme of the article, three suggested searches in editable fields, and the steps FlipShorts took"></td><td valign="top"><img src="docs/images/example/timeline-cards.png" alt="Three timeline cards from August 28 to November 6, each with a link to its source"></td></tr>
+<tr><th width="50%">Your questions, before the search</th><th width="50%">The timeline, with the questions folded to one line</th></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Six questions, each with an editable search. Three are searched first and three only if they are still open."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: the result in one line, Questions 4 of 6 answered with Run again, links to five cards, and the timeline"></td></tr>
 </table>
 
-<table>
-<tr><th width="50%">Your questions, before the search</th><th width="50%">Which ones were answered, and by which card</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Three questions, each with an editable search, and two more questions listed as searched next if they are still open"></td><td valign="top"><img src="docs/images/v1.9/questions-after.png" alt="The same five questions. Four are marked as answered, each with a link to its card, and one is marked as still open."></td></tr>
-</table>
-
-*Sample data. An earlier version of the review [failed in a real run](AGENTIC_AI.md#why-the-first-review-failed). The current one still makes mistakes, so check the sources.*
+*Sample data. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
 
 ### Kya bolti public?
 
@@ -50,7 +45,7 @@
 
 ![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
 
-**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [three real runs](AGENTIC_AI.md#example-runs). The complete logs, including a fourth run, are in [run-logs](run-logs/).
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [three real runs](AGENTIC_AI.md#example-runs). The complete logs, including two later runs, are in [run-logs](run-logs/).
 
 **Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -101,7 +96,7 @@ If something else fails, the message says what to do next. This one is from a te
 |---|---|---|
 | Open FlipShorts, or change the visual style | Nothing | Nothing |
 | Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
-| **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already returned the searches for this page | Nothing |
+| **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already sent them. Then a small second request with the title, date, theme, names and main facts, to get the questions. | Nothing |
 | Select **Search with TinyFish** | Title, theme, questions, searches, dates, the titles and snippets TinyFish found, and a short list of facts the article already covers | Your searches and the date range |
 | **Do nothing for 7 seconds** when questions are still open, or select **Search now** | The same, plus the new searches and results | **The extra searches**, up to 3, and the date range |
 | Select **Skip** while they wait | Nothing more, unless a result that was already found gets a card | Nothing more |
@@ -134,7 +129,7 @@ node --test test-stream.mjs test-replay.mjs
 node test-chrome.mjs
 ```
 
-`test-replay.mjs` repeats the mistakes found in two real runs. To compare versions, run `node replay/compare-versions.mjs`, which writes [replay/RESULTS.md](replay/RESULTS.md).
+`test-replay.mjs` repeats the mistakes found in three real runs. To compare versions, run `node replay/compare-versions.mjs`, which writes [replay/RESULTS.md](replay/RESULTS.md).
 
 The Chrome test loads the extension in a throwaway profile, serves local pages and mocks both services, so no key is needed. If Chrome isn't in the default Windows location, set `FLIPSHORTS_CHROME` to its path.
 
@@ -153,7 +148,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
 - [run-logs](run-logs/): complete logs of four real runs
-- [replay/RESULTS.md](replay/RESULTS.md): the mistakes from two real runs, replayed on each version
+- [replay/RESULTS.md](replay/RESULTS.md): the mistakes from three real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
 

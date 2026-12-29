@@ -8,7 +8,7 @@ const tests = {
   linked: ['Source is not already in the article', 'The article does not link to the source, so it is not old news.', 'code'],
   date: ['Event date is quoted in the source', 'A card shows an event date only if its source states that date in full.', 'code'],
   repeat: ['No repeats', 'No source or heading is used twice.', 'code'],
-  claims: ['Names and claims match the source', 'Every name and claim on a card is in the title or snippet of its source. Gemini has to quote it, and code looks the quote up.', 'quote'],
+  claims: ['Names and claims match the source', 'Every name and claim on a card is in the title or a complete sentence of its source, and no card stops in the middle of a sentence. Gemini has to quote the source, and code looks the quote up.', 'quote'],
   story: ['Same story or related', 'Each card says which it is, and does not claim a link that its source does not make.', 'gemini'],
   questions: ['Important questions are answered', 'Every question written before the search has a card that answers it.', 'gemini'],
   earlier: ['Source is not about an earlier event', 'A source that names a date on or before the article’s is checked for what it is really about.', 'both']
@@ -17,8 +17,7 @@ export const checkedBy = { code: 'Checked by code', gemini: 'Checked by Gemini',
 
 export function newRecord({ since, today, links }) {
   return { since, today, linksKnown: Array.isArray(links), proposed: 0, dated: 0, linked: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
-    review: 'none', checked: [], corrected: { claims: [], story: [] }, open: { claims: [], story: [] }, relabelled: [],
-    unsure: {}, cut: {}, flagged: {}, about: [], background: [], questions: [], locked: false, gap: '' };
+    review: 'none', checked: [], settled: [], relabelled: [], flagged: {}, about: [], background: [], questions: [], unmatched: [], locked: false, gap: '' };
 }
 
 const monthNames = Array.from({ length: 12 }, (_, month) => ['long', 'short'].map((style) =>
@@ -76,20 +75,25 @@ export function testResults(record, cards = []) {
   const unchecked = cards.filter(({ id }) => !record.checked.includes(id)).map(({ id }) => id);
   const wrongDate = cards.filter(({ sourceDate }) => !(sourceDate > record.since && sourceDate <= record.today)).map(({ id }) => id);
 
+  // What was wrong with a card, and how it was settled. A removed card has no number, so its heading names it.
+  const why = { claims: 'not everything on it is in the source', story: 'it claimed a link that its source does not make', quote: 'Gemini gave no exact quote from the source',
+    cut: 'it used a sentence that the search result cuts off', incomplete: 'it stopped in the middle of a sentence', unchecked: 'Gemini did not check it' };
+  function settled(kind) {
+    const mine = record.settled.filter(({ reasons }) => reasons.includes('story') === (kind === 'story'));
+    const list = (how) => mine.filter((item) => item.how === how);
+    const each = (items, name) => items.map((item) => `${name(item)} (${item.reasons.map((reason) => why[reason]).join(', ')})`).join('; ');
+    const numbered = ({ id }) => numbers([id]).length ? named([id]) : 'a card';
+    return { ids: mine.map(({ id }) => id), text: sentence(list('corrected').length && `Replaced with Gemini’s correction: ${each(list('corrected'), numbered)}.`,
+      list('quoted').length && `Now in the source’s own words: ${each(list('quoted'), numbered)}.`,
+      list('removed').length && `Removed: ${each(list('removed'), ({ heading }) => `“${heading}”`)}.`) };
+  }
   function byGemini(kind, fine, extra = '') {
-    if (!cards.length) return passed(kind);
-    if (!reviewed) return row(kind, 'Not run', noReview[record.review]);
-    const { [kind]: open } = record.open, { [kind]: fixed } = record.corrected;
-    const relabelled = kind === 'story' ? record.relabelled : [];
-    const doubtful = (reason) => kind === 'claims' ? Object.keys(record.unsure).filter((id) => record.unsure[id] === reason) : [];
-    const quote = doubtful('quote'), cut = doubtful('cut');
-    const action = sentence(open.length && `Gemini found a problem on ${named(open)} but gave no correction that FlipShorts could use. FlipShorts kept and marked it.`,
-      fixed.length && `Replaced ${named(fixed)} with Gemini’s correction.`, relabelled.length && `Changed the label on ${named(relabelled)}.`,
-      quote.length && `Gemini gave no quote for ${named(quote)} that is really in the source.`,
-      cut.length && `The source stops in the middle of a sentence that ${named(cut)} ${cut.length === 1 ? 'relies' : 'rely'} on.`,
-      unchecked.length && `Gemini did not check ${named(unchecked)}.`);
-    return row(kind, open.length ? 'Failed' : unchecked.length || quote.length || cut.length ? 'Warning' : action ? 'Fixed' : 'Passed', sentence(action || fine, extra),
-      [...new Set([...open, ...fixed, ...relabelled, ...quote, ...cut, ...unchecked])]);
+    const done = settled(kind);
+    if (!cards.length && !done.ids.length) return passed(kind);
+    if (!reviewed) return row(kind, 'Not run', sentence(noReview[record.review], done.text), done.ids);
+    const relabelled = kind === 'story' ? record.relabelled.filter((id) => numbers([id]).length) : [];
+    const action = sentence(done.text, relabelled.length && `Changed the label on ${named(relabelled)}.`, unchecked.length && `Gemini did not check ${named(unchecked)}.`);
+    return row(kind, unchecked.length ? 'Warning' : action ? 'Fixed' : 'Passed', sentence(action || fine, extra), [...new Set([...done.ids, ...relabelled, ...unchecked])]);
   }
 
   // A question counts as answered only if its card holds up. Anything missing or doubtful keeps the test from passing.
@@ -98,13 +102,13 @@ export function testResults(record, cards = []) {
     const { questions: list, locked, gap } = record;
     if (!list.length) return row('questions', 'Not run', 'There were no questions to check.');
     const quoted = (items) => items.map(({ question }) => `“${question}”`).join(' ');
-    const open = list.filter(({ answeredBy }) => !answeredBy), answered = list.filter(({ answeredBy }) => answeredBy);
-    const weak = answered.filter(({ answeredBy }) => cards.find(({ id }) => id === answeredBy)?.problem);
+    const open = list.filter(({ answeredBy, unclear }) => !answeredBy && !unclear), answered = list.filter(({ answeredBy }) => answeredBy);
+    const unclear = list.filter((item) => !item.answeredBy && item.unclear);
     const late = answered.filter(({ late: added }) => added).length;
     const cardIds = answered.map(({ answeredBy }) => answeredBy);
     const counted = `${answered.length} of ${plural(list.length, 'question')} answered${late ? `, ${late} of them by cards added after the review` : ''}.`;
-    if (!open.length && !weak.length && locked) return row('questions', 'Passed', counted, cardIds);
-    return row('questions', 'Warning', sentence(counted, weak.length && `Answered only by a card that is in doubt: ${quoted(weak)}`, open.length && `Still open: ${quoted(open)}`,
+    if (!open.length && !unclear.length && locked) return row('questions', 'Passed', counted, cardIds);
+    return row('questions', 'Warning', sentence(counted, unclear.length && `Gemini gave ${plural(record.unmatched.length, 'answer')} that fit no question, so it is not clear whether this is answered: ${quoted(unclear)}`, open.length && `Still open: ${quoted(open)}`,
       open.length && { waiting: 'Waiting for you before searching again.', skipped: 'You skipped the extra searches.', canceled: 'The extra searches were canceled.',
         failed: 'The extra searches did not finish.', unchecked: 'Gemini did not finish checking the new cards.', ran: 'The extra searches did not answer it.' }[gap],
       !locked && 'No questions were written before the search, so Gemini chose these when it already knew the cards.'), cardIds);

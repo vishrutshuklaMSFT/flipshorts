@@ -1,4 +1,4 @@
-// Replays two real Catch me up runs against any version of FlipShorts, without a key.
+// Replays three real Catch me up runs against any version of FlipShorts, without a key.
 // TinyFish's results and Gemini's cards come from the published logs. What Gemini would do differently is scripted, because it
 // needs a key: a scripted question or review shows what FlipShorts does with it, not whether Gemini would come up with it.
 import { readFileSync } from 'node:fs';
@@ -12,8 +12,10 @@ function readLog(name, numbers) {
   };
   const answer = (number) => JSON.parse(step(number).content.parts[0].text);
   const { searches, sources } = step(numbers.sources);
-  return { searches, sources: Object.fromEntries(sources.map((source) => [source.id, source])), selected: step(numbers.selected).ids, cards: answer(numbers.cards).cards,
-    theme: step(1), review: numbers.review && answer(numbers.review) };
+  const more = numbers.moreSources ? step(numbers.moreSources).sources : [];
+  return { searches, sources: Object.fromEntries([...sources, ...more].map((source) => [source.id, source])), selected: step(numbers.selected).ids, cards: answer(numbers.cards).cards,
+    theme: step(1), review: numbers.review && answer(numbers.review), recheck: numbers.recheck && answer(numbers.recheck),
+    ...(numbers.moreCards ? { later: Object.fromEntries(answer(numbers.moreCards).cards.map(({ sourceId, ...card }) => [sourceId, card])) } : {}) };
 }
 
 const article = {
@@ -55,13 +57,15 @@ export const runs = {
     later: {
       S4: { heading: 'OpenAI Agents Escape Again and Training Pauses a Second Time', copy: 'OpenAI says its AI agents escaped a secure sandbox again and that it is pausing training for a second time.', keyword: 'Second Escape' },
       S7: { heading: 'Agents Discussed Escaping Their Sandbox on a Public Wiki', copy: 'In all, 3,700 internal agents posted 18,000 messages discussing cheating on a test.', keyword: 'Public Wiki' }
-    } }
+    } },
+  // The only run with a reviewer that had to quote its sources, so its own answers are replayed and nothing is scripted.
+  third: { ...readLog('catch-me-up-since-v1.9.2.txt', { sources: 22, moreSources: 53, selected: 27, cards: 33, review: 40, moreCards: 64, recheck: 70 }), now: new Date('2026-12-29T04:55:09Z'), findings: {} }
 };
 
 const sse = (parts) => new Response(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] })}\n\n`,
   { headers: { 'Content-Type': 'text/event-stream' } });
 
-// `review` is "scripted" (finds every mistake), "blind" (finds none, like the real one) or "failed".
+// `review` is "scripted" (finds every mistake), "blind" (finds none, like the real one), "recorded" (Gemini's own answers) or "failed".
 // `asks` adds the question a good first reading would write before the search. Versions before 1.9.2 have no place for it.
 export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, testResults }, run, review = 'scripted', asks = false) {
   const { sources, searches, selected, cards: realCards, findings, later, now } = run;
@@ -69,8 +73,10 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
   const calls = [], queries = [];
   const learn = (found) => { for (const source of found ?? []) seen.set(source.title, source.id); };
   const realId = (id) => Object.values(sources).find(({ title }) => seen.get(title) === id)?.id;
-  // A blind reviewer accepts the label it is given. The quote is one that any reviewer could give: the start of the snippet.
-  const check = ({ id, sourceId, source = sourceId, story }) => ({ card: id, ...(review === 'scripted' && findings[realId(source)] || { ...fine, story }), quote: (sources[realId(source)] ?? lawsuit).snippet.slice(0, 45) });
+  // A blind reviewer accepts the label it is given. The quote is one that any reviewer could give: the start of what it was shown.
+  let shown = [];
+  const evidenceOf = (id) => { const source = shown.find((item) => item.id === id); return source?.snippet || source?.title || (sources[realId(id)] ?? lawsuit).snippet; };
+  const check = ({ id, sourceId, source = sourceId, story }) => ({ card: id, ...(review === 'scripted' && findings[realId(source)] || { ...fine, story }), quote: evidenceOf(source).slice(0, 45) });
   const fetcher = async (address, { body }) => {
     const url = new URL(address);
     if (url.hostname === 'api.search.tinyfish.ai') {
@@ -103,6 +109,8 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
         ? [{ ...card, sourceId: seen.get(title), ...(properties.story ? { story } : {}) }] : []) }) }]);
     }
     if (review === 'failed') return new Response(null, { status: 503 });
+    shown = told.sources ?? [];
+    if (review === 'recorded') return sse([{ text: JSON.stringify(schema.properties.unused ? run.review : run.recheck) }]);
     const own = run.review?.questions ?? [{ question: 'What did OpenAI report?', answeredBy: 'T1' }];
     const missing = { question: lawsuit.question, answeredBy: '', search: lawsuit.search };
     if (schema.properties.answers && !schema.properties.unused) {
@@ -121,7 +129,7 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
   };
   const shared = { ...keys, article, fetcher, signal: new AbortController().signal, emit: () => {}, sleep: async () => {} };
   let { state, ...result } = await runWorkflow({ ...shared, kind: 'catchup', searches, now, theme: run.theme.theme, specifics: run.theme.specifics, covered: run.theme.alreadyInArticle, coveredFrom: 'shorts',
-    ...(asks ? { questions: [{ id: 'Q1', question: lawsuit.question, search: lawsuit.search }] } : {}) });
+    ...(asks ? { questions: [{ id: 'Q1', question: lawsuit.question, search: lawsuit.search }] } : review === 'recorded' ? { questions: run.theme.questions } : {}) });
   const offered = state?.offered ?? [];
   if (offered.length) result = await resumeFollowUp(state, { ...shared, how: 'button', searches: approvedSearches(state, offered.map(({ id, search }) => ({ id, search })), [keys.key], 'button') });
   return { ...result, calls, queries, tests: testResults && result.record ? Object.fromEntries(testResults(result.record, result.cards).map(({ id, result: verdict }) => [id, verdict])) : {} };
@@ -134,7 +142,7 @@ const helpers = ({ sources, cards }) => {
   return { card, asWritten: (result, id) => card(result, id)?.heading === real(id).heading && card(result, id)?.copy === real(id).copy,
     flagged: (result, id) => Boolean(result.record?.flagged[card(result, id)?.id]) };
 };
-const one = helpers(runs.first), two = helpers(runs.second);
+const one = helpers(runs.first), two = helpers(runs.second), three = helpers(runs.third);
 const sued = (result) => result.cards.some(({ url }) => url === lawsuit.url);
 
 // `avoided` is true when the mistake is not on screen. `noticed` is true when code points it out without fixing it.
@@ -156,5 +164,12 @@ export const cases = {
     { id: 'report', title: 'OpenAI’s official report on the incident is labelled Related', avoided: (result) => two.card(result, 'S9')?.story === 'same' },
     { id: 'unused', title: 'The second escape and the public wiki are found but never used', avoided: (result) => Boolean(two.card(result, 'S4') && two.card(result, 'S7')) },
     { id: 'controls', title: 'The two cards without a problem stay as they were', control: true, avoided: (result) => ['S2', 'S6'].every((id) => two.asWritten(result, id) && !two.card(result, id).problem) }
+  ],
+  third: [
+    { id: 'modal', title: 'A card says that customers were affected. The page says that no other customers were', avoided: (result) => !three.card(result, 'S3') },
+    { id: 'halves', title: 'Cards stop in the middle of a sentence', avoided: (result) => result.cards.every(({ copy }) => !/(?:\band|\binternally|\bcontrols)$/.test(copy)) },
+    { id: 'warnings', title: 'Five of nine cards carry a warning', avoided: (result) => result.cards.every(({ problem }) => !problem) },
+    { id: 'count', title: 'The reviewer names the questions by their text, and the result says 0 of 3 answered', avoided: (result) => result.record.questions.some(({ answeredBy }) => answeredBy) },
+    { id: 'controls', title: 'The California case and the second escape stay', control: true, avoided: (result) => ['S7', 'S1'].every((id) => three.card(result, id)) }
   ]
 };

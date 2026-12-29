@@ -8,7 +8,7 @@ export const plain = (value, limit) => typeof value === 'string' && value.trim()
   value.isWellFormed() && !invalidCardText.test(value);
 export const failure = (message) => new SummaryError(message);
 // Gemini answered, but not with something FlipShorts can use. It is not asked again by itself, only if the reader wants to.
-export const unusable = (message) => Object.assign(failure(message), { again: true });
+export const unusable = (message) => Object.assign(failure(message), { again: true, unusable: true });
 export const canceled = () => new CanceledError('Workflow canceled.');
 // Nothing broke, but there is nothing to show.
 export const nothing = (message) => ({ message, kind: 'notice' });
@@ -298,7 +298,7 @@ async function oneAttempt({ model, key, signal, fetcher, contents, instructions,
   if (terminal !== 'STOP' && !(terminal === 'MAX_TOKENS' && enough(text))) {
     showSummary();
     trace('error', 'Gemini', `${label} · Incomplete response`, { finishReason: recognizedFinish(terminal), elapsedMs: performance.now() - start });
-    throw problem('Gemini did not finish this response.', ' Try again or switch Gemini models in Settings.', { again: !blockedFinish.has(terminal) });
+    throw problem('Gemini did not finish this response.', ' Try again or switch Gemini models in Settings.', { again: !blockedFinish.has(terminal), unusable: !blockedFinish.has(terminal) });
   }
   if (schema) showDraft(true);
   showSummary();

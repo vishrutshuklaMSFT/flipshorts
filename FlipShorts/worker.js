@@ -4,7 +4,7 @@ import { streamSummary, CanceledError, SummaryError, UnavailableError } from './
 import { detectArticleLanguage } from './article-language.js';
 import { approvedSearches, continueFollowUp, resumeFollowUp } from './followup.js';
 import { continueComments, followUpBlocked, runWorkflow, suggestSearches } from './workflow.js';
-import { checkFollowUp } from './searches.js';
+import { checkTheme } from './searches.js';
 
 function sourcePage(raw) {
   try {
@@ -550,7 +550,7 @@ chrome.runtime.onConnect.addListener((port) => {
       const ticket = error.state && !disconnected ? await keep(tabId, message.kind, snapshots.get(tabId), error.state).catch(() => undefined) : undefined;
       post({ type: 'error', kind: error instanceof CanceledError ? 'cancelled' : 'error', ticket, record: error.record, gone: error.gone,
         message: error instanceof SummaryError ? error.message : 'FlipShorts could not finish this workflow. Reopen it on the article and try again.',
-        ...(error instanceof SummaryError && error.field === 'search' ? { field: 'search', index: error.index } : {}) });
+        ...(error instanceof SummaryError && error.field === 'search' ? { field: 'search', index: error.index, question: error.question } : {}) });
     } finally {
       if (activeWorkflows.get(tabId) === controller) activeWorkflows.delete(tabId);
     }
@@ -593,7 +593,7 @@ chrome.runtime.onConnect.addListener((port) => {
       const model = await configuredModel();
       const notes = await notesRequested();
       post({ type: 'run', model, notes });
-      const result = await suggestSearches({ article: snapshot, key: geminiKey, tinyFishKey, model, includeReasoning: notes, signal: controller.signal, emit: post });
+      const result = await suggestSearches({ article: snapshot, key: geminiKey, tinyFishKey, model, includeReasoning: notes, known: message.theme, signal: controller.signal, emit: post });
       if (controller.signal.aborted || snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) throw new SummaryError(changedPage);
       post({ type: 'complete', result });
     } catch (error) {
@@ -686,7 +686,7 @@ chrome.runtime.onConnect.addListener((port) => {
       flush();
       const secrets = Object.values(await chrome.storage.session.get(['geminiKey', 'tinyFishKey']));
       post({ type: 'final', attempt, deck: result.deck,
-        ...(snapshot && !followUpBlocked(snapshot, secrets) ? { followUp: checkFollowUp(result.followUp, snapshot, secrets) } : {}) });
+        ...(snapshot && !followUpBlocked(snapshot, secrets) ? { followUp: checkTheme(result.followUp, snapshot) } : {}) });
     } catch (error) {
       if (error instanceof UnavailableError && error.previewAttempt && !controller.signal.aborted &&
           (await launchedTab(url, sender) !== tabId || (await chrome.tabs.get(tabId)).url !== href)) {
