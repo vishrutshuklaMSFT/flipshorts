@@ -9,7 +9,7 @@ const origins = {
 };
 const countOf = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-// The questions of Catch me up since..., from the first suggestion to the last answer. It is one block that changes state: open and
+// The questions of Catch me up since..., from the first suggestion to the last answer. What was searched for each is in Debug. It is one block that changes state: open and
 // editable before a run, showing the state of every question during it, and one line when it is done. Searches for questions that
 // are still open are approved here too. They run when the countdown ends, unless the reader steps in. The countdown moves only
 // while `watching()` says that it can be seen, in the block or in the slim bar that stands in for it.
@@ -172,25 +172,6 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     update();
   }
 
-  // What each question's searches led to, in both rounds.
-  function showTried(line, row, mark) {
-    const { tried = [], card, fromReview } = mark ?? {};
-    const next = pending.get(row.dataset.question);
-    const all = next && !tried.some(({ search }) => search === next) ? [...tried, { search: next, running: true }] : tried;
-    const found = card && fromReview;
-    if ((!all.length && !found) || (!reviewed && all.length < 2)) return;
-    // The search for the next run stays below it. It is never moved, because the reader may be typing in it.
-    const list = document.createElement('ul');
-    list.className = 'question-tried';
-    line.after(list);
-    for (const [i, { search, failed, running }] of all.entries()) {
-      const result = running ? 'searching' : failed ? 'did not finish' : card && !found && i === tried.length - 1 ? 'answered' : 'no answer';
-      const item = add(list, 'li', all.length > 1 ? i ? 'Then: ' : 'First: ' : 'Searched: ');
-      add(item, 'q', search).dir = 'auto';
-      item.append(` · ${result}`);
-    }
-    if (found) add(list, 'li', 'Answered by a result that was already found');
-  }
   function draw() {
     for (const row of rows()) if (row.dataset.added) row.remove();
     for (const { id, question } of marks.filter(({ added }) => added)) {
@@ -204,7 +185,6 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     firstTitle.hidden = !first.childElementCount || !later.childElementCount;
     for (const row of rows()) {
       row.querySelector('.question-mark')?.remove();
-      row.querySelector('.question-tried')?.remove();
       const { question: id } = row.dataset;
       const mark = marks.find((item) => item.id === id);
       const asked = phase === 'waiting' && offered.some((item) => item.id === id);
@@ -220,15 +200,14 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
         const link = button(line, `Answered by card ${mark.card}`, () => jump(mark.answeredBy));
         link.setAttribute('aria-label', `Answered by card ${mark.card}. Go to the card.`);
       } else {
-        line.textContent = { asked: 'Still open. Searched next:', searching: checking ? 'Checking the results…' : 'Searching…', later: 'Searched only if still open',
-          open: 'Still open', unclear: 'Not clear if a card answers this', unchecked: 'Not checked' }[state];
+        line.textContent = { asked: 'Nothing found yet. Searched next:', searching: checking ? 'Checking the results…' : 'Searching…', later: 'Searched only if still open',
+          open: 'Nothing found yet', unclear: 'Not clear if a card answers this', unchecked: 'Not checked' }[state];
       }
       if (mark?.added) line.append(' · Added by the review');
-      if (id) showTried(line, row, mark);
     }
     const answered = marks.filter(({ card }) => card).length, unclear = marks.filter((mark) => !mark.card && mark.unclear).length;
     const summary = phase === 'before' ? '' : phase === 'running' && !reviewed ? checking ? 'Checking…' : 'Searching…'
-      : reviewed && total ? `${answered} of ${total} answered${unclear ? `, ${unclear} unclear` : ''}${phase === 'done' ? '' : ' so far'}` : 'Not checked';
+      : !reviewed || !total ? 'Not checked' : [answered && `${answered} of ${total} answered${phase === 'done' ? '' : ' so far'}`, unclear && `${unclear} unclear`].filter(Boolean).join(', ');
     const text = `Questions${summary ? ` · ${summary}` : ''}`;
     box.dataset.phase = phase;
     toggle.textContent = text;
@@ -392,7 +371,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       if (reviewed && record.gap !== 'unchecked') pending = new Map();
       marks = (record?.questions ?? []).map((item) => {
         const index = reviewed ? cards.findIndex(({ id }) => id === item.answeredBy) : -1;
-        return { ...item, card: index + 1, fromReview: cards[index]?.added === 'review' };
+        return { ...item, card: index + 1 };
       });
       draw();
     },

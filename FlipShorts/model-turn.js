@@ -20,10 +20,13 @@ const finishReasons = new Set(['STOP', 'MAX_TOKENS', 'SAFETY', 'RECITATION', 'BL
   'SPII', 'MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'OTHER']);
 // Failures on Google's side that usually pass. A repeated call sends exactly the same request.
 const temporary = new Set([500, 502, 503, 504]);
+// Failures that the same request would meet again. Any other error inside a stream is an interruption, with or without a code.
+const lasting = new Set([400, 401, 403, 404, 429]);
 const maxAttempts = 3;
 const retryWaits = [2000, 6000];
 const longestWait = 15;
 const blockedFinish = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
+const blockedAnswer = 'Gemini blocked this response.', blockedAdvice = ' Start a new run, or choose another public article.';
 const recognizedFinish = (value) => finishReasons.has(value) ? value : 'unavailable';
 
 function retryDelay(response, details) {
@@ -213,7 +216,7 @@ export async function turn({ wait = (ms) => sleep(ms, options.signal), ...option
   }
 }
 
-async function oneAttempt({ model, key, signal, fetcher, contents, instructions, tools, schema, timeline, trace, number, name, withSummary, secrets, outputLimit = 4096, enough = () => false }, seen) {
+async function oneAttempt({ model, key, signal, fetcher, contents, instructions, tools, schema, timeline, trace, number, name, withSummary, secrets, outputLimit = 4096, textLimit = 16000, enough = () => false }, seen) {
   const body = {
     systemInstruction: { parts: [{ text: instructions }] }, contents,
     generationConfig: { maxOutputTokens: outputLimit,
@@ -255,17 +258,20 @@ async function oneAttempt({ model, key, signal, fetcher, contents, instructions,
   stream: for await (const payload of readEvents(response.body, turnSignal)) {
     let data;
     try { data = JSON.parse(payload); } catch { throw unusable('Gemini returned unreadable workflow data. Try again.'); }
-    const passing = temporary.has(data.error?.code);
-    if (passing && !parts.length) {
-      throw problem(`Gemini is temporarily unavailable (HTTP ${data.error.code}).`, ' Try again later.', { again: true, temporary: true,
-        step: { title: 'Provider error', data: { httpStatus: data.error.code, insideStream: true, elapsedMs: performance.now() - start } } });
-    }
-    if (data.error || data.promptFeedback?.blockReason || (data.candidates?.length ?? 0) > 1) {
+    if (data.promptFeedback?.blockReason) {
       showSummary();
-      trace('error', 'Gemini', `${label} · Interrupted`, { blocked: !!data.promptFeedback?.blockReason,
-        providerError: !!data.error, elapsedMs: performance.now() - start });
-      throw problem('Gemini blocked or interrupted this response.', ' Try again or choose another public article.', { again: !data.promptFeedback?.blockReason && (!data.error || passing || data.error.code === 429) });
+      trace('error', 'Gemini', `${label} · Blocked`, { blocked: true, elapsedMs: performance.now() - start });
+      throw problem(blockedAnswer, blockedAdvice, {});
     }
+    if (data.error) {
+      const code = Number.isInteger(data.error.code) ? data.error.code : null, begun = parts.length > 0;
+      const step = { title: begun ? 'Interrupted' : 'Provider error', data: { httpStatus: code ?? 'not given', insideStream: true, blocked: false, ...(begun ? { reason: 'interrupted', draftDiscarded: true } : {}),
+        elapsedMs: performance.now() - start } };
+      if (code === 429) throw problem('Gemini reports that a quota was reached, but did not identify which limit.', ' Try again later.', { step, again: true });
+      if (lasting.has(code)) throw problem(httpFailure(code), '', { step, again: [401, 403].includes(code) });
+      throw problem(begun ? 'Gemini stopped in the middle of its answer.' : `Gemini is temporarily unavailable${code ? ` (HTTP ${code})` : ''}.`, ' Try again later.', { step, again: true, temporary: true });
+    }
+    if ((data.candidates?.length ?? 0) > 1) throw unusable('Gemini returned more than one answer. Try again.');
     usage = data.usageMetadata ?? usage;
     const candidate = data.candidates?.[0];
     if (!candidate) continue;
@@ -284,7 +290,7 @@ async function oneAttempt({ model, key, signal, fetcher, contents, instructions,
         }
       } else if (typeof part.text === 'string') {
         text += part.text;
-        if (text.length > 16000) {
+        if (text.length > textLimit) {
           if (!enough(text)) throw unusable('Gemini exceeded the workflow answer limit.');
           terminal = 'MAX_TOKENS';
           break stream;
@@ -297,8 +303,9 @@ async function oneAttempt({ model, key, signal, fetcher, contents, instructions,
   // `enough` says that an answer cut off at its limit already holds what is needed.
   if (terminal !== 'STOP' && !(terminal === 'MAX_TOKENS' && enough(text))) {
     showSummary();
-    trace('error', 'Gemini', `${label} · Incomplete response`, { finishReason: recognizedFinish(terminal), elapsedMs: performance.now() - start });
-    throw problem('Gemini did not finish this response.', ' Try again or switch Gemini models in Settings.', { again: !blockedFinish.has(terminal), unusable: !blockedFinish.has(terminal) });
+    trace('error', 'Gemini', `${label} · ${blockedFinish.has(terminal) ? 'Blocked' : 'Incomplete response'}`, { finishReason: recognizedFinish(terminal), elapsedMs: performance.now() - start });
+    if (blockedFinish.has(terminal)) throw problem(blockedAnswer, blockedAdvice, {});
+    throw problem('Gemini did not finish this response.', ' Try again or switch Gemini models in Settings.', { again: true, unusable: true });
   }
   if (schema) showDraft(true);
   showSummary();

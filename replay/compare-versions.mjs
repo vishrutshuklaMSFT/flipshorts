@@ -9,7 +9,7 @@ import { cases, replay, runs } from './cases.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 1 << 26 });
-const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30'], ['1.9.2', 'f5405ea'], ['1.9.3', 'dc047bb'], ['1.9.4', 'ac36c2c']];
+const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30'], ['1.9.2', 'f5405ea'], ['1.9.3', 'dc047bb'], ['1.9.4', 'ac36c2c'], ['1.9.5', 'f965454']];
 const temporary = mkdtempSync(join(tmpdir(), 'flipshorts-replay-'));
 
 async function load(folder) {
@@ -34,19 +34,19 @@ try {
 
   const tables = {};
   for (const [name, run] of Object.entries(runs)) {
-    // The second run was made with 1.9.1, and its cards need the labels that 1.9.0 introduced. The third needs the reviewer of 1.9.2.
-    const from = { first: '1.8.12', second: '1.9.0', third: '1.9.2' }[name];
+    // The second run was made with 1.9.1, and its cards need the labels that 1.9.0 introduced. The third needs the reviewer of 1.9.2, and the fourth the source pages of 1.9.5.
+    const from = { first: '1.8.12', second: '1.9.0', third: '1.9.2', fourth: '1.9.5' }[name];
     const tested = versions.slice(versions.findIndex(({ version }) => version === from));
     const columns = [];
     for (const version of tested) {
-      if (run.recheck) {
+      if (!Object.keys(run.findings).length) {
         const recorded = await replay(version, run, 'recorded');
         columns.push(cases[name].map(({ avoided, control }) => avoided(recorded) ? control ? 'Kept' : 'Caught by code' : control ? '**Changed**' : '**Not caught**'));
         continue;
       }
       // Without a useful question or review, only FlipShorts' own code can catch a mistake.
       const alone = await replay(version, run, 'blind');
-      const asked = await replay(version, run, 'blind', true);
+      const asked = run.asked ? alone : await replay(version, run, 'blind', true);
       const reviewed = await replay(version, run, 'scripted');
       columns.push(cases[name].map(({ avoided, noticed, control, alone: byCode }) => {
         if (control) return avoided(alone) && avoided(reviewed) ? 'Kept' : '**Changed**';
@@ -62,7 +62,7 @@ try {
   }
   writeFileSync(join(root, 'replay', 'RESULTS.md'), `# Replay results by version
 
-The mistakes found by hand in three real runs on one article, replayed on each version. Made by \`node replay/compare-versions.mjs\`.
+The mistakes found by hand in four real runs on one article, replayed on each version. Made by \`node replay/compare-versions.mjs\`.
 
 ## Run of Dec 22, 2026
 
@@ -78,6 +78,12 @@ Here nothing is scripted: these are Gemini's own cards and both of its real revi
 
 ${tables.third}
 
+## Run of Dec 29, 2026, made with v1.9.5
+
+The first run with source pages. The cards, questions, searches and page passages are real. The review that finds the mistakes is scripted. With Gemini's real reviews, which approved every card, 1.9.6 changes only the last three rows of this table: the second malware card and the two reworded searches are gone, and the two good cards stay.
+
+${tables.fourth}
+
 ## How to read this
 
 - **Caught by code**: FlipShorts prevents or corrects it by itself, whatever Gemini says.
@@ -87,9 +93,9 @@ ${tables.third}
 - **Not caught**: this version has no step that could catch it.
 - **Kept**: a card without a known problem that no check changed or marked, with and without the scripted review.
 
-The logs hold no source pages, so 1.9.5 runs here as it does when no page can be read or **Read source pages** is off.
+Only the fourth log holds source pages, and only a few sentences of each. In the first three tables, 1.9.5 and later run as they do when no page can be read or **Read source pages** is off.
 
-Only a real run can show what Gemini does. Search results and cards come from the complete logs of [the first run](../run-logs/catch-me-up-since.txt), [the second](../run-logs/catch-me-up-since-v1.9.1.txt) and [the third](../run-logs/catch-me-up-since-v1.9.2.txt). The lawsuit’s title and description were taken from [its page](https://www.technology.org/2026/11/17/california-sues-openai-ai-agents-hugging-face-attack-bonta/), because the first two runs did not find it.
+Only a real run can show what Gemini does. Search results and cards come from the complete logs of [the first run](../run-logs/catch-me-up-since.txt), [the second](../run-logs/catch-me-up-since-v1.9.1.txt) and [the third](../run-logs/catch-me-up-since-v1.9.2.txt), and from the shortened log of [the fourth](../run-logs/catch-me-up-since-v1.9.5.txt). The lawsuit’s title and description were taken from [its page](https://www.technology.org/2026/11/17/california-sues-openai-ai-agents-hugging-face-attack-bonta/), because the first two runs did not find it.
 `);
-  console.log(`${tables.first}\n\n${tables.second}\n\n${tables.third}`);
+  console.log(`${tables.first}\n\n${tables.second}\n\n${tables.third}\n\n${tables.fourth}`);
 } finally { rmSync(temporary, { recursive: true, force: true }); }

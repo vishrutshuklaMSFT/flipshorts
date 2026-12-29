@@ -107,10 +107,58 @@ const shorten = (text, limit) => {
   return `${(unspaced.test(cut) ? cut.replace(/[\ud800-\udbff]$/, '') : cut.slice(0, Math.max(0, cut.lastIndexOf(' ')))).replace(/[\s,;:–—-]+$/, '')}…`;
 };
 
+// Words that show an accusation is contested. English only: elsewhere the reviewer has to notice it without this hint.
+const contested = /\b(?:den(?:y|ies|ied|ying)(?!\s+(?:access|entry|service))|disput(?:e|es|ed|ing)|refut(?:e|es|ed|ing)|reject(?:s|ed|ing)? (?:the|that|those|these|any|all) (?:claims?|allegations?|accusations?|charges?))\b/i;
+export const contests = (text) => contested.test(text);
+// The sentence in which a source reports a denial, if there is one.
+export const denialIn = (source) => said(source).flatMap(splitSentences).find(contests) ?? '';
+
+const longestCopy = 350;
 // A card in the source's own words: its title, and the complete sentence closest to what the card said. Nothing in it is Gemini's.
-export function ownWords(source, { heading, copy }) {
+// `keep` is something the source says that must be on the card, such as a denial. Then the sentences right before it come along.
+export function ownWords(source, { heading, copy }, keep = '') {
   const card = new Set(plainWords(`${heading} ${copy}`));
-  const [best] = said(source).flatMap(splitSentences).map((sentence) => ({ sentence, shared: new Set(plainWords(sentence).filter((word) => card.has(word))).size }))
+  const passages = said(source).map(splitSentences);
+  const as = (text) => ({ heading: shorten(source.title, 82), copy: shorten(text, longestCopy), keyword: shorten(source.title, 24) });
+  if (keep) {
+    const wanted = plainWords(keep).join(' ');
+    for (const sentences of passages) {
+      const at = sentences.findIndex((sentence) => ` ${plainWords(sentence).join(' ')} `.includes(` ${wanted} `));
+      if (at < 0 || sentences[at].length > longestCopy) continue;
+      let text = sentences[at];
+      for (let i = at - 1; i >= 0 && sentences[i].length + 1 + text.length <= longestCopy; i--) text = `${sentences[i]} ${text}`;
+      return as(text);
+    }
+    return undefined;
+  }
+  const [best] = passages.flatMap((sentences) => sentences.map((sentence, i) => ({ sentence, next: sentences[i + 1] ?? '', shared: new Set(plainWords(sentence).filter((word) => card.has(word))).size })))
     .sort((a, b) => b.shared - a.shared);
-  return best && { heading: shorten(source.title, 82), copy: shorten(best.sentence, 350), keyword: shorten(source.title, 24) };
+  if (!best) return undefined;
+  // An accusation is not quoted without the denial that follows it.
+  const denied = !contests(best.sentence) && contests(best.next) && best.sentence.length + 1 + best.next.length <= longestCopy;
+  return as(denied ? `${best.sentence} ${best.next}` : best.sentence);
+}
+
+// A source whose title is all that could be read. It becomes a card only if the reviewer says that the title states the news in full.
+export function headlineCard({ title }) {
+  const whole = !trailingOff.test(title) && (unspaced.test(title) ? title.length >= 8 : plainWords(title).length >= 5);
+  return whole ? { heading: title, copy: '', keyword: shorten(title, 24), headline: true } : undefined;
+}
+
+// Names in the text of two cards that hardly anything else would share, such as a code name or a company that the article never
+// mentions. They are only a hint for the reviewer, never a decision.
+const properName = /^\p{Lu}[\p{L}\p{N}]*(?:[-’'][\p{L}\p{N}]+)*$/u;
+export function rareNames(texts, known) {
+  const common = new Set(plainWords(known.join(' ')).flatMap((word) => word.split('-')));
+  const names = new Set();
+  for (const text of texts) {
+    for (const sentence of splitSentences(text)) {
+      for (const [i, raw] of sentence.split(/\s+/).entries()) {
+        const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').split('-')[0];
+        // In a headline every word can start with a capital, so there and at the start of a sentence it takes a second one.
+        if (word.length >= 3 && (/\p{L}.*\p{Lu}/u.test(word) || (i > 0 && properName.test(word) && endsWhole(sentence))) && !common.has(bare(word))) names.add(bare(word));
+      }
+    }
+  }
+  return names;
 }

@@ -30,11 +30,11 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then checks the cards. One that it can't confirm is corrected, replaced by a quote from its source, or left out. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
+**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then has to prove every sentence with a quote. A card that it can't confirm is corrected, replaced by a quote from its source, or left out, and two cards about the same event become one. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
 
 <table>
 <tr><th width="50%">Your questions, before the search</th><th width="50%">The timeline, with the questions folded to one line</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Six questions, each with an editable search. Three are searched first and three only if they are still open."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: the result in one line, Questions 4 of 6 answered with Run again, links to five cards, and the timeline"></td></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Six questions, each with an editable search. Three are searched first and three only if they are still open."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 6 updates in large type, Questions 5 of 6 answered with Run again, links to six cards, and the timeline"></td></tr>
 </table>
 
 *Sample data. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
@@ -45,7 +45,7 @@
 
 ![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
 
-**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [three real runs](AGENTIC_AI.md#example-runs). The complete logs, including two later runs, are in [run-logs](run-logs/).
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with [three real runs](AGENTIC_AI.md#example-runs). The logs, including three later runs, are in [run-logs](run-logs/).
 
 **Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -81,7 +81,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Debug
 
-The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included. For **Catch me up since...**, Debug starts with [nine tests](AGENTIC_AI.md#nine-tests-in-every-run) of the timeline, such as whether each source is newer than the article.
+The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included. For **Catch me up since...**, Debug starts with [eleven tests](AGENTIC_AI.md#eleven-tests-in-every-run) of the timeline, such as whether each source is newer than the article.
 
 <img src="docs/images/example/debug-catch-me-up-1.png" width="420" alt="Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn">
 
@@ -121,7 +121,8 @@ If something else fails, the message says what to do next. This one is from a te
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
 - **Gemini's search suggestions haven't been measured.** They have been tried on one real article.
-- **Reading source pages is new.** It has only been tested with mocked answers from TinyFish. Some sites refuse automated readers. For those, the short search extract is used, and Debug says so.
+- **Some source pages can't be read.** In the first real run, TinyFish read 8 of 10. For the others, the short search extract or the headline is used, and Debug says so.
+- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. v1.9.6 asks it for proof of every sentence. No real run has shown yet that this makes it more careful.
 
 ## Develop and test
 
@@ -132,7 +133,7 @@ node --test test-stream.mjs test-replay.mjs
 node test-chrome.mjs
 ```
 
-`test-replay.mjs` repeats the mistakes found in three real runs. To compare versions, run `node replay/compare-versions.mjs`, which writes [replay/RESULTS.md](replay/RESULTS.md).
+`test-replay.mjs` repeats the mistakes found in four real runs. To compare versions, run `node replay/compare-versions.mjs`, which writes [replay/RESULTS.md](replay/RESULTS.md).
 
 The Chrome test loads the extension in a throwaway profile, serves local pages and mocks both services, so no key is needed. If Chrome isn't in the default Windows location, set `FLIPSHORTS_CHROME` to its path.
 
@@ -151,7 +152,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
 - [run-logs](run-logs/): complete logs of four real runs
-- [replay/RESULTS.md](replay/RESULTS.md): the mistakes from three real runs, replayed on each version
+- [replay/RESULTS.md](replay/RESULTS.md): the mistakes from four real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
 

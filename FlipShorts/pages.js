@@ -6,8 +6,9 @@ import { boundedJson, instructionText, linkedPage, publicSource, sourceIdentity,
 // A page that can't be read, or turns out to be something else, never stops a run: its search result is used as before.
 
 const endpoint = 'https://api.fetch.tinyfish.ai';
-const pageTime = 8000;
-const requestTime = 12000;
+// In a real run, pages that opened took 1.3 seconds at most, and pages that didn't used up the whole limit.
+const pageTime = 4000;
+const requestTime = 10000;
 const responseLimit = 8 * 1024 * 1024;
 const longestPage = 200000;
 const longestLine = 20000;

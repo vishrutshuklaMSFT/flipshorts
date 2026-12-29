@@ -2,7 +2,7 @@ import { followUpSchema, parseBeforeCovered, schemaProblem } from './contract.js
 import { conflictingDates, isEarlier, noDate, runFollowUp } from './followup.js';
 import { SummaryError } from './gemini.js';
 import { actionWords, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, plain, runTools, sanitized, str, timeLimit, turn, unusable } from './model-turn.js';
-import { checkQuestions, checkTheme, questionsPrompt, questionsSchema, themePrompt } from './searches.js';
+import { checkQuestions, checkTheme, listedFacts, questionsPrompt, questionsSchema, themePrompt } from './searches.js';
 import { articleSearchFocus, looksPrivate, sourceDate } from './tinysearch.js';
 
 function emptyDiscussion(empty) {
@@ -113,9 +113,9 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
   if (about.theme || about.specifics.length || about.covered.length) {
     group = 'Questions';
     problem = await ask('Questions call', { title: article.title, published: article.date, ...(about.theme ? { theme: about.theme } : {}),
-      ...(about.specifics.length ? { names: about.specifics } : {}), ...(about.covered.length ? { coveredFacts: about.covered } : {}) },
-    { instructions: questionsPrompt, schema: questionsSchema }, (text) => {
-      const answer = checkQuestions(parse(text), { article, specifics: about.specifics, secrets });
+      ...(about.specifics.length ? { names: about.specifics } : {}), ...(about.covered.length ? { coveredFacts: listedFacts(about.covered) } : {}) },
+    { instructions: questionsPrompt, schema: questionsSchema(about.covered) }, (text) => {
+      const answer = checkQuestions(parse(text), { article, specifics: about.specifics, covered: about.covered, secrets });
       trace('plugin', 'FlipShorts', 'Question check', { questions: answer.questions, candidates: answer.candidates, rejected: answer.rejected });
       if (answer.questions.length) found = answer;
       return answer.searches.length ? '' : answer.rejected.length ? answer.rejected : 'The answer had no usable questions with searches.';

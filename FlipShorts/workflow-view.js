@@ -1,4 +1,4 @@
-import { testResults, testsText } from './checks.js';
+import { historyText, searchHistory, testResults, testsText } from './checks.js';
 import { add, seconds, showMessage, showStart } from './messages.js';
 import { createNote } from './notes.js';
 import { createQuestions } from './questions.js';
@@ -67,14 +67,17 @@ export function renderWorkflow(target, kind, result, highlight) {
     const title = add(item, 'h2', card.heading);
     title.tabIndex = -1;
     title.dir = 'auto';
-    // A quoted card holds nothing but the source's title and one of its sentences.
-    const copy = add(card.quoted ? add(item, 'blockquote', '', 'source-quote') : item, 'p', card.quoted ? `“${card.copy}”` : card.copy);
-    copy.dir = 'auto';
-    if (card.quoted) add(item, 'p', 'In the source’s own words', 'hint source-quote-note');
+    // A quoted card holds nothing but the source's title and what it says itself. Sometimes the title is all there is.
+    if (card.copy) add(card.quoted ? add(item, 'blockquote', '', 'source-quote') : item, 'p', card.quoted ? `“${card.copy}”` : card.copy).dir = 'auto';
+    if (card.quoted) add(item, 'p', card.headline ? 'The source’s own headline' : 'In the source’s own words', 'hint source-quote-note');
     if (timeline) {
-      const source = publicSource(card.url);
-      if (source) {
-        const link = add(item, 'a', 'Read source ↗', 'source-link');
+      // Other sources on the same event follow the one the card was written from.
+      for (const [n, { title: name, url }] of [{ title: '', url: card.url }, ...card.also ?? []].entries()) {
+        const source = publicSource(url);
+        if (!source) continue;
+        if (n) add(item, 'span', ' · ', 'hint');
+        const link = add(item, 'a', n ? 'Another source ↗' : 'Read source ↗', 'source-link');
+        if (name) link.title = name;
         link.href = source.href;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
@@ -149,14 +152,14 @@ function activityText({ stage, data }) {
     case 'more-error': return `Gemini · Did not add more cards. ${data.message}`;
     case 'more-start': return 'Gemini · Writing cards for these sources only…';
     case 'more-done': return `FlipShorts · Added ${cardsText(data.retainedCards)}.`;
-    case 'recheck-start': return 'Reviewer · Checking the new cards…';
-    case 'recheck-done': return `Reviewer · Checked ${cardsText(data.checked.length)}. ${data.stillUnanswered.length} ${data.stillUnanswered.length === 1 ? 'question' : 'questions'} still open.`;
+    case 'recheck-start': return data.cards ? 'Reviewer · Checking the new cards…' : 'Reviewer · Looking for what is still missing…';
+    case 'recheck-done': return `Reviewer · Checked ${cardsText(data.checked.length)}. ${data.stillUnanswered.length} ${data.stillUnanswered.length === 1 ? 'question' : 'questions'} still open.${data.importantWithoutCard?.some(({ card }) => card) ? ` Added ${cardsText(data.importantWithoutCard.filter(({ card }) => card).length)} for results that had none.` : ''}`;
     case 'recheck-error': return `Reviewer · Did not finish checking the new cards. ${data.message}`;
     default: return '';
   }
 }
 
-const retryText = ({ reason, retryInSeconds, attempt, of }) => `${reason === 'network_or_interruption' ? 'The connection to Gemini was lost.' : 'Gemini is busy.'} Trying again in ${
+const retryText = ({ reason, retryInSeconds, attempt, of }) => `${{ network_or_interruption: 'The connection to Gemini was lost.', interrupted: 'Gemini stopped in the middle of its answer.' }[reason] ?? 'Gemini is busy.'} Trying again in ${
   retryInSeconds} ${retryInSeconds === 1 ? 'second' : 'seconds'}, attempt ${attempt + 1} of ${of}.`;
 const tabNames = { shorts: 'Shorts please!', catchup: 'Catch me up since...', comments: 'Kya bolti public?' };
 
@@ -191,6 +194,13 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   }
   function setStatus(view, kind, text, options) {
     showMessage(view.status, kind, text, options);
+    // What the reader came for leads: how much is new.
+    const [, count, rest] = view.editor && kind === 'detail' ? /^(\d+ updates?)( .*)$/s.exec(text) ?? [] : [];
+    if (count) {
+      view.status.textContent = '';
+      add(view.status, 'strong', count, 'update-count');
+      add(view.status, 'span', rest);
+    }
     showMessage(view.debugStatus, kind, text);
   }
   // What the run is doing now. A retry replaces it for a moment.
@@ -302,6 +312,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       showNote(view);
     }
     present(view, event);
+    // The same call starts over, so its unfinished draft goes.
+    if (event.stage === 'retry') view.preview.hidden = true;
   }
   function play(view, diagnostic = false) {
     if (replay) {
@@ -608,7 +620,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   }
   // Redraws the cards in place, so a reader who is already reading keeps their spot. A card that changed comes in softly.
   function showCards(view, kind, result) {
-    const texts = () => new Map([...view.results.querySelectorAll('[data-card]')].map((card) => [card.dataset.card, card.querySelector('h2').textContent + card.querySelector('h2 ~ :is(p, blockquote)').textContent]));
+    const texts = () => new Map([...view.results.querySelectorAll('[data-card]')].map((card) => [card.dataset.card, card.querySelector('h2').textContent + card.querySelector('h2 ~ :is(p, blockquote)')?.textContent]));
     const before = texts();
     const focused = document.activeElement?.closest('[data-card]')?.dataset.card;
     const draw = () => {
@@ -628,7 +640,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (!view.tests || !value) return;
     view.record = value;
     view.cards = cards ?? [];
-    view.tests.show(testResults(view.record, view.cards));
+    view.tests.show(view.record, view.cards);
     view.editor.mark(value, view.cards);
   }
   // What the timeline rests on, and what was left out because it could not be confirmed.
@@ -885,7 +897,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     }
     return runText({ tab: tabNames[kind], ...view.info, started: view.info.startedAt, usage, cost: Object.keys(usage).length ? cost : NaN,
       steps: view.trace.export(), dropped: view.trace.dropped, retries: [automatic && `${automatic} automatic`, asked && `${asked} with Try again`].filter(Boolean).join(', ') || 'None',
-      pages: on === undefined ? '' : !on ? 'Off' : opened ? `On, ${read} of ${opened} read` : 'On, none opened', tests: view.record ? testsText(testResults(view.record, view.cards)) : '' });
+      pages: on === undefined ? '' : !on ? 'Off' : opened ? `On, ${read} of ${opened} read` : 'On, none opened', tests: view.record ? [testsText(testResults(view.record, view.cards)), ...(view.record.questions.length ? ['', historyText(searchHistory(view.record, view.cards))] : [])].join('\n') : '' });
   }
   return { get selected() { return selected; }, debugRun() {
     const kind = selected;

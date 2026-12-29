@@ -1,4 +1,4 @@
-import { cardList, checkedBy } from './checks.js';
+import { cardList, checkedBy, searchHistory, testResults } from './checks.js';
 import { add } from './messages.js';
 
 const icons = { Passed: '✓', Fixed: '✎', Warning: '!', Failed: '×', 'Not run': '–' };
@@ -11,12 +11,24 @@ export function createTests(parent) {
   box.setAttribute('aria-labelledby', title.id);
   const total = add(box, 'p', '', 'hint');
   const list = add(box, 'ul');
-  function show(results) {
+  const history = add(parent, 'details', '', 'options search-history');
+  add(history, 'summary', 'Questions and searches');
+  const asked = add(history, 'ol');
+  function show(record, cards) {
+    const results = record && testResults(record, cards);
     list.replaceChildren();
+    asked.replaceChildren();
+    history.hidden = !record?.questions.length;
+    for (const { question, result, searches } of record ? searchHistory(record, cards) : []) {
+      const row = add(asked, 'li');
+      add(row, 'strong', question).dir = 'auto';
+      add(row, 'p', result);
+      for (const line of searches.length ? searches : ['Not searched']) add(row, 'p', line, 'hint').dir = 'auto';
+    }
     total.textContent = results ? Object.keys(icons).flatMap((result) => {
       const count = results.filter((item) => item.result === result).length;
       return count ? [`${count} ${result.toLowerCase()}`] : [];
-    }).join(' · ') : 'Nine checks run on the cards of each timeline. No run yet.';
+    }).join(' · ') : 'Eleven checks run on the cards of each timeline. No run yet.';
     for (const item of results ?? []) {
       const { id, name, checks, by, result, action } = item;
       const row = add(list, 'li');

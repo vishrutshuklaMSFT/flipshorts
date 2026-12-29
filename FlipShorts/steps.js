@@ -139,11 +139,13 @@ export function createSteps(parent) {
       for (const { entry } of steps) entry.open = open;
     },
     export() {
-      return steps.map(({ event, times }) => {
+      return steps.map(({ event, times }, i) => {
         const { text } = contents(event);
         if (event.stage !== 'draft') return { ...event, text };
-        const answered = steps.some(({ event: { stage, group } }) => stage === 'response' && group === event.group);
-        return { ...event, note: `Streamed drafts: ${drafts({ times })}. ${answered ? 'The full response follows.' : 'No full response arrived. This is the last draft.'}`,
+        // The same turn can fail and be asked again, so only what comes next in it counts.
+        const next = steps.slice(i + 1).find(({ event: { stage, kind, group } }) => group === event.group && (stage === 'response' || kind === 'error'))?.event;
+        const answered = next?.stage === 'response';
+        return { ...event, note: `Streamed drafts: ${drafts({ times })}. ${answered ? 'The full response follows.' : next?.stage === 'retry' ? 'The answer was interrupted, and this draft was discarded.' : 'No full response arrived. This is the last draft.'}`,
           text: answered ? '' : text };
       });
     }

@@ -67,7 +67,6 @@
 [data-state="unclear"] > .question-mark::before { content: "?" / ""; }
 [data-state="asked"] > .question-mark::before { content: "➜" / ""; color: var(--cp-accent); }
 .app .question-mark button { min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--cp-link); font-size: 12px; font-weight: 650; text-decoration: underline; }
-.question-tried { margin: 2px 0 0; padding: 0; list-style: none; color: var(--cp-text-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .questions { margin-top: 14px; }
 .questions-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .questions-bar h2 { flex: 1 1 150px; min-width: 0; font-size: 1rem; line-height: 1.25; }
@@ -92,7 +91,6 @@
 .questions[data-phase="waiting"] :is(.question-edit, .search-actions, .question-group) { display: none; }
 .questions[data-phase="waiting"] li:not([data-state="asked"]) { padding-inline: 10px; }
 .questions[data-phase="waiting"] li:not([data-state="asked"]) :is(label, .question-text) { font-weight: 450; color: var(--cp-text-muted); }
-.questions[data-phase="waiting"] li:not([data-state="asked"]) .question-tried { display: none; }
 .questions [data-state="asked"] { padding: 8px 10px 10px; border: 2px solid var(--cp-accent); border-radius: .625rem; background: var(--cp-highlight); }
 .questions [data-state="asked"] > .question-mark { color: var(--cp-text); font-weight: 650; }
 .questions[data-phase="running"] [data-state="answered"] :is(label, .question-text) { font-weight: 450; color: var(--cp-text-muted); }
@@ -240,12 +238,17 @@
 .workflow-more .workflow-activity { border-color: transparent; padding-inline: 0; }
 .workflow-more > button { margin-top: 10px; }
 #catchup-panel .workflow-status { margin-top: 0; }
+.app .workflow-status .update-count { display: inline; color: var(--cp-text); font-size: 1.15rem; font-weight: 750; }
+.app .workflow-status .update-count + span { display: inline; }
 .tests { padding: 10px 12px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-surface); }
 .tests h2 { font-size: 1rem; line-height: 1.2; }
 .tests ul { list-style: none; margin: 0; padding: 0; }
 .tests li { padding: 8px 0; border-top: 1px solid var(--cp-border); font-size: 13px; line-height: 1.4; }
 .tests li:first-child { margin-top: 8px; }
 .tests li p { margin: 2px 0 0; }
+.search-history ol { margin: 8px 0 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.4; }
+.search-history li + li { margin-top: 8px; }
+.search-history p { margin: 2px 0 0; overflow-wrap: anywhere; }
 .test-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .test-badge { padding: 1px 8px; border-radius: 20px; background: var(--cp-step-plugin); color: var(--cp-step-plugin-fg); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .test-badge[data-result="Passed"] { background: var(--cp-step-result); color: var(--cp-step-result-fg); }

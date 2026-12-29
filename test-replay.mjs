@@ -1,4 +1,4 @@
-// The mistakes found by hand in three real runs, as tests. No key and no network. See replay/cases.mjs.
+// The mistakes found by hand in four real runs, as tests. No key and no network. See replay/cases.mjs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as checks from './FlipShorts/checks.js';
@@ -10,7 +10,7 @@ import { cardFor, cases, lawsuit, replay, runs } from './replay/cases.mjs';
 const current = { runWorkflow, ...followup, ...checks };
 const alone = {}, reviewed = {};
 for (const [name, run] of Object.entries(runs)) {
-  if (run.recheck) {
+  if (!Object.keys(run.findings).length) {
     // Gemini's own cards and reviews. Nothing is scripted.
     reviewed[name] = await replay(current, run, 'recorded');
     for (const { id, title, avoided } of cases[name]) test(`${name} run, ${id}: ${title}`, () => assert(avoided(reviewed[name])));
@@ -25,7 +25,7 @@ test('first run: code alone drops card 5 and flags card 6, and leaves the rest t
   const { cards, record, tests } = alone.first;
   assert.deepEqual([runs.first.cards.length, cards.length, cardFor(alone.first, runs.first.sources.S5)], [7, 6, undefined]);
   assert.deepEqual([Object.values(record.flagged), record.settled], [['July 2026'], []]);
-  assert.deepEqual(tests, { source: 'Passed', newer: 'Passed', linked: 'Fixed', date: 'Fixed', repeat: 'Passed', claims: 'Passed', story: 'Passed', questions: 'Warning', earlier: 'Warning' });
+  assert.deepEqual(tests, { source: 'Passed', newer: 'Passed', linked: 'Fixed', date: 'Fixed', repeat: 'Passed', event: 'Passed', claims: 'Passed', story: 'Passed', questions: 'Warning', missed: 'Passed', earlier: 'Warning' });
   assert.equal(reviewed.first.cards.length, 7);
   assert.deepEqual([reviewed.first.record.settled.filter(({ how }) => how === 'corrected').length, reviewed.first.tests.earlier], [2, 'Fixed']);
 });
@@ -41,12 +41,23 @@ test('second run: the review that failed for real can no longer pass, and cards 
 test('third run: every card is confirmed, quotes its source or is gone', () => {
   const { cards, record, tests } = reviewed.third;
   assert.deepEqual(record.settled.map(({ id, how, reasons }) => [id, how, reasons.join('+')]), [['T2', 'removed', 'claims+story+incomplete'], ['T1', 'quoted', 'incomplete'], ['T3', 'corrected', 'claims+story'], ['T4', 'quoted', 'quote'],
-    ['T5', 'removed', 'cut'], ['T6', 'removed', 'claims+incomplete'], ['T7', 'removed', 'quote'], ['T8', 'quoted', 'quote'], ['T9', 'quoted', 'quote']]);
+    ['T5', 'removed', 'cut'], ['T6', 'removed', 'claims+incomplete'], ['T7', 'removed', 'quote'], ['T8', 'quoted', 'quote']]);
   const card = (id) => cardFor(reviewed.third, runs.third.sources[id]);
   assert.equal(card('S4').copy, 'METR and Redwood Research published their account of July’s Hugging Face breach.');
   assert.match(card('S7').copy, /^A California complaint details how .+ other AI labs report too\.$/);
   assert(cards.every(({ copy }) => /\.$/.test(copy)));
   assert.deepEqual([record.questions.map(({ answeredBy }) => answeredBy), tests.questions, tests.claims], [['', 'T8', ''], 'Warning', 'Fixed']);
+});
+
+test('fourth run: code alone stops the reworded searches, and a review that names the faults gets them fixed', async () => {
+  // Gemini's real reviews approved every card. No code can tell that they were wrong, so with them only the searches change.
+  const real = await replay(current, runs.fourth, 'recorded');
+  assert.deepEqual([real.record.settled, real.cards.length, real.tests.claims, real.tests.event, real.queries.length], [[], 6, 'Passed', 'Passed', 4]);
+  const { cards, record, tests } = reviewed.fourth;
+  assert.deepEqual(record.settled.map(({ id, how, reasons }) => [id, how, reasons.join('+')]), [['T3', 'corrected', 'claims'], ['T2', 'corrected', 'claims+turned'], ['T4', 'corrected', 'claims+turned'], ['T6', 'corrected', 'claims+onesided']]);
+  const lawsuitOnly = cardFor(reviewed.fourth, runs.fourth.sources.S13);
+  assert.deepEqual([lawsuitOnly.heading, lawsuitOnly.copy, lawsuitOnly.headline, lawsuitOnly.story], [runs.fourth.sources.S13.title, '', true, 'same']);
+  assert.deepEqual([cardFor(reviewed.fourth, runs.fourth.sources.S1).story, tests.missed, record.questions.map(({ answeredBy }) => answeredBy), cards.length], ['related', 'Fixed', ['', '', 'T5'], 7]);
 });
 
 test('second run: a question written before the search survives a review that ignores it', async () => {
@@ -65,5 +76,5 @@ test('without a review, the cards that pass the code checks stay and Gemini’s 
 
 test('no prompt mentions anything from this article', () => {
   const prompts = [themePrompt, questionsPrompt, ...[{}, { pages: true }].map(followup.timelinePrompt), ...[{}, { locked: false }, { again: true }, { pages: true }].map(followup.reviewerPrompt)].join(' ');
-  assert.doesNotMatch(prompts, /openai|hugging|california|lawsuit|legal|regulat|EIM1|swarm|exploit|tailscale|elastic|sandbox|benchmark/i);
+  assert.doesNotMatch(prompts, /openai|hugging|california|lawsuit|legal|regulat|EIM1|swarm|exploit|tailscale|elastic|sandbox|benchmark|attorney|subpoena|\bsue|malware|artex|jfrog|revoke|wiki|fortune/i);
 });
