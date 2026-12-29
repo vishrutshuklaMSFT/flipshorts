@@ -30,7 +30,14 @@ export function sortNames(specifics, { title, theme, text }) {
   const head = `${spaced(title)}${spaced(theme)}`;
   const counts = specifics.map((name) => mentions(name, text ?? '')), most = Math.max(0, ...counts);
   const main = specifics.filter((name, i) => formsOf(name).some((form) => contains(head, form)) || (counts[i] > 0 && counts[i] >= most * mainShare));
-  return { main, side: specifics.filter((name) => !main.includes(name)), counts: Object.fromEntries(specifics.map((name, i) => [name, counts[i]])) };
+  return { main, side: specifics.filter((name) => !main.includes(name)), short: main.flatMap((name) => lastAlone(name, text ?? '')), counts: Object.fromEntries(specifics.map((name, i) => [name, counts[i]])) };
+}
+// The last word of a name, if the article itself uses it alone: “Harkness” for Jim Harkness, but not “River” for the Patapsco River.
+function lastAlone(name, text) {
+  const words = name.trim().split(/\s+/), last = words.at(-1);
+  if (words.length < 2 || /\d/.test(name) || !/^\p{Lu}.{3}/u.test(last)) return [];
+  const count = (wanted) => text.split(new RegExp(`(?<![\\p{L}\\p{N}])${wanted.replace(/[^\p{L}\p{N}-]/gu, '.')}(?![\\p{L}\\p{N}])`, 'u')).length - 1;
+  return count(last) - count(words.slice(-2).join(' ')) >= 2 ? [last] : [];
 }
 
 // Names in the theme that the list of names does not have. An abbreviation such as AI or US names nothing by itself.
@@ -38,6 +45,28 @@ const themeNames = (theme) => (theme ?? '').split(/\s+/).map((word) => word.repl
   .filter((word) => /^\p{Lu}/u.test(word) && word.length > 3 && subjectWord(word)).map((word) => spaced(word));
 const names = (list, text) => list.some((name) => formsOf(name).some((form) => contains(text, form)));
 export const namesMain = (text, { main, theme }) => names(main, spaced(text)) || themeNames(theme).some((name) => contains(spaced(text), name));
+
+const letters = (text) => spaced(text).replaceAll(' ', '');
+const smallWord = /^(?:a|an|and|at|by|de|for|in|la|of|on|the|to|und)$/i;
+const initials = (words) => words.filter((word) => !smallWord.test(word)).map((word) => word[0]).join('');
+// The same name written another way: in one word or in several (HuggingFace, Open AI), as its initials, or with the words behind its initials.
+function writtenOtherwise(name, text) {
+  const whole = letters(name), parts = spaced(text).trim().split(' ');
+  if (whole.length > 3 && parts.some((_, i) => {
+    let joined = '';
+    for (let j = i; j < parts.length && joined.length < whole.length; j++) joined += parts[j];
+    return joined === whole;
+  })) return true;
+  const words = name.match(/[\p{L}\p{N}]+/gu) ?? [], and = words.findIndex((word) => /^and$/i.test(word));
+  // Centers for Disease Control and Prevention is the CDC, and Food and Drug Administration the FDA.
+  const short = words.length < 3 ? [] : [initials(words), and > 0 ? initials(words.slice(0, and)) : ''].filter((item) => /^\p{Lu}{3,}$/u.test(item));
+  if (short.some((item) => new RegExp(`(?<![\\p{L}\\p{N}])${item}(?![\\p{L}\\p{N}])`, 'u').test(text))) return true;
+  if (!/^\p{Lu}{3,}$/u.test(name)) return false;
+  const all = (text.match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !smallWord.test(word)), size = [...name].length;
+  return all.some((_, i) => { const run = all.slice(i, i + size); return run.length === size && run.every((word) => /^\p{Lu}\p{Ll}/u.test(word)) && initials(run) === name; });
+}
+// Whether a text names what the article is mainly about, in any of the usual ways to write it.
+export const namesCentral = (text, about) => namesMain(text, about) || names(about.short ?? [], spaced(text)) || about.main.some((name) => writtenOtherwise(name, text));
 const themeWords = (text, { title, theme }) => shared(contentWords(text), contentWords(`${title} ${theme}`)).length;
 
 // Whether a question is about the main point. The search decides, because it is what brings the results: "0" names the main point, "1" names
@@ -66,8 +95,9 @@ const askedFor = new Set(`action additional affect announce announcement become 
   official progress publish recent regard report research researcher respond response result reveal similar since specific status step subsequent take update`.split(/\s+/).map(stem));
 // From this many on, a question names something so specific that an answer without any of it is about something else.
 const specificWords = 4;
-// Whether a text has a subject word of the question, apart from the names that every result has. Only English on both sides can be compared. A
-// question that only asks what was done about the article's event has no such word, and a right answer can use other ones, so there code has no say.
+// Whether a text has a subject word of the question, apart from the names that every result has. It counts only where Gemini did not say what a
+// sentence tells about the question, because a right answer often uses other words. Only English on both sides can be compared. A question that
+// only asks what was done about the article's event has no such word, so there code has no say.
 export function touches(question, text, about) {
   if (!english.test(question) || !english.test(text)) return true;
   const known = namesIn(about), has = new Set([...contentWords(text)].map(stem));

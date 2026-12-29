@@ -41,13 +41,13 @@ test('second run: the review that failed for real can no longer pass, and cards 
 test('third run: every card is confirmed, quotes its source or is gone', () => {
   const { cards, record, tests } = reviewed.third;
   assert.deepEqual(record.settled.map(({ id, how, reasons }) => [id, how, reasons.join('+')]), [['T2', 'removed', 'claims+story+incomplete'], ['T1', 'quoted', 'incomplete'], ['T3', 'corrected', 'claims+story'], ['T4', 'quoted', 'proof'],
-    ['T5', 'removed', 'cut'], ['T6', 'removed', 'claims+incomplete'], ['T7', 'removed', 'proof'], ['T8', 'quoted', 'proof']]);
+    ['T5', 'removed', 'cut'], ['T6', 'removed', 'claims+incomplete'], ['T7', 'removed', 'proof'], ['T8', 'removed', 'distant']]);
   const card = (id) => cardFor(reviewed.third, runs.third.sources[id]);
   assert.equal(card('S4').copy, 'METR and Redwood Research published their account of July’s Hugging Face breach.');
   assert.match(card('S7').copy, /^A California complaint details how .+ other AI labs report too\.$/);
   assert(cards.every(({ copy }) => /\.$/.test(copy)));
   assert.deepEqual([record.questions.map(({ answeredBy }) => answeredBy), tests.questions, tests.claims], [['', '', ''], 'Warning', 'Fixed']);
-  assert.deepEqual(record.answersRefused.map(({ card: id, reason }) => [id, reason]), [['T8', 'the card has no subject word of the question']], 'a card about price plans is no answer to a question about evaluations');
+  assert.deepEqual([cardFor(reviewed.third, runs.third.sources.S8), record.unmatched], [undefined, []], 'a card about price plans is not about this article, and no answer was lost');
 });
 
 test('fourth run: code alone stops the reworded searches, and a review that names the faults gets them fixed', async () => {
@@ -55,10 +55,10 @@ test('fourth run: code alone stops the reworded searches, and a review that name
   const real = await replay(current, runs.fourth, 'recorded');
   assert.deepEqual([real.record.settled, real.cards.length, real.tests.claims, real.tests.event, real.queries.length], [[], 6, 'Passed', 'Passed', 4]);
   const { cards, record, tests } = reviewed.fourth;
-  assert.deepEqual(record.settled.map(({ id, how, reasons }) => [id, how, reasons.join('+')]), [['T3', 'corrected', 'claims'], ['T2', 'corrected', 'claims+turned'], ['T4', 'corrected', 'claims+turned'], ['T6', 'corrected', 'claims+onesided']]);
+  assert.deepEqual(record.settled.map(({ id, how, reasons }) => [id, how, reasons.join('+')]), [['T3', 'corrected', 'claims'], ['T2', 'corrected', 'claims+turned'], ['T4', 'removed', 'distant'], ['T6', 'corrected', 'claims+onesided']]);
   const lawsuitOnly = cardFor(reviewed.fourth, runs.fourth.sources.S13);
   assert.deepEqual([lawsuitOnly.heading, lawsuitOnly.copy, lawsuitOnly.headline, lawsuitOnly.story], [runs.fourth.sources.S13.title, '', true, 'same']);
-  assert.deepEqual([cardFor(reviewed.fourth, runs.fourth.sources.S1).story, tests.missed, record.questions.map(({ answeredBy }) => answeredBy), cards.length], ['related', 'Fixed', ['', '', 'T5'], 7]);
+  assert.deepEqual([cardFor(reviewed.fourth, runs.fourth.sources.S1), tests.missed, record.questions.map(({ answeredBy }) => answeredBy), cards.length], [undefined, 'Fixed', ['', '', 'T5'], 6], 'a malware campaign that has only the subject in common is left out');
 });
 
 test('second run: a question written before the search survives a review that ignores it', async () => {

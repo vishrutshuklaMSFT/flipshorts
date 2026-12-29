@@ -1,6 +1,6 @@
 import { fitCard, usableCards } from './card-fit.js';
 import { cutOffClaim, earlierDate, namedDates, newRecord } from './checks.js';
-import { besideThePoint, commonWords, distance, likelyPairs, onlyFinds, overlap, toldBefore, touches } from './compare.js';
+import { besideThePoint, commonWords, distance, likelyPairs, namesCentral, onlyFinds, overlap, toldBefore, touches } from './compare.js';
 import { geminiModels, schemaProblem } from './contract.js';
 import { contests, finished, newsCard, numbered, ownWords, repeatsSource, sameWords, sentenceById, splitSentences, wholeSentences, withIds } from './evidence.js';
 import { SummaryError } from './gemini.js';
@@ -165,7 +165,7 @@ const usable = (sources) => sources.filter(({ left }) => !left);
 // Sources that no card uses. One whose card made up a link, had nothing new, or reported an event that has a card, stays out.
 function spareSources({ sources, cards, record }) {
   const out = new Set([...cards.map(({ sourceId }) => sourceId), ...record.merged.map(({ sourceId }) => sourceId),
-    ...record.settled.filter(({ how, reasons }) => how === 'removed' && reasons.some((reason) => ['story', 'old', 'side'].includes(reason))).map(({ sourceId }) => sourceId)]);
+    ...record.settled.filter(({ how, reasons }) => how === 'removed' && reasons.some((reason) => ['story', 'old', 'side', 'distant'].includes(reason))).map(({ sourceId }) => sourceId)]);
   return usable(sources).filter(({ id }) => !out.has(id));
 }
 const idOf = (value) => typeof value === 'string' && value !== 'none' ? value : '';
@@ -212,6 +212,7 @@ function settleByCode(cards, state) {
     delete card.doubt;
     if (doubt) settle(card, [doubt], state);
   }
+  dropDistant(state);
 }
 
 // The reviewer's check of one card, if there is exactly one and it is complete. Two different checks contradict each other, so neither counts.
@@ -261,6 +262,16 @@ function leaveOut(card, reason, state, detail) {
   state.cards = state.cards.filter((other) => other !== card);
   state.dropped.push(source.id);
   record.settled = [...record.settled.filter(({ id }) => id !== card.id), { id: card.id, how: 'removed', reasons: [reason], detail, heading: card.heading, copy: card.copy, source: source.title, sourceId: source.id }];
+}
+
+// Gemini may call a card related that has only the subject in common with the article. So a related card has to name what the article is mainly
+// about. Without such a name to look for, nothing is left out.
+const tooFar = ({ story, heading, copy }, { about }) => about.main.length && story !== 'same' && !namesCentral(`${heading} ${copy}`, about) ? `it is only related, and names nothing the article is mainly about: ${about.main.join(', ')}` : '';
+function dropDistant(state) {
+  for (const card of [...state.cards]) {
+    const reason = tooFar(card, state);
+    if (reason) leaveOut(card, 'distant', state, reason);
+  }
 }
 
 // What Gemini pointed at, spelled out, so that nobody has to look up an ID in Debug.
@@ -318,6 +329,7 @@ export function applyChecks({ checks, pairs, weakest }, cards, state, asked = []
   record.pairs.push(...asked.map(({ id, ...pair }) => ({ ...pair, same: same.some((item) => item.id === id) })));
   mergeEvents(checks, cards, state, same.map(({ between }) => between));
   dropWeakest(weakest, state);
+  dropDistant(state);
 }
 
 // Of a likely pair, one can be a source without a card. Returns the card that Gemini confirmed for it. One page can hold more than one piece of
@@ -416,23 +428,28 @@ export function addMissed(missed, state) {
       left.push({ ...entry, reason: 'about a side detail: it names nothing of the article’s main point' });
       continue;
     }
+    const own = newsCard(source, item.newsFrom, item.titleSaysIt === true), story = sentenceById(source, item.storyFrom) ? 'same' : 'related';
+    const far = own && tooFar({ ...own, story }, state);
+    if (far) {
+      left.push({ ...entry, reason: far });
+      continue;
+    }
     if (record.missed.filter(({ card }) => card).length >= maxMissed) {
       left.push({ ...entry, reason: `only ${maxMissed} more cards at the end` });
       continue;
     }
     record.missed.push(entry);
-    const own = newsCard(source, item.newsFrom, item.titleSaysIt === true);
     if (!own || state.cards.some(({ heading }) => fold(heading.trim()) === fold(own.heading.trim()))) {
       left.push({ ...entry, reason: own ? 'a card has this heading' : 'no sentence was named that can stand by itself' });
       continue;
     }
     entry.card = `T${++state.written}`;
-    state.cards.push({ id: entry.card, ...own, quoted: true, story: sentenceById(source, item.storyFrom) ? 'same' : 'related', sourceId: source.id, url: source.url, sourceDate: source.publicationDate,
+    state.cards.push({ id: entry.card, ...own, quoted: true, story, sourceId: source.id, url: source.url, sourceDate: source.publicationDate,
       added: state.extra?.sources.includes(source.id) ? 'search' : 'review' });
     record.checked.push(entry.card);
     const question = record.questions.find(({ id, answeredBy }) => id === item.question && !answeredBy);
     const answer = `${own.heading} ${own.copy}`;
-    if (question && touches(question.question, answer, state.about)) Object.assign(question, { answeredBy: entry.card, answerFrom: own.copy || own.heading, late: true });
+    if (question && answers(item.tells, question.question, answer, state)) Object.assign(question, { answeredBy: entry.card, answerFrom: own.copy || own.heading, late: true });
     else if (question) record.answersRefused.push({ question: question.question, card: entry.card, reason: noWord });
   }
   state.cards.sort(byDate);
@@ -442,10 +459,13 @@ export function addMissed(missed, state) {
 // A claim the reviewer rejected answers nothing, even if the card now quotes its source.
 const holds = ({ cards, record }, id) => cards.some((card) => card.id === id) && !record.settled.some((item) => item.id === id && item.how === 'quoted' && item.reasons.some((reason) => reason === 'claims' || reason === 'turned'));
 
-// The sentence that answers a question. It has to be one of the card's own source, or of a source merged into the card, and it has to have a
-// subject word of the question. Returns the sentence, or why the answer does not count.
-const noWord = 'the card has no subject word of the question';
+const noWord = 'the card has no subject word of the question, and Gemini did not say what it tells about it';
 const saysNothing = (tells) => typeof tells === 'string' && /^\W*(?:nothing|none)\W*$/i.test(tells);
+// Whether an answer counts. If Gemini said what the sentence tells about the question, that is its judgment, and code has no better one. Only
+// where it did not say, as with the results it names at the very end, a subject word of the question has to be there.
+const answers = (tells, question, text, { about }) => (typeof tells === 'string' && tells.trim() !== '' && !saysNothing(tells)) || touches(question, text, about);
+// The sentence that answers a question. It has to be one of the card's own source, or of a source merged into the card. Returns the sentence, or
+// why the answer does not count.
 function answerOf(item, id, question, state) {
   const { cards, sources, record } = state;
   if (saysNothing(item.tells)) return { reason: 'Gemini says that this sentence tells nothing about what is asked' };
@@ -453,7 +473,7 @@ function answerOf(item, id, question, state) {
   const own = new Set([card.sourceId, ...record.merged.filter(({ into }) => into === id).map(({ sourceId }) => sourceId)]);
   const found = sources.filter((source) => own.has(source.id)).map((source) => sentenceById(source, item.answerFrom)).find(Boolean);
   if (!found) return { reason: 'Gemini named no sentence of its source that answers it' };
-  return touches(question, `${found.text} ${card.heading} ${card.copy}`, state.about) ? { text: found.text } : { reason: noWord };
+  return answers(item.tells, question, `${found.text} ${card.heading} ${card.copy}`, state) ? { text: found.text } : { reason: noWord };
 }
 
 // Marks which questions a card answers. The list itself is locked. The reviewer may name a question by its ID or its exact text.
@@ -490,18 +510,18 @@ export function compareAgain({ open, answers: first }, state, late = false) {
     // Gemini sometimes names a source's sentence right away and leaves the question out here. That counts the same.
     const named = about(first), again = about(open), mine = again.length ? again : named.map(({ answerFrom, tells }) => ({ closest: answerFrom, tells, answers: Boolean(idOf(answerFrom)) && typeof tells === 'string' && !saysNothing(tells) }));
     if (mine.length !== 1) continue;
-    const [{ closest, tells, answers }] = mine, entry = { question: question.question, closest, tells: typeof tells === 'string' ? tells.slice(0, 200).toWellFormed() : '', answers: answers === true };
+    const [{ closest, tells, answers: yes }] = mine, entry = { question: question.question, closest, tells: typeof tells === 'string' ? tells.slice(0, 200).toWellFormed() : '', answers: yes === true };
     record.comparedAgain.push(entry);
-    if (answers !== true || saysNothing(tells)) continue;
+    if (yes !== true || saysNothing(tells)) continue;
     const earlier = state.cards.find(({ id }) => id === current(typeof closest === 'string' ? closest.trim() : '', record));
     const source = usable(state.sources).find((item) => sentenceById(item, closest));
     const card = earlier ?? (source && state.cards.find(({ id, sourceId }) => sourceId === source.id || record.merged.some((item) => item.into === id && item.sourceId === source.id)));
     if (card && holds(state, card.id)) {
       const text = earlier ? card.copy || card.heading : sentenceById(source, closest).text;
-      if (touches(question.question, `${text} ${card.heading} ${card.copy}`, state.about)) Object.assign(question, { answeredBy: card.id, answerFrom: text, again: true, ...(late ? { late } : {}) });
+      if (answers(tells, question.question, `${text} ${card.heading} ${card.copy}`, state)) Object.assign(question, { answeredBy: card.id, answerFrom: text, again: true, ...(late ? { late } : {}) });
       else entry.refused = noWord;
     } else if (source && !card && spareSources(state).includes(source)) {
-      if (touches(question.question, `${sentenceById(source, closest).text} ${source.title}`, state.about)) found.push({ source: source.id, question: question.id, newsFrom: closest });
+      if (answers(tells, question.question, `${sentenceById(source, closest).text} ${source.title}`, state)) found.push({ source: source.id, question: question.id, newsFrom: closest, tells });
       else entry.refused = noWord;
     }
   }
@@ -845,8 +865,10 @@ async function addCards(state, options) {
       }
       applyAnswers(answer.answers, state, true);
       // A source that answers an open question gets a card in its own words, like any other result that matters.
-      const found = compareAgain(answer, state, true).filter(({ source }) => !list(answer.missed).some((item) => item?.source === source && idOf(item.newsFrom)));
-      const left = addMissed([...list(answer.missed), ...found.map((item) => ({ ...item, titleSaysIt: false, isNew: true, sameEvent: 'none', storyFrom: 'none' }))], state);
+      const found = compareAgain(answer, state, true), named = list(answer.missed).filter((item) => idOf(item?.newsFrom));
+      // If both steps point at the same sentence, the second one also said what it tells about the question.
+      const missed = list(answer.missed).map((item) => ({ ...item, tells: undefined, ...found.find(({ source, newsFrom }) => source === item?.source && newsFrom === item.newsFrom) }));
+      const left = addMissed([...missed, ...found.filter(({ source }) => !named.some((item) => item.source === source)).map((item) => ({ ...item, titleSaysIt: false, isNew: true, sameEvent: 'none', storyFrom: 'none' }))], state);
       Object.assign(record, { gap: extra.gap, last: 'done' });
       run.trace('plugin', 'FlipShorts', 'Review of the new cards', { checked: extra.written.filter((id) => record.checked.includes(id)), proof, cardsSettled: record.settled.filter((item) => !settled.has(item)),
         ...(record.merged.length > merged ? { mergedEvents: record.merged.slice(merged) } : {}), ...(record.missed.length ? { importantWithoutCard: record.missed } : {}), ...(left.length ? { resultsWithoutCard: left } : {}), ...comparedIn(record, before),

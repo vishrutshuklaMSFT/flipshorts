@@ -141,7 +141,9 @@ function lineProblem(line, limit, earlier) {
 const line = (value) => typeof value === 'string' ? value.trim() : '';
 
 export const maxQuestions = 6;
-export const questionProblem = (question, earlier) => lineProblem(question, 200, earlier.map((other) => other.question));
+// With nothing to ask, Gemini sometimes fills the field with “none”. One word is never a question.
+const placeholder = /^\W*(?:not (?:applicable|available|needed)|(?:none|nothing|no|any) (?:more |further |other |new |open |additional )?(?:questions?|needed|to ask|to add)|n\W?a|questions? ?\d*)\W*$/i;
+export const questionProblem = (question, earlier) => lineProblem(question, 200, earlier.map((other) => other.question)) || (words(question).length < 2 || placeholder.test(question) ? 'not a question' : '');
 
 // What a reader would want to know next, most important first. From here on the list is locked: later steps can answer a
 // question or reword its search, but not drop or replace it. A question whose search cannot be used stays, without one.

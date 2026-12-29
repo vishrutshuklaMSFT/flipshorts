@@ -11,7 +11,7 @@ const tests = {
   event: ['One card per event', 'No two cards report the same event, even from different sources. Code looks for likely pairs, and Gemini decides about each.', 'gemini'],
   fresh: ['Every card tells something new', 'Gemini has to name the source sentence that tells what is new since the article. Code checks that the source has it, and that it does not put its news on an earlier day. Without one, the card goes.', 'proof'],
   claims: ['Every sentence is proven by the source', 'Gemini has to name the source sentence that proves each sentence of a card, and code checks that its source has that sentence. Something asked for, alleged or judged is not reported as done, and a denial is not left out.', 'proof'],
-  story: ['Same story or related', 'Each card says which it is. “Same story” needs a sentence of the source that shows it, and no card claims a link that its source does not make.', 'proof'],
+  story: ['Same story or related', 'Each card says which it is. “Same story” needs a sentence of the source that shows it, no card claims a link that its source does not make, and a related card names what the article is mainly about.', 'proof'],
   questions: ['Important questions are answered', 'Every question written before the search has a card that answers it. Gemini has to name the sentence with the answer.', 'proof'],
   missed: ['No important result was left out', 'After the last round, no result without a card reports a major development or answers an open question.', 'gemini'],
   earlier: ['Source is not about an earlier event', 'A source that names a date on or before the article’s is checked for what it is really about.', 'both']
@@ -97,8 +97,8 @@ export function testResults(record, cards = []) {
   const why = { claims: 'not everything on it is in the source', turned: 'it reported something asked for, alleged or judged as done', onesided: 'it left out a denial, or who the accusation comes from',
     story: 'it claimed a link that its source does not make', proof: 'Gemini named no sentence of the source for every sentence on it',
     cut: 'it used a sentence that the search result cuts off', incomplete: 'it stopped in the middle of a sentence', unchecked: 'Gemini did not check it',
-    old: 'it told nothing new', side: 'it was about a side detail', unsupported: 'its source does not say it' };
-  const kindOf = ({ reasons }) => reasons.includes('old') || reasons.includes('side') ? 'fresh' : reasons.includes('story') ? 'story' : 'claims';
+    distant: 'it was only related, and named nothing the article is mainly about', old: 'it told nothing new', side: 'it was about a side detail', unsupported: 'its source does not say it' };
+  const kindOf = ({ reasons }) => reasons.includes('old') || reasons.includes('side') ? 'fresh' : reasons.includes('story') || reasons.includes('distant') ? 'story' : 'claims';
   function settled(kind) {
     const mine = record.settled.filter((item) => kindOf(item) === kind);
     const list = (how) => mine.filter((item) => item.how === how);

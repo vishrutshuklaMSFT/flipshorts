@@ -9,7 +9,7 @@ import { recordCadence } from './FlipShorts/card-replay.js';
 import { detectArticleLanguage } from './FlipShorts/article-language.js';
 import { fitCard } from './FlipShorts/card-fit.js';
 import { earlierDate, historyText, newRecord, readableDate, searchHistory, testResults } from './FlipShorts/checks.js';
-import { commonWords, copyOf, likelyPairs, touches, toldBefore } from './FlipShorts/compare.js';
+import { commonWords, copyOf, likelyPairs, namesCentral, touches, toldBefore } from './FlipShorts/compare.js';
 import { approvedSearches, continueFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
 import { timeLimit } from './FlipShorts/model-turn.js';
 import { continueComments, fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
@@ -650,6 +650,20 @@ test('questions are plain, distinct and at most six, in order, and the first thr
   for (const value of [undefined, 'text', {}, [[]], [{}]]) assert.deepEqual(lockedQuestions(value, { article: story }).questions, []);
 });
 
+test('a placeholder never becomes a question, wherever Gemini puts it', async () => {
+  const empty = ['none', 'None.', '“none”', 'n/a', 'N/A', 'nothing', 'No questions', 'No further questions.', 'not applicable', 'Question 1', 'Q1', 'keine', '-', '?', 'null', 'なし'];
+  const search = 'Northwind AI agents reliability benchmark';
+  for (const question of empty) {
+    assert.deepEqual(lockedQuestions([{ question, search }], { article: story }).questions, [], question);
+    assert.deepEqual(checkQuestions({ questions: [{ question, search }] }, { article: story, specifics: ['Northwind'] }).candidates, [], question);
+  }
+  for (const question of ['Who won?', 'Was nothing done afterwards?', 'Are there no questions left open?', '現在の状況はどうですか?']) assert.equal(lockedQuestions([{ question, search }], { article: story }).questions.length, 1, question);
+  // Without a list, the review may write questions. A placeholder brings no search either, and a real one next to it still counts.
+  const play = async (added) => { const run = follow({ questions: undefined, answers: [{ cards: [update('S1')] }, plan({ answers: [], added })] }); const end = await run.start(); return [end.record.questions.map(({ question }) => question), (end.offered ?? []).length, verdict(end, 'questions').result]; };
+  assert.deepEqual(await play([{ question: 'none', answeredBy: '', search: better }]), [[], 0, 'Not run']);
+  assert.deepEqual(await play([{ question: 'none', answeredBy: '', search: better }, { question: 'Did customers return?', answeredBy: '', search: better }]), [['Did customers return?'], 1, 'Warning']);
+});
+
 test('a question the article already answers, or one about a side detail, makes room for the next', () => {
   const [first, second, side] = good.questions;
   const answered = { question: 'Why did Northwind rehire its staff?', effect: 'It explains the reversal.', covered: 'F2', canChange: false, central: true, search: 'Northwind staff reversal reasons explained' };
@@ -988,7 +1002,7 @@ test('the reviewer sees the evidence but not the conversation, and only it gets 
 
 test('an open question waits for approval, and the review joins the main conversation as a tool result', async () => {
   const review = openQ2(better, { checks: [{ card: 'T1', supported: false, quote, story: 'related', falseLink: false, correction: { heading: 'Corrected heading', copy: 'Only what the source says.', keyword: 'Corrected' } }] });
-  const run = follow({ answers: [{ cards: [update('S1')] }, review, { cards: [update('S11'), update('S1'), update('S12', { heading: 'corrected heading' })] },
+  const run = follow({ specifics: [], answers: [{ cards: [update('S1')] }, review, { cards: [update('S11'), update('S1'), update('S12', { heading: 'corrected heading' })] },
     { answers: [{ question: 'Q2', answeredBy: 'T2' }], checks: fine(['T2']) }] });
   const { state, offered, ...first } = await run.start();
   assert.deepEqual(offered, [{ id: 'Q2', question: locked[1].question, search: better }]);
@@ -1094,7 +1108,7 @@ test('a card in doubt is corrected, quotes its source or goes, and never carries
   const snippet = 'The council **approved** the plan in “full”. The council will publish its costs in May. A second independent audit';
   const tiny = (query) => Response.json({ results: ['council', 'register'].map((name, i) => ({ title: `${query} ${name} approved`, snippet: i ? 'and nothing more was said about' : snippet, date: `2026-10-0${i + 1}`, url: `https://${query.split(' ')[0].toLowerCase()}.example.com/${i}` })) });
   const play = async (copy, check, more = {}) => {
-    const run = follow({ tiny, ids: ['S1', 'S3'], questions: [['Q1', 'What did the council decide on the plan?'], ['Q2', 'Was the plan approved in full?']].map(([id, question], i) => ({ id, question, search: searches[i] })), answers: [{ cards: [update('S1', { copy, ...more })] }, plan({ checks: fine(['T1'], check) })] });
+    const run = follow({ specifics: [], tiny, ids: ['S1', 'S3'], questions: [['Q1', 'What did the council decide on the plan?'], ['Q2', 'Was the plan approved in full?']].map(([id, question], i) => ({ id, question, search: searches[i] })), answers: [{ cards: [update('S1', { copy, ...more })] }, plan({ checks: fine(['T1'], check) })] });
     const { state, ...end } = await run.start();
     assert(end.cards.every((card) => !card.problem && !card.doubt));
     return { ...end, state, run, card: end.cards[0], how: end.record.settled.map(({ how, reasons }) => [how, ...reasons]) };
@@ -1250,7 +1264,7 @@ const proven = (...entries) => entries.map(([quoted, sourceSays = 'done', cardSa
 test('every sentence needs its own proof, and something asked for is not something done', async () => {
   const title = 'Registry asked to revoke a leaked Northwind token', said = 'A researcher asked the registry to revoke the token. Both folders were empty.';
   const play = async (copy, check) => {
-    const { state, ...end } = await follow({ tiny: news([{ title, snippet: said, url: 'token' }]), answers: [{ cards: [update('S1', { copy })] }, plan({ checks: fine(['T1'], { storyQuote: 'a leaked Northwind token', ...check }) })] }).start();
+    const { state, ...end } = await follow({ specifics: [], tiny: news([{ title, snippet: said, url: 'token' }]), answers: [{ cards: [update('S1', { copy })] }, plan({ checks: fine(['T1'], { storyQuote: 'a leaked Northwind token', ...check }) })] }).start();
     return [end.record.settled.map(({ how, reasons }) => [how, ...reasons]), end.cards[0]?.copy, end.cards[0]?.story, end.record.unproven, verdict(end, 'claims')];
   };
   const wrong = 'Both folders were empty. The token was revoked.', asked = 'A researcher asked the registry to revoke the token.';
@@ -1297,7 +1311,7 @@ test('two sources on one event become one card, also across the two rounds', asy
   const first = update('S1', { heading: 'OrcaLab finds malware', copy: 'Researchers at OrcaLab found the VEXOR malware.' }), second = update('S2', { heading: 'VEXOR campaign analyzed', copy: 'OrcaLab described how VEXOR works.', story: 'related' });
   const quote = 'Researchers at OrcaLab found the VEXOR malware.';
   const questions = [{ id: 'Q1', question: 'Which malware did researchers find?', search: searches[0] }, locked[1]];
-  const run = follow({ questions, tiny: news(items), open: pageOfText({ two: 'OrcaLab described how VEXOR works. The threat report lists detection steps and logs.' }), pages: true, automatic: true, answers: [{ cards: [first] }, openQ2(better, { checks: fine(['T1'], { quote }) }), { cards: [second] },
+  const run = follow({ specifics: [], questions, tiny: news(items), open: pageOfText({ two: 'OrcaLab described how VEXOR works. The threat report lists detection steps and logs.' }), pages: true, automatic: true, answers: [{ cards: [first] }, openQ2(better, { checks: fine(['T1'], { quote }) }), { cards: [second] },
     { answers: [{ question: 'Q2', answeredBy: 'none' }], checks: fine(['T2'], { quote: 'OrcaLab described how VEXOR works.', story: 'related', sameEvent: 'T1' }) }] });
   const end = await run.start();
   const input = JSON.parse(run.reviews[1].contents[0].parts[0].text);
@@ -1307,7 +1321,7 @@ test('two sources on one event become one card, also across the two rounds', asy
   assert.match(verdict(end, 'event').action, /^Merged “OrcaLab finds malware” into card 1, which links to both sources\.$/);
   assert.equal(verdict(end, 'repeat').result, 'Passed');
   // Asked about a pair, the reviewer has to answer. Without a yes nothing is merged.
-  const apart = async (more) => follow({ tiny: news(items.map((item) => ({ ...item, found: searches[0] }))), ids: ['S1', 'S2'], answers: [{ cards: [first, { ...second, copy: 'The lab OrcaLab describes the VEXOR threat.' }] }, plan({ checks: [...fine(['T1'], { quote }), ...fine(['T2'], { quote: 'VEXOR threat: detection and logs' })], ...more })] }).start();
+  const apart = async (more) => follow({ specifics: [], tiny: news(items.map((item) => ({ ...item, found: searches[0] }))), ids: ['S1', 'S2'], answers: [{ cards: [first, { ...second, copy: 'The lab OrcaLab describes the VEXOR threat.' }] }, plan({ checks: [...fine(['T1'], { quote }), ...fine(['T2'], { quote: 'VEXOR threat: detection and logs' })], ...more })] }).start();
   const two = await apart(), one = await apart({ same: [['T1', 'T2']] });
   assert.deepEqual([two.cards.length, verdict(two, 'event').result, two.record.pairs.map(({ same }) => same)], [2, 'Passed', [false]]);
   assert.match(verdict(two, 'event').action, /Code can’t judge meaning/);
@@ -1854,7 +1868,7 @@ test('a result without a card is linked only if its news is the card’s news, a
   assert.deepEqual([(await play([side])).cards.length, (await play([{ ...side, storyQuote: 'Kestrel reached a record' }])).cards.length], [1, 2], 'only if neither Gemini nor code connects it with the article');
 });
 
-test('an answer needs a sentence of the card’s source, with a word of the question', async () => {
+test('an answer needs a sentence of the card’s source, and what it tells or a word of the question', async () => {
   const questions = [{ id: 'Q1', question: 'Who will replace Kestrel as the main contractor?', search: searches[0] }, { id: 'Q2', question: 'What will the final design of the bridge look like?', search: searches[1] }];
   const play = async (answers) => {
     const { state, ...end } = await follow({ questions, tiny: news([{ title: 'TRANSPORTATION', snippet: 'A joint venture will provide the final design of the bridge.', url: 'design' }]),
@@ -1862,7 +1876,12 @@ test('an answer needs a sentence of the card’s source, with a word of the ques
     return [end.record.questions.map(({ answeredBy }) => answeredBy), end.record.answersRefused.map(({ question, reason }) => [question.slice(0, 3), reason])];
   };
   const both = (more) => questions.map(({ id }) => ({ question: id, answeredBy: 'T1', ...more }));
-  assert.deepEqual(await play(both()), [['', 'T1'], [['Who', 'the card has no subject word of the question']]]);
+  const noWord = 'the card has no subject word of the question, and Gemini did not say what it tells about it';
+  assert.deepEqual(await play(both()), [['', 'T1'], [['Who', noWord]]]);
+  // Gemini's own words on what the sentence tells count, also if the answer uses other words than the question. “Nothing” never does.
+  assert.deepEqual(await play(both({ tells: 'A joint venture takes over.' })), [['T1', 'T1'], []]);
+  for (const tells of ['Nothing.', 'none']) assert.deepEqual((await play(both({ tells })))[0], ['', '']);
+  assert.deepEqual((await play(both({ tells: ' ' })))[1], [['Who', noWord]]);
   assert.deepEqual((await play(both({ answerFrom: 'words that are not there' })))[1].map(([, reason]) => reason), Array(2).fill('Gemini named no sentence of its source that answers it'));
   assert(touches('What will the hall cost?', 'The costs are up.', { main: [], side: [] }) && !touches('What will the hall cost?', 'The mayor is new.', { main: [], side: [] }));
   assert(touches('Wer ersetzt Kestrel?', 'A joint venture will design it.', { main: [], side: [] }), 'two languages cannot be compared');
@@ -1895,6 +1914,55 @@ test('open questions are compared again with every card and source before anythi
   // If Gemini writes no card for the source, its own sentence becomes one after the last review.
   const late = await play([look('Q1', 'S1.1'), look('Q2', 'S2.1')], [{ cards: [] }, { answers: [], missed: [], open: [look('Q2', 'S2.1')], checks: [] }]);
   assert.deepEqual([late.end.cards.map(({ copy, quoted }) => [copy.slice(0, 19), quoted]), late.answered], [[['Harborline now requ', undefined], ['Harborline replayed', true]], ['T1', 'T2']]);
+});
+
+test('a related card stays only if it names what the article is mainly about, in every round', async () => {
+  const items = [{ title: 'Northwind report', snippet: quote, url: 'report' }, { title: 'Kestrel patches its browser', snippet: 'Kestrel patched six flaws in its own browser.', url: 'patch' }, { title: 'Agents win a contest for office tasks', snippet: 'Four agents won a public contest for office tasks.', url: 'contest', found: better }, { title: 'Agents tested on Northwind data', url: 'headline', found: better }];
+  const patch = (more) => update('S2', { heading: 'Kestrel patches browser', copy: 'Kestrel patched six flaws in its own browser.', story: 'related', ...more }), checks = [...fine(['T1']), ...fine(['T2'], { quote: 'Kestrel patched six flaws', story: 'related' })];
+  const play = async ({ first = patch(), look = checks, more = [{ cards: [] }, { answers: [], missed: [], checks: [] }], ...options } = {}) => {
+    const run = follow({ tiny: news(items), ids: ['S1', 'S2'], automatic: true, answers: [{ cards: [update('S1'), first] }, openQ2(better, { checks: look }), ...more], ...options });
+    const end = await run.start();
+    return { end, run, left: end.cards.map(({ sourceId }) => sourceId), gone: end.record.settled.map(({ id, reasons, detail }) => [id, ...reasons, detail]) };
+  };
+  const reason = 'it is only related, and names nothing the article is mainly about: Northwind';
+  const plainRun = await play();
+  assert.deepEqual([plainRun.left, plainRun.gone], [['S1'], [['T2', 'distant', reason]]]);
+  assert.match(verdict(plainRun.end, 'story').action, /^Removed: “Kestrel patches browser” \(it was only related, and named nothing the article is mainly about\)\./);
+  assert.doesNotMatch(plainRun.end.message, /related|Kestrel/i, 'nothing on the timeline says so');
+  // The same story, a name on the card, or an article without a central name: it stays.
+  assert.deepEqual((await play({ look: [...fine(['T1']), ...fine(['T2'], { quote: 'Kestrel patched six flaws' })], first: patch({ story: 'same' }) })).left, ['S1', 'S2']);
+  assert.deepEqual((await play({ first: patch({ copy: 'Kestrel patched six flaws, as North Wind had.' }) })).left, ['S1', 'S2'], 'in another spelling');
+  assert.deepEqual((await play({ specifics: [] })).left, ['S1', 'S2']);
+  // Without a review, the label of the first draft counts.
+  const failed = follow({ tiny: news(items), ids: ['S1', 'S2'], answers: [{ cards: [update('S1'), patch()] }], fail: (n) => n > 4 && down() });
+  assert.deepEqual((await failed.start()).cards.map(({ sourceId }) => sourceId), ['S1']);
+  // The extra round, and what the last check adds: also a card that is only a headline, or the source's own words.
+  const late = await play({ more: [{ cards: [update('S3', { heading: 'Agents win contest', copy: 'Four agents won a public contest for office tasks.', story: 'related' })] }, { answers: [], missed: [], checks: fine(['T3'], { quote: 'Four agents won', story: 'related' }) }] });
+  assert.deepEqual([late.left, late.gone.map(([id, why]) => [id, why])], [['S1'], [['T2', 'distant'], ['T3', 'distant']]]);
+  const missed = [{ source: 'S3', question: 'Q2', news: 'Four agents won a public contest for office tasks.', storyQuote: '' }, { source: 'S4', question: 'none', titleSaysIt: true, storyQuote: '' }];
+  const last = await play({ more: [{ cards: [] }, { answers: [], missed, checks: [] }] });
+  assert.deepEqual([last.left, last.end.cards.at(-1).headline, last.end.record.questions[1].answeredBy], [['S1', 'S4'], true, '']);
+  assert.deepEqual(last.run.events.find(({ stage }) => stage === 'recheck-done').data.resultsWithoutCard.map(({ sourceId, reason: why }) => [sourceId, why]), [['S3', reason]]);
+});
+
+test('a central name is found in its usual other spellings', () => {
+  const names = (text, ...main) => namesCentral(text, { main, side: [], theme: '', short: [] });
+  for (const [text, name] of [['HuggingFace’s report is out.', 'Hugging Face'], ['Open AI says so.', 'OpenAI'], ['The crew 13 launch', 'Crew-13'], ['The CDC closed its case.', 'Centers for Disease Control and Prevention'], ['An FDA letter', 'Food and Drug Administration'],
+    ['The Food and Drug Administration wrote.', 'FDA'], ['Primary Industries and Regions South Australia counted them.', 'PIRSA']]) assert(names(text, name), `${text} ${name}`);
+  for (const [text, name] of [['The face of the company', 'Hugging Face'], ['The cdc of a vinyl record', 'Centers for Disease Control and Prevention'], ['Fire damaged a building.', 'FDA'], ['Open source AI is growing.', 'OpenAI'], ['The Mississippi River rose.', 'Patapsco River']]) assert(!names(text, name), `${text} ${name}`);
+  // A last name alone counts if the article itself uses it that way.
+  const short = (text) => aboutArticle({ theme: 'Jim Harkness leads the work.', specifics: ['Jim Harkness', 'Patapsco River'] }, { title: 'The bridge over the Patapsco River', text }).short;
+  assert.deepEqual([short('Jim Harkness leads it. Harkness said so, and Harkness knows. The Patapsco River is wide.'), short('Jim Harkness leads it. Harkness said so.')], [['Harkness'], []]);
+  assert(namesCentral('Harkness resigned.', { main: ['Jim Harkness'], side: [], theme: '', short: ['Harkness'] }));
+});
+
+test('at the very end, a result answers a question if both steps point at the same sentence, or by its words', async () => {
+  const items = [{ title: 'Northwind report', snippet: quote, url: 'report' }, { title: 'Northwind sued', snippet: 'Harbor city took Northwind to court in October.', url: 'court', found: better }];
+  const questions = [locked[0], { id: 'Q2', question: 'Have regulators stepped in since the errors became known?', search: searches[1] }], news2 = 'Harbor city took Northwind to court in October.';
+  const play = async (open) => { const end = await follow({ questions, tiny: news(items), automatic: true, answers: [{ cards: [update('S1')] }, openQ2(better), { cards: [] }, { answers: [], missed: [{ source: 'S2', question: 'Q2', news: news2, storyQuote: news2 }], open, checks: [] }] }).start(); return [end.cards.length, end.record.questions[1].answeredBy, end.record.answersRefused.length]; };
+  assert.deepEqual(await play([]), [2, '', 1], 'Gemini did not say what it tells, and no word fits');
+  assert.deepEqual(await play([{ question: 'Q2', closest: 'S2.1', tells: 'A city went to court.', answers: true }]), [2, 'T2', 0]);
+  assert.deepEqual(await play([{ question: 'Q2', closest: 'S2.0', tells: 'A city went to court.', answers: true }]), [2, '', 1], 'another sentence');
 });
 
 test('an answer has to be about what was asked, also if Gemini says otherwise', async () => {

@@ -37,7 +37,7 @@
 <tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story, and six questions, each with an editable search. The first three questions are searched first, the others only if they are still open."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 5 updates in large type, Questions 5 of 6 answered with Run again, links to five cards, and the timeline"></td></tr>
 </table>
 
-*Sample data, v1.9.9. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
+*Sample data, v1.9.9 on the left and v1.9.11 on the right. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
 
 ### Kya bolti public?
 
@@ -67,7 +67,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Settings
 
-*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.10.*
+*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.11.*
 
 <img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel: the TinyFish key, the switch Run extra searches without asking, which is off, and the switch Read source pages, which is on">
 
@@ -123,11 +123,11 @@ If something else fails, the message says what to do next. This one is from a te
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Many cards aren't good.** With v1.9.10, all 7 cards on [two new articles](AGENTIC_AI.md#real-runs-v1910) were good, but only 9 of 18 on the long article that FlipShorts was developed with. On [three other articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) it was 7 of 13 with v1.9.9 and 11 of 22 with v1.9.8. The others repeated a card, had nothing new, were about something else, or had a wrong date or answer. These are small samples, and results vary a lot between runs.
-- **News can be missed.** On the two new articles, v1.9.10 found 5 of 10 important later developments. v1.9.9 found the same number there, and 6 of 11 on the three others.
+- **Many cards aren't good.** With v1.9.11, 14 of 17 cards in [four runs](AGENTIC_AI.md#real-runs-v1911) were good. With v1.9.10 it was all 7 on [two new articles](AGENTIC_AI.md#real-runs-v1910), but only 9 of 18 on the long article that FlipShorts was developed with. On [three other articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) it was 7 of 13 with v1.9.9. The others repeated a card, had nothing new, were about something else, or had a wrong date or answer. These are small samples, and results vary a lot between runs.
+- **News can be missed.** On the airline strike and the museum theft, v1.9.11 found 6 of 9 important later developments, and on the long article 3 of 7 in each run. Good news about other companies is also left out if the card doesn't name anyone from the article.
 - **Everything depends on the questions.** Since v1.9.10 they cover more sides of a story, but broad ones, such as whether the same happened elsewhere, also bring loosely related news. You can edit or remove them before you search.
 - **Some source pages can't be read.** In eight live runs, between half and all but one were, and in six later ones between 2 of 13 and 8 of 11. For the others, the short search extract or the headline is used, and Debug says so.
-- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards. With v1.9.9 it also has to name what is new. That removed two cards with old news, and let two others pass. v1.9.10 is no better here.
+- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards. With v1.9.9 it also has to name what is new. That removed two cards with old news, and let two others pass.
 
 ## Develop and test
 

@@ -210,7 +210,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     }
     const answered = marks.filter(({ card }) => card).length, unclear = marks.filter((mark) => !mark.card && mark.unclear).length;
     const summary = phase === 'before' ? '' : phase === 'running' && !reviewed ? checking ? 'Checking…' : 'Searching…'
-      : !reviewed || !total ? 'Not checked' : [answered && `${answered} of ${total} answered${phase === 'done' ? '' : ' so far'}`, unclear && `${unclear} unclear`].filter(Boolean).join(', ');
+      : !reviewed ? 'Not checked' : !total ? 'None written' : [answered && `${answered} of ${total} answered${phase === 'done' ? '' : ' so far'}`, unclear && `${unclear} unclear`].filter(Boolean).join(', ');
     const text = `Questions${summary ? ` · ${summary}` : ''}`;
     box.dataset.phase = phase;
     toggle.textContent = text;

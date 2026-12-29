@@ -221,8 +221,9 @@ export const cases = {
     { id: 'halves', title: 'Cards stop in the middle of a sentence', avoided: (result) => result.cards.every(({ copy }) => !/(?:\band|\binternally|\bcontrols)$/.test(copy)) },
     { id: 'warnings', title: 'Five of nine cards carry a warning', avoided: (result) => result.cards.every(({ problem }) => !problem) },
     { id: 'count', title: 'The reviewer names the questions by their text, and its answers are lost',
-      // 1.9.9 understands the answer and refuses it: a card about price plans does not say whether other evaluations became stricter.
-      avoided: (result) => result.record.questions.some(({ answeredBy }) => answeredBy) || result.record.answersRefused?.length > 0 },
+      // Since 1.9.4 an answer that fits no question is reported. 1.9.9 refuses this one, because a card about price plans says nothing about
+      // evaluations, and 1.9.11 leaves that card out.
+      avoided: ({ record }) => record.questions.some(({ answeredBy }) => answeredBy) || record.answersRefused?.length > 0 || (Array.isArray(record.unmatched) && !record.unmatched.length) },
     { id: 'controls', title: 'The California case and the second escape stay', control: true, avoided: (result) => ['S7', 'S1'].every((id) => three.card(result, id)) }
   ],
   fourth: [

@@ -406,7 +406,7 @@ try {
       { heading: 'Costs remain unsettled', copy: 'The council has not confirmed the final renovation cost.', scene: 'balance', labels: ['Costs', 'Uncertain'] }
     ] };
     const updates = [
-      { heading: 'New hours announced', copy: 'The library will offer evening hours.', keyword: 'Hours', sourceId: 'S3', story: 'related',
+      { heading: 'New hours announced', copy: 'The reading room will offer evening hours.', keyword: 'Hours', sourceId: 'S3', story: 'related',
         eventDate: '2026-09-25', eventEvidence: 'This date is invented.' },
       { heading: 'Library opens', copy: 'The reading room held an opening ceremony.', keyword: 'Opening', sourceId: 'S1', story: 'same',
         eventDate: '2026-09-10', eventEvidence: 'The reading room opened on September 10, 2026.' },
@@ -1443,13 +1443,13 @@ try {
     // Requests wait for release() while hold is set, so that slow answers can be observed.
     let service = worker;
     const install = () => evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret',tinyFishKey:'fixture-tinyfish-secret'});
-      Object.assign(globalThis,{log:[],queries:[],opened:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},about:${JSON.stringify(about)},gaps:false,unused:false,themeStatus:200,questionStatus:200,runCalls:0,usedKey:'',outage:{}});
+      Object.assign(globalThis,{log:[],queries:[],opened:[],bodies:[],aborted:0,hold:false,waiting:[],shortsBlock:undefined,suggestion:${JSON.stringify(suggestion)},about:${JSON.stringify(about)},gaps:false,unused:false,themeStatus:200,questionStatus:200,placeholder:false,runCalls:0,usedKey:'',outage:{}});
       globalThis.release=()=>{hold=false;for(const go of waiting.splice(0)) go();};
       globalThis.fetch=async (url,options)=>{
         const gate=()=>new Promise((go,stop)=>{if(!hold) return go();waiting.push(go);options.signal?.addEventListener('abort',()=>{aborted++;stop(options.signal.reason)});});
         if(url.startsWith('https://api.search.tinyfish.ai')){
           const query=new URL(url).searchParams.get('query');queries.push(query);
-          if(query===${JSON.stringify(fixtureWhole)}) return Response.json({results:[]});
+          if(query===${JSON.stringify(fixtureWhole)}&&!placeholder) return Response.json({results:[]});
           return Response.json({results:[0,1].map(i=>({title:query+' '+i,snippet:'A later report about it.',date:'2026-10-2'+i,url:'https://news.example.com/'+encodeURIComponent(query)+'/'+i}))});
         }
         if(url.startsWith('https://api.fetch.tinyfish.ai')){
@@ -1467,6 +1467,7 @@ try {
         const write=(sourceId,heading)=>({cards:[{heading,copy:'The council released a report on the plan.',keyword:'Report',sourceId,story:'same'}]});
         const part=name?{functionCall:{name,id:'c'+q.contents.length,args:name==='inspect_search_evidence'?{ids:['S1']}:name==='check_comment_references'?{ids:['C1','C2']}:{}}}
           :{text:JSON.stringify(schema.cards?.items.properties.ids?{cards:[{heading:'More reading space',copy:'A reader welcomed it.',keyword:'Access',ids:['C1']}]}:kind==='theme'?about:kind==='questions'?suggestion:kind==='shorts'?{...${JSON.stringify(shortDeck)},...(shortsBlock===undefined?{}:{followUp:shortsBlock})}
+            :schema.added&&placeholder?{answers:[],added:[{question:'none',answerFrom:'none',tells:'nothing',answeredBy:'none',search:'reading room evening opening hours'}],unused:[],checks:[fine('T1')]}
             :schema.added?{answers:[{question:'Q1',answeredBy:'T1',answerFrom:'S1.0'},{question:'Q2',answeredBy:'T1',answerFrom:'S1.0'},{question:'Q3',answeredBy:gaps?'none':'T1',answerFrom:gaps?'none':'S1.0',search:'reading room evening opening hours'}],
               added:gaps?[{question:'Who pays for it?',answeredBy:'',search:'https://evil.example.com?key=1'}]:[],unused:unused?[{source:'S3',question:''}]:[],checks:[fine('T1')]}
             :schema.answers?{answers:[{question:'Q3',answeredBy:told.cards.at(-1).id,answerFrom:sourceOf(told.cards.at(-1).id)}],missed:[],checks:told.cards.map(({id})=>fine(id))}
@@ -1942,6 +1943,16 @@ try {
     await half.click('.search-actions button:last-child');
     await until(async () => (await half.fields()).length === asked.length, 'only the questions are asked for again');
     assert.deepEqual([(await counts()).theme, (await counts()).questions], [asks.theme, asks.questions + 1]);
+    // Without any question, only the search for the whole story is shown and sent. A “none” from the review adds neither a question nor a search.
+    await evaluate(service, 'questionStatus=401;placeholder=true');
+    const bare = await open('/article?bare');
+    await bare.tab('catchup');
+    await bare.ready();
+    const beforeBare = await counts();
+    await bare.click('#catchup-start');
+    await until(() => bare.read(`document.querySelector('#catchup-questions').dataset.phase==='done'`), 'a run without questions ends');
+    assert.deepEqual([await bare.text('#questions-title'), await bare.read(`[...document.querySelectorAll('.search-list > li')].map(n=>(n.querySelector('label')??n.querySelector('.question-text')).textContent)`), (await counts()).searches - beforeBare.searches, await bare.read(`document.querySelectorAll('#catchup-panel .workflow-card').length`)],
+      ['Questions · None written', ['Anything new about this story'], 1, 1]);
     console.log(`PASS: ${version.product} theme and searches from Gemini or Shorts, one call per page, editing, review, countdown, pause, retries, Try again, fallbacks and restored results.`);
   } else if (process.env.FLIPSHORTS_SNAPSHOTS) {
     const deck = { title: 'From old depot to public reading room', languageTag: 'en', theme: 'blueprint', cards: [
