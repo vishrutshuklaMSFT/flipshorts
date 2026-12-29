@@ -30,11 +30,11 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then has to prove every sentence with a quote. A card that it can't confirm is corrected, replaced by a quote from its source, or left out, and two cards about the same event become one. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
+**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, plus one search for the story as a whole, and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then has to name the source sentence that proves each sentence, and the one that is new. A card that it can't confirm is corrected, replaced by a quote from its source, or left out, and two cards about the same event become one. If questions are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
 
 <table>
 <tr><th width="50%">Your questions, before the search</th><th width="50%">The timeline, with the questions folded to one line</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Six questions, each with an editable search. Three are searched first and three only if they are still open."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 6 updates in large type, Questions 5 of 6 answered with Run again, links to six cards, and the timeline"></td></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story, and six questions, each with an editable search. The first three questions are searched first, the others only if they are still open."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 6 updates in large type, Questions 5 of 6 answered with Run again, links to six cards, and the timeline"></td></tr>
 </table>
 
 *Sample data. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
@@ -81,7 +81,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Debug
 
-The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included. For **Catch me up since...**, Debug starts with [eleven tests](AGENTIC_AI.md#eleven-tests-in-every-run) of the timeline, such as whether each source is newer than the article.
+The bug button shows every step of the latest run in the current tab: each Gemini call, tool call, web search, check and error, with times, token counts and an estimated cost. **Copy full run** copies all of it as plain text. Your keys are never included. For **Catch me up since...**, Debug starts with [twelve tests](AGENTIC_AI.md#twelve-tests-in-every-run) of the timeline, such as whether each source is newer than the article.
 
 <img src="docs/images/example/debug-catch-me-up-1.png" width="420" alt="Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn">
 
@@ -120,10 +120,11 @@ If something else fails, the message says what to do next. This one is from a te
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **About one card in three isn't good yet.** In [eight live runs](AGENTIC_AI.md#real-runs-the-live-test-with-v197-and-v198) on two articles, 31 of 49 cards were good. The others repeated a card, had nothing new, were about a side detail, or had a wrong date or answer. Results vary a lot between runs.
+- **On new articles, only about half of the cards are good.** On [three articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) that nobody had looked at while building FlipShorts, 7 of 13 cards were good with v1.9.9, and 11 of 22 with v1.9.8. In [eight earlier runs](AGENTIC_AI.md#real-runs-the-live-test-with-v197-and-v198) on two other articles it was 31 of 49. The others repeated a card, had nothing new, or had a wrong date or answer. Results vary a lot between runs.
+- **News can be missed.** In those three runs, v1.9.9 found 6 of 11 important later developments.
 - **Everything depends on the questions.** If Gemini's questions drift to a side detail, the cards do too. You can edit or remove them before you search.
-- **Some source pages can't be read.** In eight live runs, between half and all but one were. For the others, the short search extract or the headline is used, and Debug says so.
-- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards.
+- **Some source pages can't be read.** In eight live runs, between half and all but one were, and in six later ones between 2 of 13 and 8 of 11. For the others, the short search extract or the headline is used, and Debug says so.
+- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards. With v1.9.9 it also has to name what is new. That removed two cards with old news, and let two others pass.
 
 ## Develop and test
 
@@ -152,7 +153,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 ## More
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
-- [run-logs](run-logs/): logs of ten real runs, and [all 49 cards](run-logs/live-test-cards.md) of the live test with a verdict for each
+- [run-logs](run-logs/): logs of 13 real runs, and [all 84 cards](run-logs/live-test-cards.md) of the live tests with a verdict for each
 - [replay/RESULTS.md](replay/RESULTS.md): the mistakes from four real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7

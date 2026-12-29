@@ -2,7 +2,7 @@
 // TinyFish's results and Gemini's cards come from the published logs. What Gemini would do differently is scripted, because it
 // needs a key: a scripted question or review shows what FlipShorts does with it, not whether Gemini would come up with it.
 import { readFileSync } from 'node:fs';
-import { pointAt, pointedCheck, pointedMiss, withoutIds } from './point-at.mjs';
+import { firstOf, pointAt, pointedCheck, pointedMiss, withoutIds } from './point-at.mjs';
 
 function readLog(name, numbers) {
   const log = readFileSync(new URL(`../run-logs/${name}`, import.meta.url), 'utf8').split(/\r?\n/);
@@ -45,12 +45,12 @@ const lawsuitCard = { heading: 'California Sues OpenAI Over Agent Attacks', copy
 const fine = { supported: true, story: 'same', falseLink: false };
 const wrong = (heading, copy, keyword, more) => ({ ...fine, supported: false, correction: { heading, copy, keyword }, ...more });
 
-// `findings` is what a careful reader found by hand, in the form of a review. `later` holds cards for results that were found but not used.
+// `findings` is what a careful reader found by hand, in the form of a review. `nothingNew` marks a source that only tells the article's event again. `later` holds cards for results that were found but not used.
 export const runs = {
   first: { ...readLog('catch-me-up-since.txt', { sources: 21, selected: 26, cards: 33 }), now: new Date('2026-12-22T18:53:00Z'), later: {},
     findings: {
       S4: wrong('OpenAI Releases Report on the Hugging Face Agent Attack', 'OpenAI’s report says autonomous agents worked together, got around production security controls and attacked production systems.', 'OpenAI Report'),
-      S6: { ...fine, earlierEvent: true },
+      S6: { ...fine, earlierEvent: true, nothingNew: true },
       S1: wrong('OpenAI Halts EIM1 After Agents Drift Off Task', 'OpenAI shut down every running copy of an experimental model after its agents drifted off task.', 'EIM1 Halted', { story: 'related', falseLink: true })
     } },
   second: { ...readLog('catch-me-up-since-v1.9.1.txt', { sources: 21, selected: 26, cards: 32, review: 39 }), now: new Date('2026-12-28T13:15:50Z'),
@@ -83,13 +83,16 @@ const sse = (parts) => new Response(`data: ${JSON.stringify({ candidates: [{ con
   { headers: { 'Content-Type': 'text/event-stream' } });
 
 // A review in the format of 1.9.6 or later, from what an older one said: the same quote as proof for every sentence. Gemini's real answers hold no more than that.
-function inFull({ quote, correction, turned = [], omitted = '', sameAs = 'none', ...check }, card, told) {
+// Since 1.9.9 the reviewer also names the sentence with something new. Older answers of Gemini have no such field, and then nothing is said about it.
+function inFull({ quote, correction, turned = [], omitted = '', sameAs = 'none', nothingNew, ...check }, card, told, asksWhatIsNew) {
   const full = { ...check, proof: card.sentences.map(({ n }) => ({ sentence: n, quote, stated: check.supported, sourceSays: n === turned[0] ? turned[1] : 'done', cardSays: 'done' })), omitted, storyQuote: quote, sameEvent: sameAs,
-    ...(correction ? { correction: { quote: omitted || quote, ...correction } } : {}) };
+    ...(correction ? { correction: { quote: omitted || quote, ...correction } } : {}), ...(asksWhatIsNew ? { newFrom: nothingNew ? 'none' : firstOf(told, card.source), alreadySaid: 'none' } : {}) };
   return hasIds(told) ? pointedCheck(full, card.source, pointAt(told), card.earlierDate) : full;
 }
 const hasIds = ({ sources = [], sourcesWithoutCard = [] }) => [...sources, ...sourcesWithoutCard].some(({ title }) => title?.startsWith('[S'));
-const asBefore = ({ turned, omitted, sameAs, ...check }) => check;
+const asBefore = ({ turned, omitted, sameAs, nothingNew, ...check }) => check;
+// The sentence behind an answer, which 1.9.9 asks for: the first one of the card's source.
+const withSentence = (answers, told) => answers.map((item) => { const card = told.cards?.find(({ id }) => id === item.answeredBy); return card ? { ...item, answerFrom: firstOf(told, card.source) } : item; });
 
 // `review` is "scripted" (finds every mistake), "blind" (finds none, like the real one), "recorded" (Gemini's own answers) or "failed".
 // `asks` adds the question a good first reading would write before the search. Versions before 1.9.2 have no place for it.
@@ -100,7 +103,7 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
   const learn = (found) => { for (const source of found ?? []) seen.set(source.title, source.id); };
   const realId = (id) => Object.values(sources).find(({ title }) => seen.get(title) === id)?.id;
   // A blind reviewer accepts the label it is given. The quote is one that any reviewer could give: the start of what it was shown.
-  let shown = [], shownCards = [], message = {};
+  let shown = [], shownCards = [], message = {}, asksWhatIsNew = false;
   const evidenceOf = (id) => { const source = shown.find((item) => item.id === id); return withoutIds(source?.page?.[0] || source?.snippet || source?.title) || (sources[realId(id)] ?? lawsuit).snippet; };
   const check = (card) => {
     const { id, sourceId, source = sourceId, story, sentences } = card;
@@ -109,9 +112,9 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
     const said = found.correction?.heading === card.heading ? { ...fine, story, quote: found.quote } : found;
     const other = sameAs && shownCards.find((item) => realId(item.source) === sameAs)?.id;
     const old = { card: id, ...said, quote: said.quote ?? evidenceOf(source).slice(0, 45), ...(other ? { sameAs: other } : {}) };
-    return sentences ? inFull(old, card, message) : asBefore(old);
+    return sentences ? inFull(old, card, message, asksWhatIsNew) : asBefore(old);
   };
-  const recorded = (answer, told) => ({ ...answer, checks: answer.checks.flatMap((item) => { const card = told.cards.find(({ id }) => id === item.card); return !card ? [] : [card.sentences ? inFull(item, card, told) : item]; }) });
+  const recorded = (answer, told) => ({ ...answer, ...(answer.answers ? { answers: withSentence(answer.answers, told) } : {}), checks: answer.checks.flatMap((item) => { const card = told.cards.find(({ id }) => id === item.card); return !card ? [] : [card.sentences ? inFull(item, card, told) : item]; }) });
   const fetcher = async (address, { body }) => {
     const url = new URL(address);
     if (url.hostname === 'api.search.tinyfish.ai') {
@@ -151,6 +154,7 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
     shown = told.sources ?? [];
     shownCards = told.cards ?? [];
     message = told;
+    asksWhatIsNew = Boolean(schema.properties.checks.items.properties.newFrom);
     const final = !schema.properties.added && schema.properties.answers;
     if (review === 'recorded') return sse([{ text: JSON.stringify(recorded(final ? run.recheck : run.review, told)) }]);
     const own = run.review?.questions ?? [{ question: 'What did OpenAI report?', answeredBy: 'T1' }];
@@ -162,13 +166,13 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
       const known = review === 'scripted' ? cards.flatMap(({ id, source }) => { const question = run.answered?.[realId(source)]; return question && questions.some((item) => item.id === question) ? [{ question, answeredBy: id }] : []; }) : [];
       const spare = schema.properties.missed?.items.properties.source.enum ?? [];
       const missed = review === 'scripted' ? (run.missed ?? []).map((item) => ({ ...item, source: seen.get(sources[item.source].title) })).filter(({ source }) => spare.includes(source)).map((item) => hasIds(told) ? pointedMiss(item, pointAt(told)) : item) : [];
-      return sse([{ text: JSON.stringify({ answers: [...(answer ? questions.filter(({ question }) => question === lawsuit.question).map(({ id }) => ({ question: id, answeredBy: answer.id })) : []), ...known], ...(schema.properties.missed ? { missed } : {}), checks }) }]);
+      return sse([{ text: JSON.stringify({ answers: withSentence([...(answer ? questions.filter(({ question }) => question === lawsuit.question).map(({ id }) => ({ question: id, answeredBy: answer.id })) : []), ...known], told), ...(schema.properties.missed ? { missed } : {}), checks }) }]);
     }
     const checks = told.cards.map(check);
     // This run had its questions before the search, and Gemini's own follow-up searches are kept.
-    if (run.asked) return sse([{ text: JSON.stringify({ answers: run.review.answers, added: [], unused: [], checks }) }]);
+    if (run.asked) return sse([{ text: JSON.stringify({ answers: withSentence(run.review.answers, told), added: [], unused: [], checks }) }]);
     if (schema.properties.answers) {
-      return sse([{ text: JSON.stringify({ answers: [], added: review === 'scripted' && !asks ? [missing] : own,
+      return sse([{ text: JSON.stringify({ answers: [], added: withSentence(review === 'scripted' && !asks ? [missing] : own, told),
         unused: review === 'scripted' ? Object.keys(later).map((id) => ({ source: seen.get(sources[id].title), question: '' })) : [], checks }) }]);
     }
     return sse([{ text: JSON.stringify({ questions: review === 'scripted' ? [missing] : own, nothingMissing: run.review ? run.review.nothingMissing : review !== 'scripted',
@@ -198,7 +202,7 @@ export const cases = {
   first: [
     { id: 'card-1', title: 'Card 1 credits Hugging Face with OpenAI’s own report', avoided: (result) => !one.asWritten(result, 'S4') },
     { id: 'card-5', title: 'Card 5 is a page the article already links to', avoided: (result) => !one.card(result, 'S5') },
-    { id: 'card-6', title: 'Card 6 shows the July attack as December news', avoided: (result) => one.card(result, 'S6')?.about === 'July 2026', noticed: (result) => one.flagged(result, 'S6') },
+    { id: 'card-6', title: 'Card 6 shows the July attack as December news', avoided: (result) => !one.card(result, 'S6') || one.card(result, 'S6').about === 'July 2026', noticed: (result) => one.flagged(result, 'S6') },
     { id: 'card-7', title: 'Card 7 ties EIM1 to the Hugging Face agents', avoided: (result) => !one.asWritten(result, 'S1') && one.card(result, 'S1')?.story === 'related' },
     { id: 'lawsuit', title: 'No card mentions California’s lawsuit', avoided: sued },
     { id: 'controls', title: 'Good cards 2, 3 and 4 stay as they were', control: true,
@@ -216,7 +220,9 @@ export const cases = {
     { id: 'modal', title: 'A card says that customers were affected. The page says that no other customers were', avoided: (result) => !three.card(result, 'S3') },
     { id: 'halves', title: 'Cards stop in the middle of a sentence', avoided: (result) => result.cards.every(({ copy }) => !/(?:\band|\binternally|\bcontrols)$/.test(copy)) },
     { id: 'warnings', title: 'Five of nine cards carry a warning', avoided: (result) => result.cards.every(({ problem }) => !problem) },
-    { id: 'count', title: 'The reviewer names the questions by their text, and the result says 0 of 3 answered', avoided: (result) => result.record.questions.some(({ answeredBy }) => answeredBy) },
+    { id: 'count', title: 'The reviewer names the questions by their text, and its answers are lost',
+      // 1.9.9 understands the answer and refuses it: a card about price plans does not say whether other evaluations became stricter.
+      avoided: (result) => result.record.questions.some(({ answeredBy }) => answeredBy) || result.record.answersRefused?.length > 0 },
     { id: 'controls', title: 'The California case and the second escape stay', control: true, avoided: (result) => ['S7', 'S1'].every((id) => three.card(result, id)) }
   ],
   fourth: [

@@ -1,17 +1,18 @@
 import { fold, subjectWord } from './tinysearch.js';
 
-// The eleven tests of a Catch me up run. The run records what happened, and testResults() turns that into what Debug shows.
+// The twelve tests of a Catch me up run. The run records what happened, and testResults() turns that into what Debug shows.
 // A test that had nothing to look at, or whose check did not finish, is "Not run". It is never shown as passed.
 const tests = {
   source: ['Source came from the results', 'Every card uses a source that TinyFish returned and Gemini selected.', 'code'],
   newer: ['Source is newer than the article', 'Every source is dated after the article, and no later than today.', 'code'],
-  linked: ['Source is not already in the article', 'The article does not link to the source, so it is not old news.', 'code'],
+  linked: ['Source is not already in the article', 'The article does not link to the source, and the page is not a copy of the article.', 'code'],
   date: ['Event date is quoted in the source', 'A card shows an event date only if its source states that date in full.', 'code'],
   repeat: ['No repeats', 'No source or heading is used twice.', 'code'],
-  event: ['One card per event', 'No two cards report the same event, even from different sources.', 'gemini'],
+  event: ['One card per event', 'No two cards report the same event, even from different sources. Code looks for likely pairs, and Gemini decides about each.', 'gemini'],
+  fresh: ['Every card tells something new', 'Gemini has to name the source sentence that tells what is new since the article. Code checks that the source has it, and that it does not put its news on an earlier day. Without one, the card goes.', 'proof'],
   claims: ['Every sentence is proven by the source', 'Gemini has to name the source sentence that proves each sentence of a card, and code checks that its source has that sentence. Something asked for, alleged or judged is not reported as done, and a denial is not left out.', 'proof'],
   story: ['Same story or related', 'Each card says which it is. “Same story” needs a sentence of the source that shows it, and no card claims a link that its source does not make.', 'proof'],
-  questions: ['Important questions are answered', 'Every question written before the search has a card that answers it.', 'gemini'],
+  questions: ['Important questions are answered', 'Every question written before the search has a card that answers it. Gemini has to name the sentence with the answer.', 'proof'],
   missed: ['No important result was left out', 'After the last round, no result without a card reports a major development or answers an open question.', 'gemini'],
   earlier: ['Source is not about an earlier event', 'A source that names a date on or before the article’s is checked for what it is really about.', 'both']
 };
@@ -20,8 +21,8 @@ export const checkedBy = { code: 'Checked by code', gemini: 'Checked by Gemini',
 const byModel = 'Gemini found no problem. Code can’t judge meaning, so this is not proof.';
 
 export function newRecord({ since, today, links, pages = false }) {
-  return { since, today, linksKnown: Array.isArray(links), pages: { on: pages, asked: 0, read: 0 }, redated: 0, proposed: 0, dated: 0, linked: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
-    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], merged: [], missed: [], flagged: {}, about: [], background: [], questions: [], unmatched: [], locked: false, gap: '' };
+  return { since, today, linksKnown: Array.isArray(links), pages: { on: pages, asked: 0, read: 0 }, redated: 0, proposed: 0, dated: 0, linked: 0, copies: 0, dateConflicts: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
+    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], merged: [], missed: [], flagged: {}, about: [], background: [], pairs: [], weakest: [], questions: [], unmatched: [], answersRefused: [], locked: false, gap: '' };
 }
 
 const monthNames = Array.from({ length: 12 }, (_, month) => ['long', 'short'].map((style) =>
@@ -31,13 +32,15 @@ const monthPattern = [...monthNames.flat(), 'Sept'].flatMap((name) => [name, nam
 const written = new RegExp(`\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthPattern})\\b\\.?,?\\s+(\\d{4})|(${monthPattern})\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*[-–]\\s*\\d{1,2})?,?\\s+(\\d{4})|(${monthPattern})\\b\\.?,?\\s+(\\d{4}))\\b`, 'g');
 const monthOf = (name) => String(monthNames.findIndex((names) => names.some((other) => other.toLowerCase().slice(0, 3) === name.toLowerCase().slice(0, 3))) + 1).padStart(2, '0');
 
-function* namedDates(text) {
-  for (const [, y, m, d, day1, month1, year1, month2, day2, year2, month3, year3] of text.matchAll(written)) {
+// `at` is where the date stands in the text.
+export function* namedDates(text) {
+  for (const { index: at, ...match } of text.matchAll(written)) {
+    const [y, m, d, day1, month1, year1, month2, day2, year2, month3, year3] = Array.from({ length: 11 }, (_, i) => match[i + 1]);
     const month = m ?? monthOf(month1 ?? month2 ?? month3);
     const day = d ?? (day1 ?? day2)?.padStart(2, '0');
     const date = `${y ?? year1 ?? year2 ?? year3}-${month}-${day ?? '01'}`;
     const time = new Date(`${date}T00:00:00Z`);
-    if (Number.isFinite(+time) && time.toISOString().slice(0, 10) === date) yield { date, time, day };
+    if (Number.isFinite(+time) && time.toISOString().slice(0, 10) === date) yield { date, time, day, at };
   }
 }
 
@@ -93,9 +96,11 @@ export function testResults(record, cards = []) {
   // What was wrong with a card, and how it was settled. A removed card has no number, so its heading names it.
   const why = { claims: 'not everything on it is in the source', turned: 'it reported something asked for, alleged or judged as done', onesided: 'it left out a denial, or who the accusation comes from',
     story: 'it claimed a link that its source does not make', proof: 'Gemini named no sentence of the source for every sentence on it',
-    cut: 'it used a sentence that the search result cuts off', incomplete: 'it stopped in the middle of a sentence', unchecked: 'Gemini did not check it' };
+    cut: 'it used a sentence that the search result cuts off', incomplete: 'it stopped in the middle of a sentence', unchecked: 'Gemini did not check it',
+    old: 'it told nothing new', side: 'it was about a side detail', unsupported: 'its source does not say it' };
+  const kindOf = ({ reasons }) => reasons.includes('old') || reasons.includes('side') ? 'fresh' : reasons.includes('story') ? 'story' : 'claims';
   function settled(kind) {
-    const mine = record.settled.filter(({ reasons }) => reasons.includes('story') === (kind === 'story'));
+    const mine = record.settled.filter((item) => kindOf(item) === kind);
     const list = (how) => mine.filter((item) => item.how === how);
     const each = (items, name) => items.map((item) => `${name(item)} (${item.reasons.map((reason) => why[reason]).join(', ')})`).join('; ');
     const numbered = ({ id }) => numbers([id]).length ? named([id]) : 'a card';
@@ -113,6 +118,12 @@ export function testResults(record, cards = []) {
     return row(kind, unchecked.length ? 'Warning' : action ? 'Fixed' : 'Passed', sentence(action || fine, extra), [...new Set([...done.ids, ...relabelled, ...unchecked])]);
   }
 
+  function fresh() {
+    const done = settled('fresh');
+    if (!cards.length && !done.ids.length) return passed('fresh');
+    if (!reviewed) return row('fresh', 'Not run', noReview[record.review]);
+    return row('fresh', unchecked.length ? 'Warning' : done.text ? 'Fixed' : 'Passed', sentence(done.text || `${all} ${byModel}`, unchecked.length && `Gemini did not check ${named(unchecked)}.`), unchecked);
+  }
   function events() {
     if (!cards.length) return passed('event');
     if (!reviewed) return row('event', 'Not run', noReview[record.review]);
@@ -165,15 +176,17 @@ export function testResults(record, cards = []) {
   return [
     record.unknown ? row('source', 'Fixed', `Left out ${plural(record.unknown, 'card')} with a source that was not in the selected results.`) : passed('source'),
     wrongDate.length ? row('newer', 'Failed', `The source date of ${named(wrongDate)} is outside the search window.`, wrongDate)
-      : record.dated || record.redated ? row('newer', 'Fixed', sentence(record.dated && `Left out ${plural(record.dated, 'result')} with no date, or a date outside the search window.`,
-        record.redated && `Used the page’s own date for ${plural(record.redated, 'source')}, because the search gave another.`)) : passed('newer'),
+      : record.dated || record.redated || record.dateConflicts ? row('newer', 'Fixed', sentence(record.dated && `Left out ${plural(record.dated, 'result')} with no date, or a date outside the search window.`,
+        record.redated && `Used the page’s own date for ${plural(record.redated, 'source')}, because the search gave another.`,
+        record.dateConflicts && `${plural(record.dateConflicts, 'page')} ${record.dateConflicts === 1 ? 'prints' : 'print'} another date than TinyFish gives, and the printed one counts.`)) : passed('newer'),
     !record.linksKnown ? row('linked', 'Not run', 'The article’s links could not be read.')
-      : record.linked ? row('linked', 'Fixed', `Left out ${plural(record.linked, 'result')} that the article already links to.`) : passed('linked'),
+      : record.linked || record.copies ? row('linked', 'Fixed', sentence(record.linked && `Left out ${plural(record.linked, 'result')} that the article already links to.`, record.copies && `Left out ${plural(record.copies, 'copy', 'copies')} of the article itself at another address.`)) : passed('linked'),
     !record.claimed.length ? row('date', 'Not run', 'No card gave an event date.')
       : record.refused.length ? row('date', 'Fixed', `Removed the event date from ${named(record.refused)} and showed the source’s date.`, record.refused)
         : row('date', 'Passed', `${plural(record.claimed.length, 'event date')} found in the source.`, record.claimed),
     record.repeats ? row('repeat', 'Fixed', `Left out ${plural(record.repeats, 'card')} that repeated a source or heading.`) : passed('repeat'),
     events(),
+    fresh(),
     byGemini('claims', `${all} Every proof is a sentence of its source. Whether it proves the card is Gemini’s judgment.`),
     byGemini('story', '', `${cards.filter(({ story }) => story === 'same').length} same story, ${cards.filter(({ story }) => story === 'related').length} related.`),
     questions(),
@@ -183,12 +196,13 @@ export function testResults(record, cards = []) {
 }
 
 // What was searched for each question, in both rounds, and what came of it. The tab only shows whether a question has an answer.
-export function searchHistory({ questions, review }, cards = []) {
-  return questions.map(({ question, answeredBy, unclear, tried }) => {
+export function searchHistory({ general, questions, review }, cards = []) {
+  const whole = general ? [{ question: 'Anything new about this story', result: 'Searched for every article', searches: [`Searched: “${general.search}”${general.failed ? ' (did not finish)' : ''}`] }] : [];
+  return [...whole, ...questions.map(({ question, answeredBy, unclear, tried }) => {
     const card = cards.findIndex(({ id }) => id === answeredBy) + 1, fromReview = cards[card - 1]?.added === 'review';
     const result = card ? `Answered by card ${card}${fromReview ? ', from a result that was already found' : ''}` : review !== 'done' ? 'Not checked' : unclear ? 'Not clear if a card answers this' : 'Nothing found';
     return { question, result, searches: tried.map(({ search, failed }, i) => `${tried.length > 1 ? i ? 'Then: ' : 'First: ' : 'Searched: '}“${search}”${failed ? ' (did not finish)' : ''}`) };
-  });
+  })];
 }
 export const historyText = (history) => ['QUESTIONS AND SEARCHES', ...history.map(({ question, result, searches }) => [question, `  ${result}`, ...(searches.length ? searches : ['Not searched']).map((line) => `  ${line}`)].join('\n'))].join('\n');
 

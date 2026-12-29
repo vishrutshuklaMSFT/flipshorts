@@ -184,15 +184,16 @@ function headlineCard({ title }) {
 // Names in the text of two cards that hardly anything else would share, such as a code name or a company that the article never
 // mentions. They are only a hint for the reviewer, never a decision.
 const properName = /^\p{Lu}[\p{L}\p{N}]*(?:[-’'][\p{L}\p{N}]+)*$/u;
+const calendar = /^(?:january|february|march|april|june|july|august|september|october|november|december|(?:mon|tues|wednes|thurs|fri|satur|sun)day)$/;
 export function rareNames(texts, known) {
   const common = new Set(plainWords(known.join(' ')).flatMap((word) => word.split('-')));
   const names = new Set();
   for (const text of texts) {
     for (const sentence of splitSentences(text)) {
       for (const [i, raw] of sentence.split(/\s+/).entries()) {
-        const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').split('-')[0];
+        const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').split('-')[0].replace(/['’]s$/, '');
         // In a headline every word can start with a capital, so there and at the start of a sentence it takes a second one.
-        if (word.length >= 3 && (/\p{L}.*\p{Lu}/u.test(word) || (i > 0 && properName.test(word) && endsWhole(sentence))) && !common.has(bare(word))) names.add(bare(word));
+        if (word.length >= 3 && (/\p{L}.*\p{Lu}/u.test(word) || (i > 0 && properName.test(word) && endsWhole(sentence))) && !common.has(bare(word)) && !calendar.test(bare(word))) names.add(bare(word));
       }
     }
   }

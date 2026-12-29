@@ -107,7 +107,7 @@ export function renderWorkflow(target, kind, result, highlight) {
 const descriptions = {
   catchup: {
     title: 'What happened next?',
-    help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for the first ones. Gemini writes a timeline from the dated results, and a separate review checks it and says which questions are answered.',
+    help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for anything new about the story and for the first questions. Gemini writes a timeline from the dated results, and a separate review checks it and says which questions are answered.',
     action: 'Search with TinyFish',
     disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Comments are not sent. TinyFish gets only searches and dates, when you select Search, and then the addresses of the results it should open. Parts of those pages go to Gemini. You can turn off reading pages in Settings. If questions are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
   },
@@ -643,11 +643,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.tests.show(view.record, view.cards);
     view.editor.mark(value, view.cards);
   }
-  // What the timeline rests on, and what was left out because it could not be confirmed.
+  // What the timeline rests on, and how much was left out.
   function showBasis(view) {
     const { record: basis } = view.fresh ? view : view.savedResult ?? view;
     const removed = basis?.settled.filter(({ how }) => how === 'removed').length ?? 0;
-    view.basis.textContent = `Cards use ${basis?.pages?.read ? `passages from ${pagesText(basis.pages.read)}, and ` : ''}the titles and short extracts of search results.${removed ? ` ${removed} ${removed === 1 ? 'result was' : 'results were'} left out because ${removed === 1 ? 'it' : 'they'} could not be confirmed.` : ''}`;
+    view.basis.textContent = `Cards use ${basis?.pages?.read ? `passages from ${pagesText(basis.pages.read)}, and ` : ''}the titles and short extracts of search results.${removed ? ` ${removed} ${removed === 1 ? 'result was' : 'results were'} left out because ${removed === 1 ? 'it' : 'they'} could not be confirmed or had nothing new.` : ''}`;
   }
   // The run is over. With a timeline on screen the questions fold to one line and everything else goes to the end.
   function settleView(view, failed) {
@@ -880,7 +880,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       arrange('running');
       view.editor.start();
     });
-    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, theme: about?.theme, specifics: about?.specifics,
+    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, general: view.editor.general, theme: about?.theme, specifics: about?.specifics,
       questions: view.editor.questions, covered: about?.covered, coveredFrom: about?.from } : {}) });
   }
   select('shorts');

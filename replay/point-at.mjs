@@ -10,7 +10,14 @@ export function pointAt({ sources = [], sourcesWithoutCard = [] }) {
   return (source, words) => !words ? 'none' : (known.get(source) ?? []).find(({ sentence }) => sentence.includes(flat(words)) || flat(words).includes(sentence))?.name ?? `${source}.99`;
 }
 
-// A check in the format of v1.9.6 and v1.9.7, with the quotes turned into IDs.
+// The ID of a source's first sentence, or of its title if there is nothing else to read.
+export function firstOf({ sources = [] }, id) {
+  const { page, snippet = '' } = sources.find((source) => source.id === id) ?? {};
+  return (page ?? [snippet]).join(' ').match(/\[(S\d+\.\d+)\]/)?.[1] ?? `${id}.0`;
+}
+
+// A check in the format of v1.9.6 and v1.9.7, with the quotes turned into IDs. Since v1.9.9 it also names the sentence with something new: `newFrom`
+// is that ID. A check without it is an older one, and then nothing is said about it.
 export function pointedCheck({ proof, omitted, storyQuote, earlierEvent, correction, ...check }, source, point, oldDate) {
   const { quote, ...better } = correction ?? {}, dated = earlierEvent && point(source, oldDate);
   return { ...check, proof: proof.map(({ quote: words, ...entry }) => ({ from: words ? [point(source, words)] : [], ...entry })), omitted: point(source, omitted), storyFrom: point(source, storyQuote),

@@ -25,9 +25,9 @@ test('first run: code alone drops card 5 and flags card 6, and leaves the rest t
   const { cards, record, tests } = alone.first;
   assert.deepEqual([runs.first.cards.length, cards.length, cardFor(alone.first, runs.first.sources.S5)], [7, 6, undefined]);
   assert.deepEqual([Object.values(record.flagged), record.settled], [['July 2026'], []]);
-  assert.deepEqual(tests, { source: 'Passed', newer: 'Passed', linked: 'Fixed', date: 'Fixed', repeat: 'Passed', event: 'Passed', claims: 'Passed', story: 'Passed', questions: 'Warning', missed: 'Passed', earlier: 'Warning' });
-  assert.equal(reviewed.first.cards.length, 7);
-  assert.deepEqual([reviewed.first.record.settled.filter(({ how }) => how === 'corrected').length, reviewed.first.tests.earlier], [2, 'Fixed']);
+  assert.deepEqual(tests, { source: 'Passed', newer: 'Passed', linked: 'Fixed', date: 'Fixed', repeat: 'Passed', event: 'Passed', fresh: 'Passed', claims: 'Passed', story: 'Passed', questions: 'Warning', missed: 'Passed', earlier: 'Warning' });
+  assert.equal(reviewed.first.cards.length, 6);
+  assert.deepEqual([reviewed.first.record.settled.filter(({ how }) => how === 'corrected').length, reviewed.first.tests.fresh, cardFor(reviewed.first, runs.first.sources.S6)], [2, 'Fixed', undefined], 'the July attack is not December news');
 });
 
 test('second run: the review that failed for real can no longer pass, and cards that rest on half a sentence go', () => {
@@ -46,7 +46,8 @@ test('third run: every card is confirmed, quotes its source or is gone', () => {
   assert.equal(card('S4').copy, 'METR and Redwood Research published their account of July’s Hugging Face breach.');
   assert.match(card('S7').copy, /^A California complaint details how .+ other AI labs report too\.$/);
   assert(cards.every(({ copy }) => /\.$/.test(copy)));
-  assert.deepEqual([record.questions.map(({ answeredBy }) => answeredBy), tests.questions, tests.claims], [['', 'T8', ''], 'Warning', 'Fixed']);
+  assert.deepEqual([record.questions.map(({ answeredBy }) => answeredBy), tests.questions, tests.claims], [['', '', ''], 'Warning', 'Fixed']);
+  assert.deepEqual(record.answersRefused.map(({ card: id, reason }) => [id, reason]), [['T8', 'the card has no subject word of the question']], 'a card about price plans is no answer to a question about evaluations');
 });
 
 test('fourth run: code alone stops the reworded searches, and a review that names the faults gets them fixed', async () => {

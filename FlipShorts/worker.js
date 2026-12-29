@@ -543,7 +543,7 @@ chrome.runtime.onConnect.addListener((port) => {
         const notes = await notesRequested();
         const pages = kind === 'catchup' ? await pagesRequested() : undefined;
         post({ type: 'run', model, notes, pages });
-        ({ state, ...result } = await runWorkflow({ ...shared, kind: message.kind, searches: message.searches, theme: message.theme, specifics: message.specifics,
+        ({ state, ...result } = await runWorkflow({ ...shared, kind: message.kind, searches: message.searches, general: message.general, theme: message.theme, specifics: message.specifics,
           questions: message.questions, covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, pages, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
       }
       if (controller.signal.aborted || await launchedTab(url, sender) !== tabId ||

@@ -1,0 +1,127 @@
+import { namedDates } from './checks.js';
+import { plainWords, rareNames, splitSentences, unspaced } from './evidence.js';
+import { fold, subjectWord, topicKey } from './tinysearch.js';
+
+// What code can tell by comparing words, names, numbers and dates: what an article is mainly about, whether a page is a copy of it, and
+// which results may tell the same news. None of it judges meaning. It decides only where the text leaves no doubt, and otherwise asks Gemini.
+
+const spaced = (text) => ` ${fold(text ?? '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
+const contains = (text, name) => unspaced.test(name) ? text.includes(name.trim()) : text.includes(name);
+// The words that carry meaning, without case, a plural s or a hyphen.
+export const contentWords = (text) => new Set(plainWords(text).flatMap((word) => word.split('-')).filter(subjectWord).map(topicKey));
+const shared = (a, b) => [...a].filter((item) => b.has(item));
+
+// How a name can stand in a text: in full, and without its version number.
+function formsOf(name) {
+  const full = spaced(name), letters = spaced(name.replace(/\S*\d\S*/g, ' '));
+  return [...new Set([full, letters])].filter((form) => form.trim().length > 1);
+}
+function mentions(name, text) {
+  const words = name.trim().split(/\s+/), folded = spaced(text), last = words.at(-1);
+  // People are often called by their last name only. With its capital, so that “the bridge” does not count as the name of one.
+  const alone = words.length > 1 && !/\d/.test(name) && /^\p{Lu}.{3}/u.test(last) ? text.split(new RegExp(`(?<![\\p{L}\\p{N}])${last.replace(/[^\p{L}\p{N}-]/gu, '.')}(?![\\p{L}\\p{N}])`, 'u')).length - 1 : 0;
+  return Math.max(alone, ...formsOf(name).map((form) => folded.split(unspaced.test(form) ? form.trim() : form.trimEnd()).length - 1));
+}
+
+// Which of the names the article is mainly about. A name in the headline or the theme is one of them, and so is one that comes up often.
+// The others are mentioned along the way.
+const mainShare = .4;
+export function sortNames(specifics, { title, theme, text }) {
+  const head = `${spaced(title)}${spaced(theme)}`;
+  const counts = specifics.map((name) => mentions(name, text ?? '')), most = Math.max(0, ...counts);
+  const main = specifics.filter((name, i) => formsOf(name).some((form) => contains(head, form)) || (counts[i] > 0 && counts[i] >= most * mainShare));
+  return { main, side: specifics.filter((name) => !main.includes(name)), counts: Object.fromEntries(specifics.map((name, i) => [name, counts[i]])) };
+}
+
+// Names in the theme that the list of names does not have. An abbreviation such as AI or US names nothing by itself.
+const themeNames = (theme) => (theme ?? '').split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/['’]s$/, ''))
+  .filter((word) => /^\p{Lu}/u.test(word) && word.length > 3 && subjectWord(word)).map((word) => spaced(word));
+const names = (list, text) => list.some((name) => formsOf(name).some((form) => contains(text, form)));
+export const namesMain = (text, { main, theme }) => names(main, spaced(text)) || themeNames(theme).some((name) => contains(spaced(text), name));
+const themeWords = (text, { title, theme }) => shared(contentWords(text), contentWords(`${title} ${theme}`)).length;
+
+// Whether a question is about the main point. The search decides, because it is what brings the results: "0" names the main point, "1" names
+// nothing, and "2" names only something the article mentions along the way.
+export function distance({ question = '', search = '' }, about) {
+  if (names(about.side, spaced(search)) && !namesMain(search, about)) return 2;
+  if (!search && names(about.side, spaced(question)) && !namesMain(question, about)) return 2;
+  return namesMain(`${question} ${search}`, about) || themeWords(`${question} ${search}`, about) >= 2 ? 0 : 1;
+}
+// Whether a card has nothing to do with the main point, as far as words can tell: it names only something the article mentions along the way,
+// or hardly has a word of the headline or the theme.
+export const besideThePoint = (text, about) => !namesMain(text, about) && (names(about.side, spaced(text)) || themeWords(text, about) < 2);
+
+// How much of one text's words are in another one.
+export function overlap(part, whole) {
+  const wanted = contentWords(part);
+  return wanted.size ? shared(wanted, contentWords(whole)).length / wanted.size : 0;
+}
+
+const english = /\b(?:the|of|to|and|in|is|was|were|has|have|did|what|who|how|will)\b/i;
+// Close enough to match cost and costs, or contract and contractor.
+const stem = (word) => word.replace(/(?<=[a-z]{3})(?<!s)s$/, '').slice(0, 5);
+// Whether a text has a subject word of the question, apart from the names that every result has. Only English on both sides can be compared.
+export function touches(question, text, about) {
+  if (!english.test(question) || !english.test(text)) return true;
+  const known = new Set([...about.main, ...about.side].flatMap((name) => [...contentWords(name)]));
+  const wanted = [...contentWords(question)].filter((word) => !known.has(word)).map(stem), has = new Set([...contentWords(text)].map(stem));
+  return !wanted.length || wanted.some((word) => has.has(word));
+}
+
+// Runs of words long enough not to be shared by chance. Scripts without spaces are compared letter by letter.
+function longRuns(text) {
+  const units = plainWords(text).flatMap((word) => unspaced.test(word) ? [...word] : [word]), length = unspaced.test(text) ? 16 : 8;
+  return new Set(units.slice(0, Math.max(0, units.length - length + 1)).map((_, i) => units.slice(i, i + length).join(' ')));
+}
+const shortestCopy = 30;
+const copyShare = .6;
+// How much of a page is the article itself, and how much of the article is on the page. A report that quotes the article stays far below
+// the limit: in 47 recorded pages, the one copy shared 92% of its text, and no other page more than 4%.
+export function copyOf(page, article) {
+  const own = longRuns(page), original = longRuns(article ?? '');
+  if (own.size < shortestCopy || original.size < shortestCopy) return undefined;
+  const same = shared(own, original).length;
+  return same / own.size >= copyShare || same / original.size >= copyShare ? { ofPage: Math.round(same / own.size * 100), ofArticle: Math.round(same / original.size * 100) } : undefined;
+}
+
+const numbers = (text) => new Set([...text.matchAll(/\d[\d,.]*\d/g)].map(([number]) => number.replace(/,(?=\d{3})/g, '')).filter((number) => number.length >= 3 && !/^(?:19|20)\d\d$/.test(number)));
+const without = (set, other) => new Set([...set].filter((item) => !other.has(item)));
+// Words that many of the results have. They come with the subject, so sharing one means little.
+const manyResults = .4;
+export function commonWords(texts) {
+  const counts = new Map();
+  if (texts.length < 5) return [];
+  for (const text of texts) for (const word of new Set(plainWords(text).flatMap((item) => item.split('-')).map((item) => item.replace(/'s$/, '')))) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return [...counts].filter(([, count]) => count >= texts.length * manyResults).map(([word]) => word);
+}
+const mostPairs = 8;
+// One thing in common is often chance, and asked about a pair, Gemini tends to say yes.
+const likely = 3;
+// Pairs that may tell the same news: they share rare names or numbers, one names the day the other was published, or their titles have the
+// same words. `items` are cards and results, with the rest of a source in `more`, where only dates count. `known` is what the article says itself,
+// which proves nothing. Gemini decides about each pair.
+export function likelyPairs(items, known, wanted = () => true) {
+  const knownWords = contentWords(known.join(' ')), knownNumbers = numbers(known.join(' '));
+  const all = items.map(({ id, title, text, more = '', date }) => ({ id, date, names: rareNames([title, ...splitSentences(text)], known), numbers: without(numbers(`${title} ${text}`), knownNumbers),
+    words: without(contentWords(title), knownWords), days: new Set([...namedDates(`${title}. ${text} ${more}`)].filter(({ day }) => day).map((item) => item.date)) }));
+  const pairs = [];
+  for (const [i, a] of all.entries()) {
+    for (const b of all.slice(i + 1)) {
+      if (!wanted(a.id, b.id)) continue;
+      const words = shared(a.words, b.words), found = [...shared(a.names, b.names), ...shared(a.numbers, b.numbers)], day = [a, b].find(({ date }, at) => [b, a][at].days.has(date));
+      const score = found.length * 2 + (day ? 3 : 0) + (words.length >= 3 ? 2 : 0);
+      if (score >= likely) pairs.push({ between: [a.id, b.id], shared: [...new Set([...found, ...(words.length >= 3 ? words : []), ...(day ? [`${(day === a ? b : a).id} names ${day.date}, the day ${day.id} was published`] : [])])].slice(0, 6), score });
+    }
+  }
+  return pairs.sort((a, b) => b.score - a.score).slice(0, mostPairs).map(({ between, shared: both }, i) => ({ id: `P${i + 1}`, between, shared: both }));
+}
+
+// The day a sentence puts its news on, if that is on or before the article's: “On July 16, 2026, …” or “… disclosed on July 16, 2026 …”.
+// A day further inside a sentence can be background, and so can one next to a later day. English only: elsewhere Gemini has to notice it.
+export function toldBefore(sentence, since) {
+  const days = [...namedDates(sentence)].filter(({ day }) => day);
+  if (!days.length || days.some(({ date }) => date > since)) return '';
+  const before = sentence.slice(0, days[0].at).trim();
+  const main = !/[,;:–—]|\b(?:which|who|that|after|since|when|before|following|where|whose|from|by)\b/i.test(before);
+  return /^on$/i.test(before) || (main && /\b(?:\p{L}+ed|said|made|told|found|began|sued|won|wrote|took) on$/iu.test(before)) ? days[0].date : '';
+}

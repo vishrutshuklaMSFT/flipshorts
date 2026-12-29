@@ -1,4 +1,5 @@
-import { readableDate } from './checks.js';
+import { namedDates, readableDate } from './checks.js';
+import { copyOf } from './compare.js';
 import { endsWhole, plainWords, splitSentences, unspaced } from './evidence.js';
 import { boundedJson, instructionText, linkedPage, publicSource, sourceIdentity, subjectWord, topicKey } from './tinysearch.js';
 
@@ -173,8 +174,30 @@ function fits(all, { title, extract }) {
   return names.length >= 2 && !unspaced.test(title) && names.filter((name) => body.has(name)).length * 2 >= names.length;
 }
 
+// The dates a page prints at its top, on a short line of their own, as a byline does. Further down, lists of other articles have dates too.
+const headLength = 1000;
+const bylineLength = 60;
+function printedDates(text) {
+  const found = [];
+  let at = 0;
+  for (const line of text.slice(0, headLength + 4000).split(/\r\n?|\n/)) {
+    if (at >= headLength) break;
+    at += line.length + 1;
+    const plain = plainLine(line.slice(0, longestLine));
+    if (plain.length <= bylineLength) found.push(...[...namedDates(plain)].filter(({ day }) => day).map(({ date }) => date));
+  }
+  return found;
+}
+// The publication date of a page. What the page itself prints counts more than what TinyFish says, except for today's date, which can be a clock.
+function publishedOn(page, source, today) {
+  const given = readableDate(page.published), printed = printedDates(page.text);
+  const agreed = [given, source.publicationDate].find((date) => date && printed.includes(date));
+  const own = agreed ? undefined : printed.find((date) => date !== today);
+  return { date: agreed ?? own ?? given, given, ...(own && [given, source.publicationDate].some((date) => date && date !== own) ? { disagrees: own } : {}) };
+}
+
 // Decides what one answer from TinyFetch is worth for one source. `result` is read, failed or other. `leave` says why a source must go.
-export function usePage(page, source, { since, today, originalUrl, links = [], wanted, share, redact }) {
+export function usePage(page, source, { since, today, originalUrl, articleText, links = [], wanted, share, redact }) {
   if (page.reason) return { result: 'failed', reason: page.reason };
   const at = publicSource(page.finalUrl), latencyMs = page.latencyMs;
   if (!at) return { result: 'other', reason: 'it led to an address FlipShorts does not open', latencyMs };
@@ -186,10 +209,14 @@ export function usePage(page, source, { since, today, originalUrl, links = [], w
   const about = { title: source.title, extract: source.original };
   const all = sentencesIn(paragraphs(page.text), redact);
   if (!all.some(({ usable }) => usable) || !fits(all, about)) return { result: 'other', reason: 'its text does not match the search result', latencyMs };
+  // A copy at another address has other links, so its words have to give it away.
+  const copy = copyOf(all.map(({ sentence }) => sentence).join(' '), articleText);
+  if (copy) return { result: 'other', leave: 'copy', reason: `it is a copy of this article: ${copy.ofPage}% of its text is in the article, and ${copy.ofArticle}% of the article is on it`, latencyMs };
   const { passages, lead, total } = choose(all, { ...about, wanted, share });
   if (!passages.length) return { result: 'other', reason: 'it has no complete sentence FlipShorts can use', latencyMs };
-  const published = readableDate(page.published);
-  const dates = { pageDate: published ?? (page.published ? 'not readable' : 'not given'), searchDate: source.publicationDate };
+  const { date: published, given, disagrees } = publishedOn(page, source, today);
+  const dates = { pageDate: given ?? (page.published ? 'not readable' : 'not given'), searchDate: source.publicationDate,
+    ...(disagrees ? { printedOnPage: disagrees, note: 'The page prints another date than TinyFish gives. The printed one counts.' } : {}) };
   const facts = { ...dates, charactersFound: total, charactersUsed: passages.join('').length, latencyMs };
   if (published && published <= since) return { result: 'read', leave: 'date', reason: 'the page says it was published on or before the article’s date', ...facts };
   const date = published && published <= today && published !== source.publicationDate ? published : undefined;

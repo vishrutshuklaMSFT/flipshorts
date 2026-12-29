@@ -3,8 +3,8 @@ import { usableCards } from './card-fit.js';
 import { conflictingDates, isEarlier, noDate, runFollowUp } from './followup.js';
 import { SummaryError } from './gemini.js';
 import { actionWords, askTwice, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, runTools, sanitized, str, timeLimit, turn, unusable } from './model-turn.js';
-import { checkQuestions, checkTheme, listedFacts, questionsPrompt, questionsSchema, themePrompt } from './searches.js';
-import { articleSearchFocus, looksPrivate, sourceDate } from './tinysearch.js';
+import { aboutArticle, checkQuestions, checkTheme, listedFacts, questionsPrompt, questionsSchema, themePrompt } from './searches.js';
+import { articleSearchFocus, fold, looksPrivate, sourceDate } from './tinysearch.js';
 
 function emptyDiscussion(empty) {
   switch (empty?.kind) {
@@ -97,14 +97,15 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
     }
   }
   const parse = (text) => { try { return JSON.parse(text); } catch { return parseBeforeCovered(text); } };
-  let about = known ? checkTheme(known, article) : { theme: '', specifics: [], covered: [] };
+  const { coveredRejected, ...given } = known ? checkTheme(known, article) : { theme: '', specifics: [], search: '', covered: [] };
+  let about = given;
   let problem = '';
   if (!about.theme) {
     problem = await ask('Theme call', { title: article.title, ...(article.subtitle ? { subtitle: article.subtitle } : {}), published: article.date, text: article.text },
       { instructions: themePrompt, schema: followUpSchema, enough: (partial) => Boolean(parseBeforeCovered(partial)) }, (text) => {
         const { coveredRejected, ...answer } = checkTheme(parse(text), article);
-        about = { theme: answer.theme || about.theme, specifics: answer.specifics.length ? answer.specifics : about.specifics, covered: answer.covered.length ? answer.covered : about.covered };
-        trace('plugin', 'FlipShorts', 'Theme check', { theme: answer.theme || null, specifics: answer.specifics, alreadyInArticle: answer.covered, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}) });
+        about = { theme: answer.theme || about.theme, specifics: answer.specifics.length ? answer.specifics : about.specifics, search: answer.search || about.search, covered: answer.covered.length ? answer.covered : about.covered };
+        trace('plugin', 'FlipShorts', 'Theme check', { theme: answer.theme || null, specifics: answer.specifics, searchForTheWholeStory: answer.search || null, alreadyInArticle: answer.covered, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}) });
         return answer.theme ? '' : 'The theme was missing, too long or a copy of the headline.';
       });
   }
@@ -113,16 +114,20 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
   let found = { questions: [], searches: [] };
   if (about.theme || about.specifics.length || about.covered.length) {
     group = 'Questions';
+    const { main, side, counts } = aboutArticle(about, article);
+    trace('plugin', 'FlipShorts', 'Main names', { main, alongTheWay: side, timesInTheArticle: counts });
     problem = await ask('Questions call', { title: article.title, published: article.date, ...(about.theme ? { theme: about.theme } : {}),
-      ...(about.specifics.length ? { names: about.specifics } : {}), ...(about.covered.length ? { coveredFacts: listedFacts(about.covered) } : {}) },
+      ...(main.length ? { names: main } : {}), ...(side.length ? { alongTheWay: side } : {}), ...(about.covered.length ? { coveredFacts: listedFacts(about.covered) } : {}) },
     { instructions: questionsPrompt, schema: questionsSchema(about.covered) }, (text) => {
-      const answer = checkQuestions(parse(text), { article, specifics: about.specifics, covered: about.covered, secrets });
+      const answer = checkQuestions(parse(text), { article, theme: about.theme, specifics: about.specifics, covered: about.covered, secrets });
       trace('plugin', 'FlipShorts', 'Question check', { questions: answer.questions, candidates: answer.candidates, rejected: answer.rejected });
       if (answer.questions.length) found = answer;
       return answer.searches.length ? '' : answer.rejected.length ? answer.rejected : 'The answer had no usable questions with searches.';
     });
-    if (found.searches.length) return { ...about, questions: found.questions, searches: found.searches };
   }
+  // The search for the whole story came with the theme. It goes first, and it can run without any question.
+  const { search } = about, same = found.searches.some((other) => fold(other) === fold(search));
+  if (search || found.searches.length) return { ...about, questions: found.questions, searches: search && !same ? [search, ...found.searches] : found.searches, ...(found.searches.length ? {} : { problem }) };
   const guess = articleSearchFocus(article, secrets);
   trace('plugin', 'FlipShorts', 'On-device guess used instead', { guess: guess || null, reason: problem });
   return { ...about, questions: found.questions, searches: guess ? [guess] : [], guess: true, problem };

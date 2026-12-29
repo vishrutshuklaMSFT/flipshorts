@@ -1,5 +1,5 @@
 import { add, showMessage } from './messages.js';
-import { maxSearches } from './searches.js';
+import { maxFirst } from './searches.js';
 
 const waitSeconds = 7;
 const origins = {
@@ -7,6 +7,7 @@ const origins = {
   shorts: 'The theme comes from Shorts please!, so the article was not sent again. The questions took one small Gemini request.',
   guess: 'FlipShorts’ own guess from the article text, not from Gemini. Check it before you search.'
 };
+const wholeStory = 'Anything new about this story';
 const countOf = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 // The questions of Catch me up since..., from the first suggestion to the last answer. What was searched for each is in Debug. It is one block that changes state: open and
@@ -126,9 +127,10 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     });
     return input;
   }
-  function addRow(list, { id = '', question = '', search = '' }) {
+  function addRow(list, { id = '', question = '', search = '', general = false }) {
     const row = add(list, 'li');
     row.dataset.question = id;
+    if (general) row.dataset.general = 'true';
     add(row, 'label', question).dir = 'auto';
     const edit = add(row, 'div', '', 'question-edit');
     const input = textField(edit, search, { onInput() {
@@ -154,10 +156,11 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       if (!input) continue;
       input.id = `catchup-search-${i + 1}`;
       label.htmlFor = input.id;
-      if (!row.dataset.question) label.textContent = `Search ${i + 1}`;
-      row.querySelector('.search-remove').setAttribute('aria-label', row.dataset.question ? `Remove question ${i + 1}` : `Remove search ${i + 1}`);
+      const { question: id, general } = row.dataset;
+      if (!id) label.textContent = general ? wholeStory : `Search ${i + 1}`;
+      row.querySelector('.search-remove').setAttribute('aria-label', id ? `Remove question ${i + 1}` : general ? 'Remove the search for the whole story' : `Remove search ${i + 1}`);
     }
-    addSearch.disabled = first.childElementCount >= maxSearches;
+    addSearch.disabled = first.childElementCount >= maxFirst;
     restore.hidden = !suggested.length || !edited || rows().filter(fieldOf).map((row) => fieldOf(row).value.trim()).join('\n') === [...suggested, ...others()].map(({ search }) => search).join('\n');
     draw();
     box.dispatchEvent(new Event('change'));
@@ -232,10 +235,10 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   function showSlim() {
     slim.hidden = phase !== 'waiting' || (seen && !body.hidden);
   }
-  new IntersectionObserver((entries) => {
+  const observer = new IntersectionObserver((entries) => {
     seen = entries.at(-1).isIntersecting;
     showSlim();
-  }, { threshold: .6 }).observe(approval);
+  }, { threshold: .6 });
   function stop() {
     clearInterval(timer);
     timer = undefined;
@@ -285,6 +288,8 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   return {
     box, bar, body, theme, origin,
     get values() { return values(); },
+    // The search for the story as a whole, if the reader kept it.
+    get general() { return fieldOf(first.querySelector('[data-general]') ?? document.createElement('li'))?.value.trim() ?? ''; },
     // Everything that would make another run different.
     get signature() { return rows().filter(fieldOf).map((row) => `${row.dataset.question}=${fieldOf(row).value.trim()}`).join('\n'); },
     get open() { return !body.hidden; },
@@ -312,16 +317,16 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       theme.append(sentence);
     },
     // `from` is gemini, shorts or guess. Searches the reader already typed are kept.
-    show({ theme: sentence, questions = [], searches, from, problem }) {
+    show({ theme: sentence, questions = [], search: general = '', searches, from, problem }) {
       placeholder.hidden = true;
       known = questions;
-      suggested = searches.map((search) => questions.find((item) => item.search === search) ?? { id: '', search });
+      suggested = searches.map((search) => questions.find((item) => item.search === search) ?? { id: '', search, general: search === general });
       if (!edited) fill();
       // What the reader typed stays first, and Gemini's questions follow it.
       else for (const item of known) if (!rows().some((row) => row.dataset.question === item.id)) addRow(later, item);
       this.showTheme(sentence);
       showMessage(origin, from === 'guess' ? 'notice' : 'info', searches.length ? origins[from] : '');
-      showMessage(status, searches.length ? 'notice' : 'error', problem ? `Gemini could not suggest searches. ${problem}${searches.length ? '' : ' Add your own search, or ask again.'}` : '');
+      showMessage(status, searches.length ? 'notice' : 'error', problem ? `Gemini could not ${general ? 'write the questions' : 'suggest searches'}. ${problem}${searches.length ? '' : ' Add your own search, or ask again.'}` : '');
       again.hidden = !problem;
       update();
     },
@@ -410,6 +415,9 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       timer = setInterval(tick, 100);
       seen = inView();
       showSlim();
+      // Observed anew, so that it reports even if the reader scrolled away before it first looked.
+      observer.unobserve(approval);
+      observer.observe(approval);
     },
     close,
     // The searches were not accepted. They come back paused, with the field to fix.

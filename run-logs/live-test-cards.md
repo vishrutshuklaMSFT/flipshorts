@@ -1,8 +1,8 @@
-# Live test: all 49 cards
+# Live tests: all 84 cards
 
-Eight real runs of **Catch me up since...** on December 29, 2026, four with v1.9.7 and four with v1.9.8. [The live test](../AGENTIC_AI.md#real-runs-the-live-test-with-v197-and-v198) explains the setup and what the results mean.
+Fourteen real runs of **Catch me up since...** on December 29, 2026. The first eight are on two articles, four with v1.9.7 and four with v1.9.8. The last six are on [three new articles](#three-new-articles), with v1.9.8 and v1.9.9. [The live test](../AGENTIC_AI.md#real-runs-the-live-test-with-v197-and-v198) explains the setup and what the results mean.
 
-Each card was compared with its real source page by GitHub Copilot, which also writes FlipShorts’ code. This isn’t an independent check. For 11 cards the page couldn’t be opened. They say what was used instead. Headings are as FlipShorts showed them.
+Each card was compared with its real source page by GitHub Copilot, which also writes FlipShorts’ code. This isn’t an independent check. For 11 cards of the first eight runs the page couldn’t be opened. They say what was used instead. Headings are as FlipShorts showed them.
 
 | Verdict | Meaning |
 |---|---|
@@ -116,3 +116,84 @@ Each card was compared with its real source page by GitHub Copilot, which also w
 | 1 | [New Contract Awarded for Key Bridge Demolition](https://wbaltv.com/article/baltimore-key-bridge-rebuild-38m-contract/74476880) | **Good** | Links to two sources. |
 | 2 | [TRANSPORTATION](https://digital.enr.com/articles/transportation?article_id=5250684&i=874740) | Misleading or wrong | The fact is right, but it is shown as the answer to who replaces the builder. This is the designer. The heading is only “TRANSPORTATION”. |
 | 3 | [MDTA Seeks Bids For South Land Approach](https://governor.maryland.gov/news/press-releases/governor-moore-announces-mdta-seeks-bids-key-bridge-rebuild-south-land-approach-contract) | **Good** |  |
+
+## Three new articles
+
+Six real runs on December 29, 2026: v1.9.8 and v1.9.9, once each on three articles that had played no part in building FlipShorts. [The comparison](../AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) explains the setup. Every page could be opened, later and with more time than FlipShorts allows during a run.
+
+### v1.9.8, Ebola
+
+6 of 11 good.
+
+| Card | Heading | Verdict | Why |
+|---|---|---|---|
+| 1 | [Samaritan’s Purse Bunia Treatment Centre Treats Over 500 Patients](https://samaritans-purse.org.uk/article/alive-again) | Misleading or wrong | Shown as the answer about the new treatment centre in the article. This is another one, open since June. The 500 patients were in two places, not one. |
+| 2 | [ALIMA and Partners Enroll Over 200 in Ituri Province EBO-PEP Trial](https://alima.ngo/en/news/on-the-ground/ebo-pep-ituri-200-enrolled-ebola-trial) | Misleading or wrong | Says “about Jul 16, 2026”. That is when the first person joined the trial. The news is that 200 have. |
+| 3 | [Early Results Show Promise in Ituri Province EBO-PEP Trial](https://alima.ngo/en/news/media/al-jazeera-ebola-ituri-alima-trial) | Misleading or wrong | “Show Promise” isn’t in the source. Half of the 250 people get a placebo, and nothing is concluded yet. |
+| 4 | [U.S. State Department Announces Over $162 Million to Combat Ebola](https://state.gov/releases/office-of-the-spokesperson/2026/06/ebola-response-update-june-3-2026) | Nothing new | A statement of June 3, two months before the article. TinyFish gave October 22. |
+| 5 | [Confirmed Ebola Cases Pass 10,000 Mark in Fastest-Growing Outbreak](https://aljazeera.com/news/2026/10/27/ebola-cases-in-dr-congo-surpass-10000-in-fastest-growing-outbreak) | **Good** |  |
+| 6 | [First Survivor Clinic Established in Bunia to Support Recovered Patients](https://who-africa.africa-newsroom.com/press/ebola-survivor-clinics-strengthen-the-ebola-response-in-the-democratic-republic-of-the-congo) | **Good** |  |
+| 7 | [WHO Approves New Vaccine and Treatment Trials as DRC Outbreak Surges](https://aljazeera.com/news/2026/11/4/who-approves-trials-for-two-new-ebola-vaccines) | Misleading or wrong | The heading adds “and Treatment”. The source is only about two vaccines. |
+| 8 | [Oxford-Developed Bundibugyo Ebola Vaccine Enters Phase 2/3 Trial in DRC](https://ox.ac.uk/news/2026-11-30-oxford-developed-vaccine-becomes-first-vaccine-specifically-designed-against) | **Good** |  |
+| 9 | [Ebola outbreak kills more than 6,000 in DR Congo as violence slows response](https://euronews.com/2026/11/30/ebola-outbreak-kills-more-than-6000-in-dr-congo-as-violence-slows-response) | **Good** | The second of three cards on the number of cases, each from another month. |
+| 10 | [DR Congo Ebola cases top 14,000, deaths reach 7,066](https://english.news.cn/africa/20261227/f049bb55edfd4b05918ba8b8ae0e61ab/c.html) | **Good** | Only the headline could be read during the run. |
+| 11 | [MSF Reports Ebola Response Plan Only 56.3 Percent Funded](https://riotimesonline.com/msf-ebola-funding-gap-butembo-community-health-congo) | **Good** |  |
+
+### v1.9.9, Ebola
+
+4 of 6 good.
+
+| Card | Heading | Verdict | Why |
+|---|---|---|---|
+| 1 | [Antiviral pill trial underway in Ituri](https://alima.ngo/en/news/media/al-jazeera-ebola-ituri-alima-trial) | Nothing new | The article already says that this trial is under way. The source also has a first result, 2 of 250 people ill, and the card leaves it out. |
+| 2 | [WHO expects trial results in early 2027](https://aljazeera.com/news/2026/11/4/who-approves-trials-for-two-new-ebola-vaccines) | **Good** | Leaves out that WHO had just approved trials of two new vaccines. |
+| 3 | [First Bundibugyo Ebola vaccine trial begins in Ituri](https://news.yahoo.com/vaccine-trials-begin-against-ebola-125301965.html) | **Good** |  |
+| 4 | [DR Congo Ebola death toll surpasses 6,000](https://pbs.org/newshour/science/a-new-vaccine-being-tested-in-congo-aims-to-halt-the-spread-of-ebola-which-has-killed-more-than-6000-people) | **Good** |  |
+| 5 | [First vaccine targeting Bundibugyo Ebola virus enters efficacy trial in DR Congo](https://english.news.cn/20261201/c4983f26d8de4fc1968a834974cffe9b/c.html) | Repeats another card | The same first vaccination as card 3. |
+| 6 | [DR Congo Ebola cases reach 13,759 with 6,917 deaths](https://ecdc.europa.eu/en/public-health-events/2026-eip-00026/2026-12-23) | **Good** |  |
+
+### v1.9.8, cuttlefish
+
+0 of 3 good.
+
+| Card | Heading | Verdict | Why |
+|---|---|---|---|
+| 1 | [Cuttlefish Population Plummets to Record Low](https://coastherald.com/au/sa/upper-spencer-gulf/suburbs/point-lowly/community/3859-point-lowly-cuttlefish-1811-lowest) | Nothing new | The article’s own number. The page also has news of December 15, and the card leaves it out. |
+| 2 | [Algal Bloom Blamed for Cuttlefish Collapse](https://foi-aus.org/entries/5151) | Misleading or wrong | Says “about March 2025”. That is when the bloom began. The advice is from August 2026. |
+| 3 | [Cuttlefish Breeding Site Access Restricted](https://strangedeep.com/species/giant-cuttlefish) | Nothing new | The ban is from 2025 and the restriction from July 2026, before the article. It also didn’t follow the count, as the card says. |
+
+### v1.9.9, cuttlefish
+
+1 of 2 good.
+
+| Card | Heading | Verdict | Why |
+|---|---|---|---|
+| 1 | [Expanded surveys reveal deeper drop](https://australiangeographic.com.au/opinion-and-analysis/2026/11/underwater-elegy) | Nothing new | The article’s own number again, under a heading that suggests a new drop. New is only how it was counted. |
+| 2 | [Hatchling season brings cautious hope](https://abc.net.au/news/2026-12-05/too-soon-to-tell-if-giant-australian-cuttlefish-recovered/107461760) | **Good** | The main news on this subject. |
+
+### v1.9.8, Crew-13
+
+5 of 8 good.
+
+| Card | Heading | Verdict | Why |
+|---|---|---|---|
+| 1 | [Crew-13 Rocket Arrives at Launch Pad](https://nasa.gov/blogs/commercialcrew/2026/09/28/nasas-spacex-crew-13-rocket-arrives-at-launch-pad) | **Good** | A small step, overtaken by the launch. |
+| 2 | [Crew-13 Completes Final Rehearsal](https://techtimes.com/articles/328231/20260929/spacex-crew-13-completes-final-rehearsal-sets-sights-thursday-liftoff.htm) | Misleading or wrong | Says “about Sep 12, 2026”. That was the first launch date. The rehearsal was on September 29. |
+| 3 | [Weather Forecast Set for Crew-13](https://nasa.gov/blogs/commercialcrew/2026/09/30/weather-55-favorable-for-thursday-crew-13-mission-launch) | **Good** | True, but a weather forecast from the day before the launch. |
+| 4 | [SpaceX Launches Crew-13 to Station](https://space.com/space-exploration/human-spaceflight/spacex-crew-13-astronaut-mission-iss-launch) | **Good** |  |
+| 5 | [SpaceX Describes Surgical Intervention Before Launch](https://arstechnica.com/space/2026/10/spacex-describes-surgical-intervention-before-launch-of-latest-crew-mission) | **Good** | Doesn’t say what the intervention was. Only the headline could be read during the run. |
+| 6 | [Crew-12 Concludes Mission](https://nasa.gov/missions/station/iss-research/heading-home-nasas-spacex-crew-12-concludes-station-science-mission) | **Good** |  |
+| 7 | [SpaceX Crew-13 launches to ISS after replacing faulty Dragon spacecraft valve](https://unclespace.com/en/news/1574) | Repeats another card | The launch again. It adds the record for the fastest docking. |
+| 8 | [Crew-12 Completes Mission](https://nasaspaceflight.com/2026/10/crew-12-return) | Misleading or wrong | Dated October 7, a day before the crew landed. The number of days is the capsule’s, not the crew’s. |
+
+### v1.9.9, Crew-13
+
+2 of 5 good.
+
+| Card | Heading | Verdict | Why |
+|---|---|---|---|
+| 1 | [SpaceX Repairs Faulty Valve on Dragon Grace](https://techtimes.com/articles/328231/20260929/spacex-crew-13-completes-final-rehearsal-sets-sights-thursday-liftoff.htm) | **Good** |  |
+| 2 | [Crew-13 Successfully Launches to the ISS](https://nasa.gov/news-release/nasas-spacex-crew-13-launches-to-international-space-station) | **Good** | “After resolving the oxidizer leak” is true, but this source doesn’t say it. |
+| 3 | [SpaceX Repairs Thruster Valve to Launch Crew-13 Station Mission](https://suaragarut.id/en/spacex-repairs-valve-launches-crew-13) | Repeats another card | The same repair as card 1, with a quote that makes little sense by itself. |
+| 4 | [Crew-12 Astronauts Return to Earth](https://space.com/space-exploration/international-space-station/spacex-crew-12-iss-astronaut-mission-return-to-earth) | Misleading or wrong | Dated October 6. The crew landed on October 8, and the page was updated later. |
+| 5 | [NASA's SpaceX Crew-12 mission returns to Earth after nearly 8 months in space](https://english.news.cn/20261009/260c7f89f9414c4eb752e91953c2683b/c.html) | Repeats another card | The same landing as card 4. |

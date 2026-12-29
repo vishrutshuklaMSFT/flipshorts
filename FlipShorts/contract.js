@@ -66,9 +66,10 @@ export const followUpSchema = {
   properties: {
     theme: { type: 'string' },
     specifics: { type: 'array', maxItems: 5, items: { type: 'string' } },
+    search: { type: 'string' },
     covered: { type: 'array', maxItems: 8, items: { type: 'string' } }
   },
-  required: ['theme', 'specifics', 'covered'],
+  required: ['theme', 'specifics', 'search', 'covered'],
   additionalProperties: false
 };
 // The covered points come last, so an answer that breaks or stops inside them still gives everything before them.

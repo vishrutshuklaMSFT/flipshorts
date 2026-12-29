@@ -28,7 +28,7 @@ export function createTests(parent) {
     total.textContent = results ? Object.keys(icons).flatMap((result) => {
       const count = results.filter((item) => item.result === result).length;
       return count ? [`${count} ${result.toLowerCase()}`] : [];
-    }).join(' · ') : 'Eleven checks run on the cards of each timeline. No run yet.';
+    }).join(' · ') : 'Twelve checks run on the cards of each timeline. No run yet.';
     for (const item of results ?? []) {
       const { id, name, checks, by, result, action } = item;
       const row = add(list, 'li');
