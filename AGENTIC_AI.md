@@ -1,8 +1,12 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.9**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their logs are in [run-logs](run-logs/).
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.9**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their logs are in [run-logs](run-logs/). Pictures with sample data say which version they show.
 
-> **What real runs have shown so far.** On December 29, 2026, v1.9.8 and v1.9.9 each ran once on three articles that had played no part in building FlipShorts. **Only about half of the cards were good: 11 of 22 with v1.9.8, 7 of 13 with v1.9.9.** v1.9.9 shows about half as many bad cards, but also fewer good ones, so it isn't clearly better. It stopped showing wrong "about" dates, and its new search for the whole story found the one real development on the wildlife article. It still shows one event twice. This is a small sample, and results vary a lot between runs. [The comparison](#real-runs-v198-against-v199-on-three-new-articles) has every number. Before that, v1.9.7 and v1.9.8 ran four times each on [two other articles](#real-runs-the-live-test-with-v197-and-v198): 16 of 24 and 15 of 25 cards were good.
+> **What real runs have shown so far.** On December 29, 2026, v1.9.8 and v1.9.9 each ran once on three articles that had played no part in building FlipShorts. **Only about half of the cards were good: 11 of 22 with v1.9.8, 7 of 13 with v1.9.9.**
+>
+> **That total hides two opposite changes.** Misleading or wrong cards fell from 7 of 22 to 1 of 13. But repeats rose from 1 to 3, and there were fewer good cards, 7 instead of 11. So v1.9.9 makes fewer false claims, but it isn't clearly better.
+>
+> **How far to trust this:** it is one run per article and version, and results vary a lot between runs. The cards were judged by GitHub Copilot, which also writes FlipShorts' code. [The comparison](#real-runs-v198-against-v199-on-three-new-articles) has every number. Before that, v1.9.7 and v1.9.8 ran four times each on [two other articles](#real-runs-the-live-test-with-v197-and-v198): 16 of 24 and 15 of 25 cards were good.
 
 **On this page:** [A real run at a glance](#a-real-run-at-a-glance) · [Feedback, and what changed](#feedback-and-what-changed) · [Words used on this page](#words-used-on-this-page) · [Why agentic AI was added](#why-agentic-ai-was-added) · [Overview](#overview) · [How the loop works](#how-the-loop-works) · [The three tabs](#the-three-tabs) · [The tools](#the-tools) · [How each turn remembers the last](#how-each-turn-remembers-the-last) · [Who decides what](#who-decides-what) · [Prompts](#prompts) · [What leaves your computer](#what-leaves-your-computer) · [Checks and guardrails](#checks-and-guardrails) · [Twelve tests in every run](#twelve-tests-in-every-run) · [The same mistakes, version by version](#the-same-mistakes-version-by-version) · [Errors, retries and limits](#errors-retries-and-limits) · [Comment detection](#comment-detection) · [Debug and metrics](#debug-and-metrics) · [What changed, by version](#what-changed-by-version) · [Example runs](#example-runs)
 
@@ -16,7 +20,7 @@ This page explains how the AI features in FlipShorts work, why they were built t
 
 ## A real run at a glance
 
-FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face. [The article](https://huggingface.co/blog/agent-intrusion-technical-timeline) explaining it is 50,470 characters long. All three tabs were run on it, one after another.
+FlipShorts' author wanted to understand in detail how OpenAI's agents got into Hugging Face. [The article](https://huggingface.co/blog/agent-intrusion-technical-timeline) explaining it is 50,470 characters long. All three tabs were run on it, one after another, on December 23, 2026 with v1.8.11 or v1.8.12. Today's version makes [more calls](#how-the-loop-works) for a timeline.
 
 <table>
 <tr><th width="50%">The searches Gemini suggested, and what it did</th><th width="50%">Part of the timeline it wrote</th></tr>
@@ -41,21 +45,44 @@ The runs weren't flawless. Four of the seven timeline cards passed every check a
 
 ## Feedback, and what changed
 
-FlipShorts' author built it for a course. The instructor read this page and the run above, and suggested two things:
+FlipShorts' author built it for a course. The instructor read this page and the run above, and suggested two things. The first part shows what came of them, the second what was added for other reasons.
+
+### Fixes based on the instructor's feedback
 
 > **1. Give the agent one more decision.** In your own example, no card mentioned the California case. After the first cards, let the model list what is still missing, and search again when it finds a gap.
->
+
+| What was built | Since | Where you see it |
+|---|---|---|
+| **Questions before the search,** up to six. Later steps can't drop one. | v1.9.2 | **Questions**, when the tab opens |
+| **A review after the first cards** that says which questions are open | v1.9.0, as a separate call since v1.9.2 | "Checking these cards...", then ticks at the questions |
+| **Up to three more searches** for what is open | v1.9.0 | "Found by an extra search" on a card |
+| **Seven seconds to stop or edit them** | v1.9.0 | **Search now**, **Pause**, **Skip** |
+
+**It works in part.** In v1.9.0 and v1.9.1, Gemini asked only what its own cards already answered, so [nothing more was searched](#why-the-first-review-failed). That is why the questions now come first. California's lawsuit got a card in three of six later runs on that article, the first time [by luck](#real-run-the-locked-questions-with-v192). What the extra searches add is weaker: 11 of 22 such cards were good, against 29 of 43 first cards ([14 live runs](run-logs/live-test-cards.md)). With v1.9.9 it was 0 of 3. [How it works](#how-the-loop-works)
+
 > **2. Turn the four problems that you found by hand into automatic tests.** Then every new version shows whether the same mistakes come back.
 
-| Suggestion | What FlipShorts does now |
-|---|---|
-| **One more decision** | Gemini writes the questions a reader would want answered, before the search. After the first cards, a separate review says which are answered, and what is open gets another search. You can edit, pause or skip it. [How it works](#how-the-loop-works) |
-| **Automatic tests, in the product** | Twelve tests run on every timeline and are shown at the top of Debug. [The tests](#twelve-tests-in-every-run) |
-| **Automatic tests, across versions** | The mistakes from four real runs, and the missing lawsuit, are replayed on each version. [The results](#the-same-mistakes-version-by-version) |
+| What was built | Since | Where you see it |
+|---|---|---|
+| **A replay of known mistakes** on every version: the four problems, the missing lawsuit, and faults from three later runs | v1.9.0 | [The results](#the-same-mistakes-version-by-version) |
+| **Tests on every timeline,** now [twelve](#twelve-tests-in-every-run) | v1.9.0 | The top of Debug, and **Copy full run** |
 
-The first attempt at this, v1.9.0 and v1.9.1, [failed in a real run](#why-the-first-review-failed). It asked questions that its own cards already answered.
+**The tests do their job, but they prove less than it seems.** Of the four problems and the lawsuit, code alone catches one: the page that the article already links to. **The other four are fixed only if Gemini notices them** in its review, or, for the lawsuit, asks about it first. In the replay these answers are scripted, so it shows that FlipShorts acts on a good answer, not that Gemini gives one. Real reviews [often miss such faults](#the-reviewer-asked-five-times-about-the-same-cards), and in v1.9.9's three runs no test in Debug [named any of the six bad cards](#what-still-goes-wrong-1).
 
-**A caution about the California case.** The prompt now gives Gemini twelve broad examples of what readers want to know, such as the outcome, the response and the effects. They are meant for any article, and Gemini is told they aren't a checklist. One of them is "Decisions: Has anyone with authority stepped in, ruled, investigated or held someone responsible?" That makes the lawsuit easier to find. So finding it on this article proves little. When a run did find it, [it was by luck](#real-run-the-locked-questions-with-v192), not through such a question. A [live test](#real-runs-the-live-test-with-v197-and-v198) on a second article followed, but v1.9.8 was then built from what went wrong there. In December 2026, v1.9.8 and v1.9.9 ran on [three more articles](#real-runs-v198-against-v199-on-three-new-articles) that nobody had looked at while building them. Only about half of the cards were good.
+### Enhancements beyond the feedback
+
+| What | Why | Since |
+|---|---|---|
+| **Automatic retries and [Try again](#continuing-a-run-that-stopped)** | An outage lost a run whose searches had worked | v1.9.3 |
+| **One Questions block** that closes to one line | Questions, searches and progress were spread out | v1.9.4 |
+| **[Reading the source pages](#reading-the-source-pages),** with a switch | Only 10 of 36 search extracts held a complete sentence | v1.9.5 |
+| **One card per event,** with a link to each source | Two cards covered one event | v1.9.6 |
+| **Clearer messages:** updates first, "blocked" only if it was | "0 of 3 answered" stood above seven updates | v1.9.6 |
+| **[A long card no longer ends a run](#when-a-card-is-too-long)** | 18 characters too many cost a whole summary | v1.9.7 |
+| **One search for the whole story** | News that nobody asked about was missed | v1.9.9 |
+| **Date and copy checks** | An October page was dated December, and a copy of the article passed as news | v1.9.9 |
+
+Not all of them work well yet. In v1.9.9's three runs, three events still got two cards, and the search for the whole story found something new once. [Which changes worked](#which-changes-worked)
 
 ## Words used on this page
 
@@ -97,32 +124,45 @@ A single call can't fix this, because the useful next step depends on what the l
 ## Overview
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 32, "nodeSpacing": 36, "wrappingWidth": 280}}}%%
 flowchart TD
   page["Article page"] --> shorts["Shorts please!"]
   page --> catchup["Catch me up since..."]
   page --> public["Kya bolti public?"]
-  shorts --> single["One Gemini call"]
-  catchup --> theme["Theme"]
-  single -. "reused if ready" .-> theme
-  theme --> ask["Questions, a small call"]
-  ask --> edit["You edit and search"]
-  edit --> loop["Tool loop"]
-  public --> loop
-  loop <--> gemini["Gemini"]
-  loop <--> tiny["TinyFish: search, source pages"]
-  loop <--> local["Local tools"]
-  single --> checks["FlipShorts checks"]
-  loop --> checks
+  shorts --> single["Gemini: one call"]
+  catchup --> plan["Gemini: theme and questions"]
+  single -. "theme, if ready" .-> plan
+  plan --> edit["You: edit and search"]
+  edit --> loop["Gemini: tool loop, 4 turns<br/>TinyFish: searches, source pages"]
+  loop --> review["Gemini: separate review"]
+  review -- "something is missing" --> extra["One extra round, second review<br/>You: 7 seconds to stop extra searches"]
+  public --> read["FlipShorts: reads the comments"]
+  read --> loop2["Gemini: tool loop, 4 turns"]
+  single --> checks["FlipShorts: checks every card"]
+  review --> checks
+  extra --> checks
+  loop2 --> checks
   checks --> cards["Cards you read"]
   cards ~~~ space[" "]
   style space fill:none,stroke:none
 ```
 
-Gemini never calls TinyFish or touches the page itself. FlipShorts' own code reads the page and makes every request.
+Gemini never calls TinyFish or touches the page itself. FlipShorts' own code reads the page and makes every request. **Kya bolti public?** doesn't use TinyFish at all.
 
 ## How the loop works
 
-This is **Catch me up since...** after you select **Search with TinyFish**. A run takes four Gemini turns and one call to a separate reviewer. If the review leads to more cards, it takes two more turns and a second review: eight calls in all.
+This is **Catch me up since...** from start to end. It has three parts:
+
+| Part | Gemini calls | Sent to TinyFish |
+|---|---|---|
+| [Before you search](#part-1-before-you-search) | 1, or 2 if Shorts hasn't sent the theme | Nothing |
+| [The first cards](#part-2-the-first-cards) and their review | 5: four turns and the review | Up to 4 searches, then the addresses of up to 10 results |
+| [One extra round](#part-3-the-review-and-one-extra-round), only if something is missing | 3: two turns and a second review | Up to 3 searches, then up to 10 addresses |
+| **At most** | **10** | **7 searches, 16 addresses,** because no page is opened twice |
+
+[Repeated calls](#automatic-retries) come on top. Who does what stays the same throughout: Gemini decides and writes, FlipShorts' code runs every step and checks it, TinyFish searches and opens pages, and you can edit or stop the searches.
+
+### Part 1: before you search
 
 ```mermaid
 %%{init: {"sequence": {"mirrorActors": false}}}%%
@@ -130,80 +170,130 @@ sequenceDiagram
   actor You
   participant F as FlipShorts
   participant G as Gemini
-  participant R as Reviewer
-  participant T as TinyFish
-  You->>F: Search
-  F->>G: Turn 1: theme, questions, searches
-  G-->>F: Call read_article_date
-  F->>G: Turn 2: history and dates
-  G-->>F: Call search_public_updates
-  F->>T: Up to 4 searches
-  T-->>F: Dated results
-  F->>G: Turn 3: history and results
-  G-->>F: Call inspect_search_evidence
-  F->>T: Addresses of the chosen results
-  T-->>F: Text of those pages
-  F->>G: Turn 4: history and page passages
-  G-->>F: First cards as JSON
-  F->>You: First cards, checked by code
-  F->>R: Questions, cards, all sources
-  R-->>F: Answers, quotes, unused sources
-  F->>You: Corrected cards, marked questions
-  opt Something needs another card
-    F->>You: Open questions, 7 seconds
-    You-->>F: Wait, edit, or skip
-    F->>T: Up to 3 extra searches
-    T-->>F: New results
-    F->>T: Addresses not opened yet
-    T-->>F: Text of those pages
-    F->>G: Turn 5: history
-    G-->>F: Call read_review
-    F->>G: Turn 6: history, review, sources
-    G-->>F: Cards for these sources
-    F->>R: Open questions, new cards, sources without one
-    R-->>F: Answers, quotes, what is still missing
-    F->>You: Finished timeline
+  You->>F: Open the tab
+  Note over F: Sends nothing if the page looks private,<br/>has no clear date, or no key is saved
+  opt Shorts has not sent the theme yet
+    F->>G: Theme call: the article
+    G-->>F: Theme, names, facts,<br/>one search for the whole story
   end
+  F->>G: Questions call: title, date, theme, names, facts
+  G-->>F: Up to 10 questions, each with a search
+  Note over F: Drops settled questions, side details<br/>and unsafe searches. Locks up to 6.
+  F->>You: Questions, up to 4 searches go first
+  You->>F: Edit or remove, then Search with TinyFish
 ```
 
-The reviewer is Gemini too, on the same model. It is drawn separately because it is a separate call that sees none of the conversation.
+If **Shorts please!** already sent the theme, the article isn't sent again. If either call fails, you still get [something to search for](#errors-retries-and-limits). [More about the questions](#the-questions-come-first)
+
+### Part 2: the first cards
+
+```mermaid
+%%{init: {"sequence": {"mirrorActors": false}}}%%
+sequenceDiagram
+  actor You
+  participant G as Gemini
+  participant F as FlipShorts
+  participant T as TinyFish
+  F->>G: Turn 1: theme, names, questions, searches
+  G-->>F: Call read_article_date
+  F->>G: Turn 2: the history and the dates
+  G-->>F: Call search_public_updates
+  F->>T: Up to 4 searches, side by side
+  T-->>F: Dated results
+  Note over F: Drops old results, repeats and links<br/>from the article. Keeps up to 10.
+  F->>G: Turn 3: the history and the results
+  G-->>F: Call inspect_search_evidence with its choice
+  F->>T: Addresses of the chosen results
+  T-->>F: Text of those pages
+  Note over F: Checks each page and<br/>picks whole sentences
+  F->>G: Turn 4: the history and the passages
+  G-->>F: Up to 10 cards as JSON
+  Note over F: Checks sources, dates,<br/>repeats and length
+  F->>You: First cards
+```
+
+**The history** is everything said so far, and it is [sent again in every turn](#how-each-turn-remembers-the-last). If Gemini chooses no result, turn 4 is left out, but the review still follows, because it can suggest better searches. [More about the source pages](#reading-the-source-pages)
+
+### Part 3: the review, and one extra round
+
+```mermaid
+%%{init: {"flowchart": {"rankSpacing": 28, "nodeSpacing": 30, "wrappingWidth": 300}}}%%
+flowchart TD
+  review["Gemini, first review: proof for each card,<br/>answers, likely pairs, unused sources"] --> settle["FlipShorts settles every doubt:<br/>corrects, quotes, merges or removes"]
+  settle -- "nothing more to do" --> done["Finished timeline"]
+  settle -- "only a found source<br/>needs a card" --> pages["TinyFish opens pages<br/>not opened yet"]
+  settle -- "a question is open<br/>and has a new search" --> wait["You have 7 seconds:<br/>edit, pause or skip"]
+  wait -- "do nothing, or<br/>Search now" --> search["TinyFish: up to<br/>3 extra searches"]
+  wait -- "Skip" --> old["Nothing more goes to TinyFish.<br/>Found sources can still be used."]
+  search --> pages
+  pages --> write["Gemini, turns 5 and 6:<br/>reads the review, writes new cards"]
+  old --> write
+  write --> second["Gemini, second review: new and<br/>corrected cards, unused sources"]
+  second --> last["FlipShorts settles every doubt again.<br/>Adds up to 3 cards, or a second link."]
+  last --> done
+  done ~~~ space[" "]
+  style space fill:none,stroke:none
+```
+
+- **The reviewer** is Gemini too, on the same model. It is a separate call that sees none of the conversation.
+- **Without a new search there is no countdown.** If only a source that was already found needs a card, the extra round starts at once. It also does if you turned on **Run extra searches without asking**.
+- **Without a usable source,** the extra round ends after its searches, and Gemini isn't called again.
+- **There is never a third round.** [More about the review](#the-review) and [the last look](#adding-to-the-timeline)
 
 ### The questions come first
 
 <table>
 <tr><th width="50%">Before the search</th><th width="50%">After the run, opened again</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="Six questions, each with an editable search. Three are under Searched first and three under Searched only if still open."></td><td valign="top"><img src="docs/images/v1.9/questions-after.png" alt="The same six questions. Five are answered, each with a link to its card, and one says Nothing found yet."></td></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story and three questions under Searched first, and three more questions under Searched only if still open. Each has an editable search."></td><td valign="top"><img src="docs/images/v1.9/questions-after.png" alt="The same searches. Five of the six questions are answered, each with a link to its card, and one says Nothing found yet."></td></tr>
 </table>
 
-*Sample data.*
+*Sample data, v1.9.9.*
 
 When you open the tab, Gemini reads the article once to work out its theme, the names it is about and the facts it already reports. A second, small call then writes up to six questions a reader would most want answered about what has happened since, most important first, each with a search. The first three are searched first, together with **one search for the story as a whole**. You can edit or remove all of them.
 
 - **Why first?** A model that has already written cards tends to ask what those cards answer. Before the search, there is nothing to steer it.
 - **Why a call of their own?** Until v1.9.3 the questions were the last part of a long answer, after ten cards or a whole article. In a [real run](#real-run-the-locked-questions-with-v192) that gave three questions, one of them about a side detail.
+- **The prompt gives hints.** It has twelve broad examples of what readers want to know, such as the outcome, the response and the effects, and says that they aren't a checklist. One of them is "Decisions: Has anyone with authority stepped in, ruled, investigated or held someone responsible?" That makes a lawsuit easier to find. So finding California's case on the example article proves little.
 - **The list is locked.** Later steps can mark a question as answered or suggest a better search for it. They can't drop or replace it. If the reviewer leaves one out, contradicts itself, or names a card that doesn't exist, the question stays open. The reviewer may add two. You can remove any of them.
-- **What the article has settled is left out,** and so are side details. Since v1.9.8, Gemini also says whether the answer could have changed since the article. If so, the question always stays. Before that, "Have all four contracts been awarded?" was refused because the article said the state was "preparing to award" them.
+- **What the article has settled is left out,** and so are side details. Since v1.9.8, Gemini also says whether the answer could have changed since the article. If so, the question is never refused for this reason. Before that, "Have all four contracts been awarded?" was refused because the article said the state was "preparing to award" them.
 - **The search for the whole story** comes from the same call as the theme: the main names, and the event in one or two plain words. It doesn't depend on the questions, so that news nobody asked about can still be found. If Gemini gives no usable one, code makes it from the names and the theme. If it is the same as a question's search, it runs only once. That happened in one of three real runs, so that run got no extra search.
 - **The main point is told by the names.** Code counts how often the article mentions each name and looks for it in the headline and the theme. A question whose search names only something mentioned along the way is left out. Until v1.9.8, Gemini alone decided that, and it let through questions about a tool.
 - **If there are no questions,** because Gemini's answer was missing or broken, the reviewer writes them after the cards. The questions test can then never pass.
 
 **One block, from start to end.** During a run each question shows its own state: searching, answered by a card, or still open. When the run is done, the block closes to one line, such as "Questions · 4 of 6 answered", with **Run again** next to it. Opened, it shows which card answers each question, or "Nothing found yet". What was searched for each one, in both rounds, is in Debug under **Questions and searches**.
 
-<img src="docs/images/v1.9/timeline-done.png" width="460" alt="A finished run: the date, 6 updates in large type, the closed questions with Run again, links to six cards, and the timeline">
+<img src="docs/images/v1.9/timeline-done.png" width="460" alt="A finished run: the date, 5 updates in large type, the closed questions with Run again, links to five cards, and the timeline">
 
-*Sample data. The theme, the steps, the privacy note and the replay are folded together below the timeline.*
+*Sample data, v1.9.9. The theme, the steps, the privacy note and the replay are folded together below the timeline.*
 
 ### Reading the source pages
 
 A search result comes with a short extract, cut out of the page. That is too little to write a card from: in three real runs, only 10 of 36 extracts contain a complete sentence. So since v1.9.5, FlipShorts opens the pages themselves.
 
 1. **Gemini chooses** results by their titles and extracts, as before.
-2. **FlipShorts sends their addresses** to TinyFish's [TinyFetch](https://docs.tinyfish.ai/tinyfetch/api/fetch) in one request, and gets back the text of each page. After extra searches, it does the same for the new results.
+2. **FlipShorts sends their addresses** to TinyFish's [TinyFetch](https://docs.tinyfish.ai/tinyfetch/api/fetch) in one request, and gets back the text of each page. In the extra round it does the same for the new results, and for sources from the first round that weren't opened yet.
 3. **Code picks the passages.** Gemini gets only whole sentences, up to 2,000 characters of a page: how it opens, the place the search extract came from, and the sentences closest to the questions and the theme. A short page is used whole. This takes no extra Gemini call.
 4. **The cards are written from these passages,** and the reviewer checks them against the same text.
 
+Code decides what each page is worth, in this order:
+
+```mermaid
+%%{init: {"flowchart": {"rankSpacing": 28, "nodeSpacing": 40, "wrappingWidth": 320}}}%%
+flowchart TD
+  opens["TinyFish opens the page of a result<br/>that Gemini chose, 4 seconds at most"] -- "text" --> link(["Is it the article, or a page it links to?"])
+  opens -- "can't be read" --> extract["The search extract is used:<br/>its whole sentences and the title"]
+  link -- "no" --> match(["Does it match the search result?"])
+  link -- "yes" --> out["The source is left out"]
+  match -- "yes" --> copy(["Is it a copy of the article?"])
+  match -- "no" --> extract
+  copy -- "no" --> date(["Is it newer than the article?"])
+  copy -- "yes" --> out
+  date -- "yes, or no date" --> use["The page is used: up to<br/>2,000 characters in whole sentences"]
+  date -- "no" --> out
+```
+
 - **A page that can't be read** doesn't stop anything, and no card shows a warning. Its search extract is used, under the rules below. Some sites refuse every automated reader. Debug says which pages were read, which weren't, and why.
-- **The page has to be the right one.** If its text matches neither the extract nor the title, as with a sign-in page or a cookie notice, it isn't used.
+- **The page has to be the right one.** If its text matches neither the extract nor the title, as with a sign-in page or a cookie notice, or has no complete sentence, the search extract is used.
 - **The page's own date wins** over the date from the search. Since v1.9.9, a date printed at the top of the page also wins over the one TinyFish gives, unless it is today's, which can be a clock. If it shows that the page is no newer than the article, the result is left out. Debug shows the dates when they disagree.
 - **A copy of the article goes,** whatever its address. Code compares runs of eight words. If most of the page is the article, or most of the article is on the page, it is left out. A report that only quotes the article stays: in 47 recorded pages, the one copy shared about 90% of its text, and no other page more than 4%.
 - **Try again** never opens a page twice, and **Skip** opens none.
@@ -215,7 +305,7 @@ A search result comes with a short extract, cut out of the page. That is too lit
 
 ### The review
 
-You see the first cards right away. Then a separate call reviews them. It gets the theme, facts the article already covers, the questions, the cards, and every source that was found, including the ones no card uses. It isn't told who wrote the cards.
+You see the first cards right away, except one that code already doubts, such as a card that ends in the middle of a sentence. Then a separate call reviews them. It gets the theme, facts the article already covers, the questions, the cards, and every source that was found, including the ones no card uses. It isn't told who wrote the cards.
 
 1. **For each question,** it names the card that directly answers it, and the sentence that gives the answer, or none. Code also wants a subject word of the question on the card, if both are in English. Without that, the card doesn't say "Answers: ...". Touching the topic isn't an answer. A real answer counts even if the question was worded a little more narrowly.
 2. **For each sentence of a card,** it names the sentences of the source that prove it. Every source sentence has an ID, such as `S3.2`, and `S3.0` is the title. The reviewer gives the ID and never copies the words. The source is the title and the passages from its page, or its search extract if the page wasn't read. It also says twice, separately, what is being reported: once for the source and once for the card. The choices are done, asked for or planned, alleged, and judged.
@@ -255,7 +345,7 @@ If more cards are needed, the review goes back into the main conversation as the
 <tr><td valign="top"><img src="docs/images/v1.9/extra-searches-countdown.png" alt="The questions block with a countdown at 7 and the buttons Search now, Pause and Skip. Two answered questions are quiet, and the open ones are highlighted with an editable search."></td><td valign="top"><img src="docs/images/v1.9/extra-searches-bar.png" alt="Timeline cards, and at the bottom of the panel a bar that says 3 more searches in 5, with Pause, Skip and Questions"></td></tr>
 </table>
 
-*Sample data.*
+*Sample data. Left v1.9.9, right v1.9.4. The bar has not changed since.*
 
 - **Do nothing:** the searches go to TinyFish after 7 seconds.
 - **Pause, or select a field:** the countdown stops for good. From then on, only **Search now** or **Skip** continues.
@@ -272,13 +362,13 @@ To skip the question, turn on **Run extra searches without asking** in Settings.
 
 New cards can use only sources that no card uses yet: up to four from the first search and six from the extra ones. If the unused ones are enough, there is no extra search and no countdown. Cards already on screen stay as they are. The new cards get the same review, and there is no second round of searches.
 
-**The last look.** This second review also gets the sources that still have no card, and names up to three that matter. For each one, the reviewer names the sentence that tells the news, says whether it is new, and names a card about the same event if there is one. The new card is the source's title and that sentence, word for word. If only the headline could be read and it says it all, the card is the headline. If the event already has a card, that card gets a second link instead. Since v1.9.9 it can also name another source about the same event, and a source about a side detail gets no card. Until v1.9.7, code picked the sentence and nothing looked for repeats: 6 of 8 such cards in four real runs were weak or repeated another card. If Gemini wrote no new card, this check still runs.
+**The last look.** This second review also gets the sources that still have no card, and names up to five that matter. At most three of them become cards. For each one, the reviewer names the sentence that tells the news, says whether it is new, and names a card about the same event if there is one. The new card is the source's title and that sentence, word for word. If only the headline could be read and it says it all, the card is the headline. If the event already has a card, that card gets a second link instead. Since v1.9.9 it can also name another source about the same event, and a source about a side detail gets no card. Until v1.9.7, code picked the sentence and nothing looked for repeats: 6 of 8 such cards in four real runs were weak or repeated another card. If Gemini wrote no new card in turn 6, this check still runs.
 
 Every card is labelled **Same story** or **Related**. Related news is welcome if it is useful, but it must not claim a connection that its source doesn't make. If a source is new but describes something from before the article, the card stays and shows both dates. Since v1.9.9, the old date has to stand in the very sentence that tells the news.
 
-<img src="docs/images/v1.9/story-labels.png" width="460" alt="Three timeline cards: one labelled Related, one in the source's own words, with a quoted sentence, and one found by an extra search. Two of them name the question they answer.">
+<img src="docs/images/v1.9/story-labels.png" width="460" alt="Three timeline cards: one labelled Related, one with links to two sources about the same event, and one that shows only its source's own headline. Each names the question it answers.">
 
-*Sample data.*
+*Sample data, v1.9.9.*
 
 ### The same loop in a real run
 
@@ -300,7 +390,7 @@ Debug shows every step. In each of the first three turns, Gemini is called, asks
 | 3 | `inspect_discussion_coverage` | How many comments were loaded, selected, left out, cut short and never read |
 | 4 | Nothing. It writes the summary as JSON. | Checked cards. A card may cite any comment Gemini was given, also one it didn't list in turn 2. A card that cites a comment that doesn't exist is left out. |
 
-FlipShorts reads the comments before turn 1. If it finds fewer than two, it stops there and Gemini is never called.
+FlipShorts reads the comments before turn 1. If it finds fewer than two, it stops there and Gemini is never called. If Gemini names no comment in turn 2, the run ends after turn 3 without a summary.
 
 ### When a card is too long
 
@@ -350,7 +440,7 @@ The same answer also carries a theme, the names the article is about and a list 
 1. The open tab.
 2. The date FlipShorts found for the article. Only later news counts.
 3. The theme Gemini worked out. Here it came with the Shorts answer, so no extra call was needed.
-4. Three suggested searches. You can edit or remove each one. Since v1.9.2, each has its question above it, and since v1.9.4 they are in one block with the others.
+4. Three suggested searches, in the version of that run. You can edit or remove each one. Since v1.9.2, each has its question above it, since v1.9.4 they are in one block with the others, and since v1.9.9 the search for the whole story comes first.
 5. Run, Settings and replay.
 6. What is sent, to whom and when.
 7. The result of the run.
@@ -361,7 +451,7 @@ Since v1.9.4, a finished run looks [different](#the-questions-come-first): the r
 What happens, in order:
 
 1. **Theme.** Opening the tab sends the article to Gemini once per page, to get its theme, the names it is about, and up to eight facts it already reports. If **Shorts please!** already returned them, they are reused. If Shorts is still running, the tab waits for it.
-2. **Questions.** A small call without the article then writes up to six questions with a search each. You can edit or remove them, or add your own search. Three go first. TinyFish receives nothing until you select **Search with TinyFish**.
+2. **Questions.** A small call without the article then writes up to six questions with a search each. You can edit or remove them, or add your own search. The first three go first, together with one search for the story as a whole. TinyFish receives nothing until you select **Search with TinyFish**.
 3. **Loop.** Gemini reads the dates, gets the search results, and selects the ones worth using.
 4. **Timeline.** Gemini writes the cards, and FlipShorts sorts them by date and shows them.
 5. **Review.** A separate call checks the cards and says which questions they answer. If something is still open, you get [7 seconds to decide](#seven-seconds-to-decide). At the end the block closes, and the timeline moves up.
@@ -1281,22 +1371,21 @@ Shorten wording if needed.
 ## What leaves your computer
 
 ```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 260, "nodeSpacing": 40}}}%%
 flowchart LR
-  page["Article and comments"] --> fs["FlipShorts in Chrome"]
-  fs --> panel["Cards and Debug"]
-  fs -- "article text" --> gem["Google Gemini"]
-  fs -- "comments, search results, parts of source pages" --> gem
-  gem -- "cards, tool requests" --> fs
-  fs -- "searches, dates, addresses of results" --> tiny["TinyFish"]
-  tiny -- "titles, snippets, links, page text" --> fs
-  fs -- "asks for /comments page" --> site["The article's own site"]
-  site -- "page, no cookies used" --> fs
+  shorts["Shorts please!"] -- "article, language, tone" --> gem["Google Gemini"]
+  catchup["Catch me up since..."] -- "article, theme, questions,<br/>facts, search results,<br/>parts of source pages" --> gem
+  catchup -- "searches, dates,<br/>addresses of results" --> tiny["TinyFish"]
+  public["Kya bolti public?"] -- "title, text of comments" --> gem
+  public -- "asks for its comments<br/>page, without cookies" --> site["The article's own site"]
 ```
+
+**What comes back:** cards, questions, tool requests and reviews from Gemini, and titles, extracts, links and page text from TinyFish.
 
 - **Never sent to Gemini or TinyFish:** the address of the article you are reading, cookies, raw HTML and commenters' names. A name written inside a comment's text does go to Gemini.
 - **The questions call** sends the title, the date and what Gemini wrote about the article: its theme, names and main facts. It never sends the article.
 - **The questions and the facts the article already covers** go only to Gemini, which wrote them. TinyFish gets the searches, never the questions or facts.
-- **Source pages:** TinyFish gets the addresses of the search results Gemini chose. It found them itself, so it learns only which ones were chosen. TinyFish opens the pages, not your browser, so those sites don't see you. Parts of their text go to Gemini. With **Read source pages** off, none of this happens.
+- **Source pages:** TinyFish gets the addresses of the search results Gemini chose, first in turn 3 and then in the review, and of the results of extra searches. It found them itself, so it learns only which ones are of interest. TinyFish opens the pages, not your browser, so those sites don't see you. Parts of their text go to Gemini. With **Read source pages** off, none of this happens.
 - **Extra searches** for questions that are still open go to TinyFish after 7 seconds unless you pause or skip them, or at once if you turned that on in Settings.
 - **Your keys** go only to the service they belong to, in a request header.
 - **Results stay in the open tab** until you refresh, leave or close the page. They aren't saved to disk.
@@ -1309,7 +1398,7 @@ Article text, search results and comments come from strangers, and any of them c
 
 | Risk | What limits it |
 |---|---|
-| **Page text tries to steer Gemini** | The tools only read. Gemini can call only what is offered in that turn, and an unexpected call stops the run. |
+| **Page text tries to steer Gemini** | The tools only read. Gemini can call only what is offered in that turn. An unexpected call isn't run. Gemini is asked once more, and then the run stops. |
 | **A source page tries to steer Gemini** | Sentences that read like instructions or contain a web or email address are dropped before Gemini sees the page, and so are headings, tables, code and links. Text that looks like a sentence ID is removed too. The prompt says never to follow text on a page. |
 | **A source page isn't what the search found** | Its text must match the search extract or the title. If its address leads back to the article, or to a page the article links to, the result is dropped. |
 | **Something private ends up in a search** | Every search, yours and the extra ones included, must be plain words: at most 100 characters and 12 words, with no web addresses, API keys, password wording, long numbers or instruction-like phrases. |
@@ -1332,9 +1421,9 @@ These checks prove that a cited source or comment exists. They don't prove that 
 
 Every **Catch me up since...** run ends with twelve test results at the top of Debug. **Copy full run** includes them.
 
-<img src="docs/images/v1.9/tests.png" width="460" alt="The Tests panel: six tests passed, four fixed and one warning, each with what it checks, who checked it and what FlipShorts did. Two cards were merged, one was corrected, one now quotes its source, one was removed and one was added.">
+<img src="docs/images/v1.9/tests.png" width="460" alt="The Tests panel: seven tests passed, four fixed and one warning, each with what it checks, who checked it and what FlipShorts did. Two cards were merged into one, one was corrected, two were removed, and one was added in its source's own words.">
 
-*Sample data.*
+*Sample data, v1.9.9.*
 
 | Test | Checked by | What it checks | What FlipShorts does about a problem |
 |---|---|---|---|
@@ -1369,7 +1458,7 @@ Remember who does the checking: a **Passed** from Gemini means that Gemini found
 
 The mistakes found by hand in four real runs are now test cases. They use the real search results and Gemini's real cards from the logs, need no key, and run on each version.
 
-**First run, Dec 22** ([log](run-logs/catch-me-up-since.txt), [what was wrong](#what-the-checks-missed)):
+**First run, Dec 23** (Dec 22 in UTC, [log](run-logs/catch-me-up-since.txt), [what was wrong](#what-the-checks-missed)):
 
 | Case | 1.8.12 | 1.8.13 | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1433,23 +1522,17 @@ The first command runs the cases on the current code. The second also takes the 
 ## Errors, retries and limits
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 18, "wrappingWidth": 300}}}%%
 flowchart LR
-  shorts["Shorts answer"] -- "valid" --> cards["Cards shown"]
-  shorts -- "invalid, cut off or 503" --> retry["One retry"]
-  retry -- "valid" --> cards
-  retry -- "fails again" --> red["Red error"]
-  shorts -- "other error" --> red
-  theme["Theme or questions answer"] -- "usable" --> ready["Next call, or questions shown"]
-  theme -- "not usable" --> second["One second try"]
-  second -- "usable" --> ready
-  second -- "not usable" --> guess["On-device guess"]
-  theme -- "Gemini error after retries" --> guess
-  turn["Loop turn"] -- "as expected" --> next["Next turn or cards"]
-  turn -- "still fails, or wrong tool" --> red
-  review["Review or extra round"] -- "fails" --> keep["Cards so far kept, with a note"]
-  search["Web searches"] -- "some fail" --> partly["Continue and say so"]
-  search -- "all fail" --> red
-  search -- "nothing dated" --> amber["Amber: nothing found"]
+  shorts["Shorts"] -- "fails, also after a retry" --> red["Red error"]
+  search["First searches"] -- "all fail" --> red
+  search -- "some fail" --> partly["The run goes on and says so"]
+  theme["Theme"] -- "nothing usable" --> guess["FlipShorts' own guess, marked as one"]
+  ask["Questions"] -- "nothing usable" --> whole["Only the search for the whole story"]
+  page["Source page"] -- "can't be read" --> extract["Its search extract is used"]
+  turn["Turns 1 to 4, or the comments"] -- "fail" --> again["Red error, mostly with Try again"]
+  review["Review or extra round"] -- "fails" --> keep["The cards so far stay, with a note"]
+  none["The end of a run"] -- "without any card" --> amber["Amber message: nothing found"]
 ```
 
 ### A real failure and retry
@@ -1465,7 +1548,7 @@ This is the Shorts run on the long article. Attempt 1 failed its checks, so its 
 <tr><td valign="top"><img src="docs/images/reader/message-error.png" alt="Red box with a warning sign: TinyFish rejected the Search API key. Replace it in Settings and try again."></td><td valign="top"><img src="docs/images/reader/message-nothing-found.png" alt="Amber box with a magnifying glass: No readable comments were found, and what to do next"></td></tr>
 </table>
 
-*These two boxes are from tests with sample data.*
+*These two boxes are from tests with sample data, made with v1.8.12. The messages are the same today.*
 
 Messages come in types with their own color and icon. Red means something failed. Amber means nothing broke, but there is nothing to show. A run you cancel is neutral.
 
@@ -1496,17 +1579,19 @@ Messages come in types with their own color and icon. Red means something failed
 | Gemini is still down | "Gemini is temporarily unavailable (HTTP 503). FlipShorts tried 3 times. Try again later." | **Try again** |
 | Gemini is too slow | "Gemini did not respond in time. Try again in a moment." | **Try again** |
 | The run can't be continued | "This run can no longer be continued. Start it again." | Start a new run |
-| Gemini calls something it wasn't offered | "Gemini requested an unexpected workflow action. Try again." | **Try again** |
+| Gemini calls something it wasn't offered, twice in a row | "Gemini requested an unexpected workflow action. Try again." | **Try again** |
 | TinyFish refuses the key | "TinyFish rejected the Search API key. Replace it in Settings and try again." | Replace the key |
 | TinyFish limit reached | "TinyFish Search reached a rate limit or daily allowance. Check your TinyFish plan limits and try again after they reset." | Wait |
-| Some searches fail | The run continues. The result adds, for example, "1 of 3 searches failed, so this may be incomplete." | Run again if it matters |
-| The theme or the questions can't be used | "Gemini could not suggest searches." with the reason. The guess is labelled "FlipShorts’ own guess from the article text, not from Gemini. Check it before you search." | Edit it, or select **Ask Gemini again** |
+| Some of the first searches fail | The run continues. The result adds, for example, "1 of 4 searches failed, so this may be incomplete." | Run again if it matters |
+| All of the first searches fail | TinyFish's reason, for example "TinyFish Search timed out. Wait a moment and try again." | Start a new run |
+| The theme can't be used | "Gemini could not suggest searches." with the reason. The guess is labelled "FlipShorts’ own guess from the article text, not from Gemini. Check it before you search." | Edit it, or select **Ask Gemini again** |
+| The theme works, but the questions can't be used | "Gemini could not write the questions." with the reason. The search for the whole story stays, so you can already search. | Search, or select **Ask Gemini again** |
 
 **When the evidence or the answer falls short.** Gemini has been called.
 
 | Situation | Message | What to do |
 |---|---|---|
-| Nothing dated after the article | "TinyFish returned no usable dated sources after the article. Try different searches." | Change the searches |
+| Nothing dated after the article | "TinyFish returned no usable dated sources after the article. Try different searches." Before that, the review may lead to better searches. | Change the searches |
 | Nothing usable among the results | "Gemini did not find a later development it could cite. Try different searches." Before that, the review may lead to better searches. | Change the searches |
 | The review fails | The first cards stay. The result adds "The review could not finish." and the reason. | **Try again** if offered, or check the sources |
 | The extra searches fail | The first cards stay. The result adds "The extra searches did not finish." and the reason. | Run again if it matters |
@@ -1534,23 +1619,25 @@ An unsuccessful rerun never replaces a result you already have.
 | Source pages | 0 | The search results are used instead |
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 60, "nodeSpacing": 24, "wrappingWidth": 260}}}%%
 flowchart LR
-  call1["Gemini call in the loop"] -- "works" --> onward["The run goes on"]
-  call1 -- "busy, broken off or connection lost" --> again["Wait, then the same call, twice at most"]
+  call1["A Gemini call"] -- "works" --> onward["The run goes on"]
+  call1 -- "busy, broken off or<br/>connection lost" --> again["Wait 2, then 6 seconds.<br/>Same call, twice at most."]
   again -- "works" --> onward
-  again -- "still fails" --> stop["Red error with Try again"]
-  call1 -- "unusable answer" --> told["The same call, once, with what was wrong"]
+  again -- "still fails" --> stop["The step fails.<br/>Try again repeats it."]
+  call1 -- "unusable answer" --> told["Same call once more,<br/>with what was wrong"]
   told -- "works" --> onward
   told -- "still unusable" --> stop
-  call1 -- "timeout, quota or rejected key" --> stop
-  call1 -- "blocked" --> red["Red error, start over"]
-  stop -- "Try again" --> call1
+  call1 -- "timeout, quota or<br/>rejected key" --> stop
+  call1 -- "blocked" --> red["The step fails.<br/>No Try again."]
 ```
+
+This is for every Gemini call in the last two tabs. [Above](#errors-retries-and-limits) is what a failed step means for the run.
 
 - **Only the failed call repeats.** After an outage, the request is exactly the same. After an unusable answer, it also says what was wrong. No tool runs twice and no search is sent again.
 - **You see it happen.** The message is amber, a screen reader hears it once, and **Cancel** works during the wait. Waiting doesn't use up the run's time limit.
 - **Never repeated by itself:** a rejected key, a quota error, a blocked answer, a call that ran out of time, or a wait of 15 seconds or more.
-- **If the theme call keeps failing**, FlipShorts shows its own guess, and **Ask Gemini again** repeats the call.
+- **If the theme call keeps failing**, FlipShorts shows its own guess. If only the questions fail, the search for the whole story stays. **Ask Gemini again** repeats just what is missing.
 
 FlipShorts never switches models by itself.
 
@@ -1563,7 +1650,7 @@ If the retries don't help, the red box offers **Try again**. It also appears aft
 <tr><td valign="top"><img src="docs/images/v1.9/retry.png" alt="Amber box: Gemini is busy. Trying again in 2 seconds, attempt 2 of 3. Below it, the questions with a Cancel button."></td><td valign="top"><img src="docs/images/v1.9/try-again.png" alt="Red box: Gemini is temporarily unavailable, HTTP 503. FlipShorts tried 3 times. A Try again button, and a line that says it continues from the step that failed while Search with TinyFish starts over."></td></tr>
 </table>
 
-*Sample data and a mocked outage.*
+*Sample data and a mocked outage, v1.9.4. Since v1.9.9 the list starts with the search for the whole story.*
 
 | | **Try again** | **Search with TinyFish**, **Summarize comments** or **Run again** |
 |---|---|---|
@@ -1714,7 +1801,7 @@ Each step starts with a label:
 
 <img src="docs/images/v1.9/debug-retries.png" width="460" alt="Debug: three red Provider error steps for turn 4 with attempts 2 of 3 and 3 of 3 between them, then Run stopped, Continuing from the failed step, and turn 4 again">
 
-*Sample data and a mocked outage.*
+*Sample data and a mocked outage, v1.9.3.*
 
 ## What changed, by version
 
@@ -3675,7 +3762,7 @@ On December 29, 2026, both versions ran with real keys in Chrome: two runs each 
 
 **How to read the results**
 
-- **Every card was compared with its real page where it could be opened,** not only with the text FlipShorts had read. For 11 of 49 cards the page couldn't be opened, so other reports or the text TinyFish had read were used. GitHub Copilot did this, and it also writes FlipShorts' code. So this isn't an independent check. [All 49 cards](run-logs/live-test-cards.md) are listed with the verdict and the reason.
+- **Every card was compared with its real page where it could be opened,** not only with the text FlipShorts had read. For 11 of 49 cards the page couldn't be opened, so other reports or the text TinyFish had read were used. GitHub Copilot did this, and it also writes FlipShorts' code. So this isn't an independent check. [All 49 cards](run-logs/live-test-cards.md) are listed with the verdict, the reason, and when they were added.
 - **The sample is small.** Four runs per version on two articles can show faults, but not a percentage to rely on. Two runs of the same version on the same article often differ more than the two versions do.
 - **The second article isn't unseen anymore.** v1.9.8 was built from what went wrong in v1.9.7's runs on it. The fairer test followed with [three new articles](#real-runs-v198-against-v199-on-three-new-articles).
 - **Nothing was tuned between runs.** v1.9.8 was frozen before its first run, and all of its runs are reported. Before that, short checks of the reviewer alone showed that Gemini wrote words into a field meant for an ID, and that was fixed.
