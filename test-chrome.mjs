@@ -1513,7 +1513,7 @@ try {
     const sentArticle = JSON.parse(await evaluate(worker, 'bodies[0].contents[0].parts[0].text'));
     assert.deepEqual(Object.keys(sentArticle), ['title', 'published', 'text']);
     assert(prose.every((text) => sentArticle.text.includes(text.split('. ')[0])) && !/HIDDEN|COMMENT|NEVER_SEND|quiet place after school/.test(sentArticle.text), 'the main article, without comments or hidden text');
-    assert.deepEqual(JSON.parse(await evaluate(worker, 'bodies.at(-1).contents[0].parts[0].text')), { title: sentArticle.title, published: sentArticle.published, theme: about.theme, names: ['reading room'], coveredFacts: [{ id: 'F1', fact: about.covered[0] }] }, 'the small request for the questions has no article text');
+    assert.deepEqual(JSON.parse(await evaluate(worker, 'bodies.at(-1).contents[0].parts[0].text')), { title: sentArticle.title, published: sentArticle.published, today: new Date().toISOString().slice(0, 10), theme: about.theme, names: ['reading room'], coveredFacts: [{ id: 'F1', fact: about.covered[0] }] }, 'the small request for the questions has no article text');
     assert.equal(await first.text('#catchup-theme'), `Theme${about.theme}`);
     assert.match(await first.text('#catchup-search-origin'), /Suggested by Gemini/);
     assert.deepEqual(await first.fields(), asked);

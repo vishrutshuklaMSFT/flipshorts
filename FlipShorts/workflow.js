@@ -116,7 +116,7 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
     group = 'Questions';
     const { main, side, counts } = aboutArticle(about, article);
     trace('plugin', 'FlipShorts', 'Main names', { main, alongTheWay: side, timesInTheArticle: counts });
-    problem = await ask('Questions call', { title: article.title, published: article.date, ...(about.theme ? { theme: about.theme } : {}),
+    problem = await ask('Questions call', { title: article.title, published: article.date, today: now.toISOString().slice(0, 10), ...(about.theme ? { theme: about.theme } : {}),
       ...(main.length ? { names: main } : {}), ...(side.length ? { alongTheWay: side } : {}), ...(about.covered.length ? { coveredFacts: listedFacts(about.covered) } : {}) },
     { instructions: questionsPrompt, schema: questionsSchema(about.covered) }, (text) => {
       const answer = checkQuestions(parse(text), { article, theme: about.theme, specifics: about.specifics, covered: about.covered, secrets });

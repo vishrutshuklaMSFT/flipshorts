@@ -22,7 +22,7 @@ const byModel = 'Gemini found no problem. Code can’t judge meaning, so this is
 
 export function newRecord({ since, today, links, pages = false }) {
   return { since, today, linksKnown: Array.isArray(links), pages: { on: pages, asked: 0, read: 0 }, redated: 0, proposed: 0, dated: 0, linked: 0, copies: 0, dateConflicts: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
-    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], merged: [], missed: [], flagged: {}, about: [], background: [], pairs: [], weakest: [], questions: [], unmatched: [], answersRefused: [], locked: false, gap: '' };
+    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], merged: [], missed: [], flagged: {}, about: [], background: [], pairs: [], weakest: [], questions: [], unmatched: [], answersRefused: [], comparedAgain: [], locked: false, gap: '' };
 }
 
 const monthNames = Array.from({ length: 12 }, (_, month) => ['long', 'short'].map((style) =>

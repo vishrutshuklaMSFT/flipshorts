@@ -60,12 +60,28 @@ export function overlap(part, whole) {
 const english = /\b(?:the|of|to|and|in|is|was|were|has|have|did|what|who|how|will)\b/i;
 // Close enough to match cost and costs, or contract and contractor.
 const stem = (word) => word.replace(/(?<=[a-z]{3})(?<!s)s$/, '').slice(0, 5);
-// Whether a text has a subject word of the question, apart from the names that every result has. Only English on both sides can be compared.
+const namesIn = (about) => new Set([...about.main, ...about.side].flatMap((name) => [...contentWords(name)]));
+// Words that say what kind of answer is wanted, not what the question is about.
+const askedFor = new Set(`action additional affect announce announcement become change current discover effect event expert finding follow happen impact implement incident latest measure
+  official progress publish recent regard report research researcher respond response result reveal similar since specific status step subsequent take update`.split(/\s+/).map(stem));
+// From this many on, a question names something so specific that an answer without any of it is about something else.
+const specificWords = 4;
+// Whether a text has a subject word of the question, apart from the names that every result has. Only English on both sides can be compared. A
+// question that only asks what was done about the article's event has no such word, and a right answer can use other ones, so there code has no say.
 export function touches(question, text, about) {
   if (!english.test(question) || !english.test(text)) return true;
-  const known = new Set([...about.main, ...about.side].flatMap((name) => [...contentWords(name)]));
-  const wanted = [...contentWords(question)].filter((word) => !known.has(word)).map(stem), has = new Set([...contentWords(text)].map(stem));
-  return !wanted.length || wanted.some((word) => has.has(word));
+  const known = namesIn(about), has = new Set([...contentWords(text)].map(stem));
+  const wanted = [...contentWords(question)].filter((word) => !known.has(word)).map(stem);
+  const told = new Set([...contentWords(`${about.title ?? ''} ${about.theme ?? ''}`)].map(stem)), specific = wanted.filter((word) => !told.has(word) && !askedFor.has(word));
+  if (!specific.length) return true;
+  return (specific.length >= specificWords ? specific : wanted).some((word) => has.has(word));
+}
+
+// Whether a search only looks for what a text already says: nearly all of its words are there, not counting those of the article's theme, which
+// every search has. In 72 recorded suggestions this was so four times, and none of those searches had found a good card.
+export function onlyFinds(search, text, about) {
+  const known = new Set([...namesIn(about), ...contentWords(`${about.title ?? ''} ${about.theme ?? ''}`)]), wanted = [...contentWords(search)].filter((word) => !known.has(word)).map(stem), has = new Set([...contentWords(text)].map(stem));
+  return wanted.length >= 3 && wanted.filter((word) => has.has(word)).length >= wanted.length * .8;
 }
 
 // Runs of words long enough not to be shared by chance. Scripts without spaces are compared letter by letter.

@@ -67,7 +67,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Settings
 
-*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.9.*
+*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.10.*
 
 <img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel: the TinyFish key, the switch Run extra searches without asking, which is off, and the switch Read source pages, which is on">
 
@@ -123,11 +123,11 @@ If something else fails, the message says what to do next. This one is from a te
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **On new articles, only about half of the cards are good.** On [three articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) that nobody had looked at while building FlipShorts, 7 of 13 cards were good with v1.9.9, and 11 of 22 with v1.9.8. In [eight earlier runs](AGENTIC_AI.md#real-runs-the-live-test-with-v197-and-v198) on two other articles it was 31 of 49. The others repeated a card, had nothing new, or had a wrong date or answer. With v1.9.9 fewer cards were wrong, but more were repeats. It is a small sample, and results vary a lot between runs.
-- **News can be missed.** In those three runs, v1.9.9 found 6 of 11 important later developments.
-- **Everything depends on the questions.** If Gemini's questions drift to a side detail, the cards do too. You can edit or remove them before you search.
+- **Many cards aren't good.** With v1.9.10, all 7 cards on [two new articles](AGENTIC_AI.md#real-runs-v1910) were good, but only 9 of 18 on the long article that FlipShorts was developed with. On [three other articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) it was 7 of 13 with v1.9.9 and 11 of 22 with v1.9.8. The others repeated a card, had nothing new, were about something else, or had a wrong date or answer. These are small samples, and results vary a lot between runs.
+- **News can be missed.** On the two new articles, v1.9.10 found 5 of 10 important later developments. v1.9.9 found the same number there, and 6 of 11 on the three others.
+- **Everything depends on the questions.** Since v1.9.10 they cover more sides of a story, but broad ones, such as whether the same happened elsewhere, also bring loosely related news. You can edit or remove them before you search.
 - **Some source pages can't be read.** In eight live runs, between half and all but one were, and in six later ones between 2 of 13 and 8 of 11. For the others, the short search extract or the headline is used, and Debug says so.
-- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards. With v1.9.9 it also has to name what is new. That removed two cards with old news, and let two others pass.
+- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards. With v1.9.9 it also has to name what is new. That removed two cards with old news, and let two others pass. v1.9.10 is no better here.
 
 ## Develop and test
 
