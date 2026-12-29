@@ -125,29 +125,12 @@ A single call can't fix this, because the useful next step depends on what the l
 
 ## Overview
 
-```mermaid
-%%{init: {"flowchart": {"rankSpacing": 32, "nodeSpacing": 36, "wrappingWidth": 280}}}%%
-flowchart TD
-  page["Article page"] --> shorts["Shorts please!"]
-  page --> catchup["Catch me up since..."]
-  page --> public["Kya bolti public?"]
-  shorts --> single["Gemini: one call"]
-  catchup --> plan["Gemini: theme and questions"]
-  single -. "theme, if ready" .-> plan
-  plan --> edit["You: edit and search"]
-  edit --> loop["Gemini: tool loop, 4 turns<br/>TinyFish: searches, source pages"]
-  loop --> review["Gemini: separate review"]
-  review -- "something is missing" --> extra["One extra round, second review<br/>You: 7 seconds to stop extra searches"]
-  public --> read["FlipShorts: reads the comments"]
-  read --> loop2["Gemini: tool loop, 4 turns"]
-  single --> checks["FlipShorts: checks every card"]
-  review --> checks
-  extra --> checks
-  loop2 --> checks
-  checks --> cards["Cards you read"]
-  cards ~~~ space[" "]
-  style space fill:none,stroke:none
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/overview-dark.png">
+  <img src="docs/images/diagrams/overview-light.png" width="879" alt="Flow chart. Shorts please! makes one Gemini call. Catch me up since... goes from theme and questions, through your edits, a tool loop of 4 turns with TinyFish and a separate review, to one extra round if something is missing. Kya bolti public? reads the comments and runs a tool loop of 4 turns. FlipShorts checks every card before you read it.">
+</picture>
+
+*The diagrams on this page are pictures, because GitHub sometimes failed to draw them. Their Mermaid sources are in [docs/diagrams](docs/diagrams).*
 
 Gemini never calls TinyFish or touches the page itself. FlipShorts' own code reads the page and makes every request. **Kya bolti public?** doesn't use TinyFish at all.
 
@@ -166,76 +149,28 @@ This is **Catch me up since...** from start to end. It has three parts:
 
 ### Part 1: before you search
 
-```mermaid
-%%{init: {"sequence": {"mirrorActors": false}}}%%
-sequenceDiagram
-  actor You
-  participant F as FlipShorts
-  participant G as Gemini
-  You->>F: Open the tab
-  Note over F: Sends nothing if the page looks private,<br/>has no clear date, or no key is saved
-  opt Shorts has not sent the theme yet
-    F->>G: Theme call: the article
-    G-->>F: Theme, names, facts,<br/>one search for the whole story
-  end
-  F->>G: Questions call: title, dates, theme, names, facts
-  G-->>F: One question of each kind, each with<br/>a search, and the 6 kinds that matter most
-  Note over F: Drops settled questions, side details<br/>and unsafe searches. Locks up to 6,<br/>one of each kind first.
-  F->>You: Questions, up to 4 searches go first
-  You->>F: Edit or remove, then Search with TinyFish
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/before-you-search-dark.png">
+  <img src="docs/images/diagrams/before-you-search-light.png" width="1031" alt="Sequence between you, FlipShorts and Gemini. If Shorts has not sent the theme yet, Gemini reads the article and returns the theme, names, facts and one search for the whole story. A second call returns one question of each kind and the 6 kinds that matter most. FlipShorts drops settled questions, side details and unsafe searches and locks up to 6. You edit or remove them, then search.">
+</picture>
 
 If **Shorts please!** already sent the theme, the article isn't sent again. If either call fails, you still get [something to search for](#errors-retries-and-limits). [More about the questions](#the-questions-come-first)
 
 ### Part 2: the first cards
 
-```mermaid
-%%{init: {"sequence": {"mirrorActors": false}}}%%
-sequenceDiagram
-  actor You
-  participant G as Gemini
-  participant F as FlipShorts
-  participant T as TinyFish
-  F->>G: Turn 1: theme, names, questions, searches
-  G-->>F: Call read_article_date
-  F->>G: Turn 2: the history and the dates
-  G-->>F: Call search_public_updates
-  F->>T: Up to 4 searches, side by side
-  T-->>F: Dated results
-  Note over F: Drops old results, repeats and links<br/>from the article. Keeps up to 10.
-  F->>G: Turn 3: the history and the results
-  G-->>F: Call inspect_search_evidence with its choice
-  F->>T: Addresses of the chosen results
-  T-->>F: Text of those pages
-  Note over F: Checks each page and<br/>picks whole sentences
-  F->>G: Turn 4: the history and the passages
-  G-->>F: Up to 10 cards as JSON
-  Note over F: Checks sources, dates,<br/>repeats and length
-  F->>You: First cards
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/first-cards-dark.png">
+  <img src="docs/images/diagrams/first-cards-light.png" width="1144" alt="Sequence between you, Gemini, FlipShorts and TinyFish in four turns: Gemini asks for the article date, for up to 4 searches, and for a closer look at the results it chooses. TinyFish searches and opens the pages. FlipShorts filters the results and picks whole sentences. In turn 4 Gemini writes up to 10 cards, and you see them once FlipShorts has checked them.">
+</picture>
 
 **The history** is everything said so far, and it is [sent again in every turn](#how-each-turn-remembers-the-last). If Gemini chooses no result, turn 4 is left out, but the review still follows, because it can suggest better searches. [More about the source pages](#reading-the-source-pages)
 
 ### Part 3: the review, and one extra round
 
-```mermaid
-%%{init: {"flowchart": {"rankSpacing": 28, "nodeSpacing": 30, "wrappingWidth": 300}}}%%
-flowchart TD
-  review["Gemini, first review: proof for each card,<br/>answers, unused sources, likely pairs,<br/>then the open questions once more"] --> settle["FlipShorts settles every doubt:<br/>corrects, quotes, merges or removes"]
-  settle -- "nothing more to do" --> done["Finished timeline"]
-  settle -- "only a found source<br/>needs a card" --> pages["TinyFish opens pages<br/>not opened yet"]
-  settle -- "a question is open<br/>and has a new search" --> wait["You have 7 seconds:<br/>edit, pause or skip"]
-  wait -- "do nothing, or<br/>Search now" --> search["TinyFish: up to<br/>3 extra searches"]
-  wait -- "Skip" --> old["Nothing more goes to TinyFish.<br/>Found sources can still be used."]
-  search --> pages
-  pages --> write["Gemini, turns 5 and 6:<br/>reads the review, writes new cards"]
-  old --> write
-  write --> second["Gemini, second review: new and<br/>corrected cards, unused sources,<br/>open questions once more"]
-  second --> last["FlipShorts settles every doubt again.<br/>Adds up to 3 cards, or a second link."]
-  last --> done
-  done ~~~ space[" "]
-  style space fill:none,stroke:none
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/review-and-extra-round-dark.png">
+  <img src="docs/images/diagrams/review-and-extra-round-light.png" width="735" alt="Flow chart. After the first review, FlipShorts corrects, quotes, merges or removes cards in doubt. If nothing is left to do, the timeline is finished. If a question is open and has a new search, you have 7 seconds, then TinyFish runs up to 3 extra searches unless you skip them. Gemini writes new cards from sources not used yet, a second review checks them, and FlipShorts adds up to 3 cards.">
+</picture>
 
 - **The reviewer** is Gemini too, on the same model. It is a separate call that sees none of the conversation.
 - **Without a new search there is no countdown.** If only a source that was already found needs a card, the extra round starts at once. It also does if you turned on **Run extra searches without asking**.
@@ -280,20 +215,10 @@ A search result comes with a short extract, cut out of the page. That is too lit
 
 Code decides what each page is worth, in this order:
 
-```mermaid
-%%{init: {"flowchart": {"rankSpacing": 28, "nodeSpacing": 40, "wrappingWidth": 320}}}%%
-flowchart TD
-  opens["TinyFish opens the page of a result<br/>that Gemini chose, 4 seconds at most"] -- "text" --> link(["Is it the article, or a page it links to?"])
-  opens -- "can't be read" --> extract["The search extract is used:<br/>its whole sentences and the title"]
-  link -- "no" --> match(["Does it match the search result?"])
-  link -- "yes" --> out["The source is left out"]
-  match -- "yes" --> copy(["Is it a copy of the article?"])
-  match -- "no" --> extract
-  copy -- "no" --> date(["Is it newer than the article?"])
-  copy -- "yes" --> out
-  date -- "yes, or no date" --> use["The page is used: up to<br/>2,000 characters in whole sentences"]
-  date -- "no" --> out
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/source-pages-dark.png">
+  <img src="docs/images/diagrams/source-pages-light.png" width="942" alt="Decision chart for one source page. A page that cannot be read or does not match the search result is replaced by the search extract. The article itself, a page it links to, a copy of it, and a page that is no newer than the article are left out. Otherwise up to 2,000 characters of the page are used, in whole sentences.">
+</picture>
 
 - **A page that can't be read** doesn't stop anything, and no card shows a warning. Its search extract is used, under the rules below. Some sites refuse every automated reader. Debug says which pages were read, which weren't, and why.
 - **The page has to be the right one.** If its text matches neither the extract nor the title, as with a sign-in page or a cookie notice, or has no complete sentence, the search extract is used.
@@ -1437,15 +1362,10 @@ Shorten wording if needed.
 
 ## What leaves your computer
 
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 260, "nodeSpacing": 40}}}%%
-flowchart LR
-  shorts["Shorts please!"] -- "article, language, tone" --> gem["Google Gemini"]
-  catchup["Catch me up since..."] -- "article, theme, questions,<br/>facts, search results,<br/>parts of source pages" --> gem
-  catchup -- "searches, dates,<br/>addresses of results" --> tiny["TinyFish"]
-  public["Kya bolti public?"] -- "title, text of comments" --> gem
-  public -- "asks for its comments<br/>page, without cookies" --> site["The article's own site"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/what-leaves-your-computer-dark.png">
+  <img src="docs/images/diagrams/what-leaves-your-computer-light.png" width="672" alt="What each tab sends. Shorts please! sends the article, language and tone to Google Gemini. Catch me up since... sends the article, theme, questions, facts, search results and parts of source pages to Gemini, and searches, dates and addresses of results to TinyFish. Kya bolti public? sends the title and the text of comments to Gemini and asks the article's own site for its comments page, without cookies.">
+</picture>
 
 **What comes back:** cards, questions, tool requests and reviews from Gemini, and titles, extracts, links and page text from TinyFish.
 
@@ -1588,19 +1508,10 @@ The first command runs the cases on the current code. The second also takes the 
 
 ## Errors, retries and limits
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 18, "wrappingWidth": 300}}}%%
-flowchart LR
-  shorts["Shorts"] -- "fails, also after a retry" --> red["Red error"]
-  search["First searches"] -- "all fail" --> red
-  search -- "some fail" --> partly["The run goes on and says so"]
-  theme["Theme"] -- "nothing usable" --> guess["FlipShorts' own guess, marked as one"]
-  ask["Questions"] -- "nothing usable" --> whole["Only the search for the whole story"]
-  page["Source page"] -- "can't be read" --> extract["Its search extract is used"]
-  turn["Turns 1 to 4, or the comments"] -- "fail" --> again["Red error, mostly with Try again"]
-  review["Review or extra round"] -- "fails" --> keep["The cards so far stay, with a note"]
-  none["The end of a run"] -- "without any card" --> amber["Amber message: nothing found"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/errors-dark.png">
+  <img src="docs/images/diagrams/errors-light.png" width="837" alt="What happens when a step fails. Shorts, or all first searches: red error. Some searches: the run goes on and says so. No theme: FlipShorts uses its own guess, marked as one. No questions: only the search for the whole story. A source page: its search extract. Turns 1 to 4 or the comments: red error, mostly with Try again. The review or extra round: the cards so far stay, with a note. No card at all: an amber message.">
+</picture>
 
 ### A real failure and retry
 
@@ -1685,19 +1596,10 @@ An unsuccessful rerun never replaces a result you already have.
 | TinyFish searches | 0 | The other searches continue |
 | Source pages | 0 | The search results are used instead |
 
-```mermaid
-%%{init: {"flowchart": {"rankSpacing": 60, "nodeSpacing": 24, "wrappingWidth": 260}}}%%
-flowchart LR
-  call1["A Gemini call"] -- "works" --> onward["The run goes on"]
-  call1 -- "busy, broken off or<br/>connection lost" --> again["Wait 2, then 6 seconds.<br/>Same call, twice at most."]
-  again -- "works" --> onward
-  again -- "still fails" --> stop["The step fails.<br/>Try again repeats it."]
-  call1 -- "unusable answer" --> told["Same call once more,<br/>with what was wrong"]
-  told -- "works" --> onward
-  told -- "still unusable" --> stop
-  call1 -- "timeout, quota or<br/>rejected key" --> stop
-  call1 -- "blocked" --> red["The step fails.<br/>No Try again."]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/automatic-retries-dark.png">
+  <img src="docs/images/diagrams/automatic-retries-light.png" width="967" alt="What happens after a Gemini call. If Gemini is busy, breaks off or the connection is lost, the same call is repeated after 2 and then 6 seconds. An unusable answer is asked for once more, with what was wrong. If that fails too, or after a timeout, a quota error or a rejected key, the step fails and Try again repeats it. After a blocked answer there is no Try again.">
+</picture>
 
 This is for every Gemini call in the last two tabs. [Above](#errors-retries-and-limits) is what a failed step means for the run.
 

@@ -1,0 +1,11 @@
+%%{init: {"flowchart": {"rankSpacing": 60, "nodeSpacing": 24, "wrappingWidth": 260}}}%%
+flowchart LR
+  call1["A Gemini call"] -- "works" --> onward["The run goes on"]
+  call1 -- "busy, broken off or<br/>connection lost" --> again["Wait 2, then 6 seconds.<br/>Same call, twice at most."]
+  again -- "works" --> onward
+  again -- "still fails" --> stop["The step fails.<br/>Try again repeats it."]
+  call1 -- "unusable answer" --> told["Same call once more,<br/>with what was wrong"]
+  told -- "works" --> onward
+  told -- "still unusable" --> stop
+  call1 -- "timeout, quota or<br/>rejected key" --> stop
+  call1 -- "blocked" --> red["The step fails.<br/>No Try again."]

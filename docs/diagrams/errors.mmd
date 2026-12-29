@@ -1,0 +1,11 @@
+%%{init: {"flowchart": {"nodeSpacing": 18, "wrappingWidth": 300}}}%%
+flowchart LR
+  shorts["Shorts"] -- "fails, also after a retry" --> red["Red error"]
+  search["First searches"] -- "all fail" --> red
+  search -- "some fail" --> partly["The run goes on and says so"]
+  theme["Theme"] -- "nothing usable" --> guess["FlipShorts' own guess, marked as one"]
+  ask["Questions"] -- "nothing usable" --> whole["Only the search for the whole story"]
+  page["Source page"] -- "can't be read" --> extract["Its search extract is used"]
+  turn["Turns 1 to 4, or the comments"] -- "fail" --> again["Red error, mostly with Try again"]
+  review["Review or extra round"] -- "fails" --> keep["The cards so far stay, with a note"]
+  none["The end of a run"] -- "without any card" --> amber["Amber message: nothing found"]

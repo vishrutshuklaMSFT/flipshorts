@@ -1,0 +1,22 @@
+%%{init: {"sequence": {"mirrorActors": false}}}%%
+sequenceDiagram
+  actor You
+  participant G as Gemini
+  participant F as FlipShorts
+  participant T as TinyFish
+  F->>G: Turn 1: theme, names, questions, searches
+  G-->>F: Call read_article_date
+  F->>G: Turn 2: the history and the dates
+  G-->>F: Call search_public_updates
+  F->>T: Up to 4 searches, side by side
+  T-->>F: Dated results
+  Note over F: Drops old results, repeats and links<br/>from the article. Keeps up to 10.
+  F->>G: Turn 3: the history and the results
+  G-->>F: Call inspect_search_evidence with its choice
+  F->>T: Addresses of the chosen results
+  T-->>F: Text of those pages
+  Note over F: Checks each page and<br/>picks whole sentences
+  F->>G: Turn 4: the history and the passages
+  G-->>F: Up to 10 cards as JSON
+  Note over F: Checks sources, dates,<br/>repeats and length
+  F->>You: First cards

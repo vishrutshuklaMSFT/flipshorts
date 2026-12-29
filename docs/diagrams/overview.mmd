@@ -1,0 +1,19 @@
+%%{init: {"flowchart": {"rankSpacing": 32, "nodeSpacing": 36, "wrappingWidth": 280}}}%%
+flowchart TD
+  page["Article page"] --> shorts["Shorts please!"]
+  page --> catchup["Catch me up since..."]
+  page --> public["Kya bolti public?"]
+  shorts --> single["Gemini: one call"]
+  catchup --> plan["Gemini: theme and questions"]
+  single -. "theme, if ready" .-> plan
+  plan --> edit["You: edit and search"]
+  edit --> loop["Gemini: tool loop, 4 turns<br/>TinyFish: searches, source pages"]
+  loop --> review["Gemini: separate review"]
+  review -- "something is missing" --> extra["One extra round, second review<br/>You: 7 seconds to stop extra searches"]
+  public --> read["FlipShorts: reads the comments"]
+  read --> loop2["Gemini: tool loop, 4 turns"]
+  single --> checks["FlipShorts: checks every card"]
+  review --> checks
+  extra --> checks
+  loop2 --> checks
+  checks --> cards["Cards you read"]

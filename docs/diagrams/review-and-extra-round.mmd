@@ -1,0 +1,14 @@
+%%{init: {"flowchart": {"rankSpacing": 28, "nodeSpacing": 30, "wrappingWidth": 300}}}%%
+flowchart TD
+  review["Gemini, first review: proof for each card,<br/>answers, unused sources, likely pairs,<br/>then the open questions once more"] --> settle["FlipShorts settles every doubt:<br/>corrects, quotes, merges or removes"]
+  settle -- "nothing more to do" --> done["Finished timeline"]
+  settle -- "only a found source<br/>needs a card" --> pages["TinyFish opens pages<br/>not opened yet"]
+  settle -- "a question is open<br/>and has a new search" --> wait["You have 7 seconds:<br/>edit, pause or skip"]
+  wait -- "do nothing, or<br/>Search now" --> search["TinyFish: up to<br/>3 extra searches"]
+  wait -- "Skip" --> old["Nothing more goes to TinyFish.<br/>Found sources can still be used."]
+  search --> pages
+  pages --> write["Gemini, turns 5 and 6:<br/>reads the review, writes new cards"]
+  old --> write
+  write --> second["Gemini, second review: new and<br/>corrected cards, unused sources,<br/>open questions once more"]
+  second --> last["FlipShorts settles every doubt again.<br/>Adds up to 3 cards, or a second link."]
+  last --> done
