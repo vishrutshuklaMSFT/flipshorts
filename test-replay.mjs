@@ -40,8 +40,8 @@ test('second run: the review that failed for real can no longer pass, and cards 
 
 test('third run: every card is confirmed, quotes its source or is gone', () => {
   const { cards, record, tests } = reviewed.third;
-  assert.deepEqual(record.settled.map(({ id, how, reasons }) => [id, how, reasons.join('+')]), [['T2', 'removed', 'claims+story+incomplete'], ['T1', 'quoted', 'incomplete'], ['T3', 'corrected', 'claims+story'], ['T4', 'quoted', 'quote'],
-    ['T5', 'removed', 'cut'], ['T6', 'removed', 'claims+incomplete'], ['T7', 'removed', 'quote'], ['T8', 'quoted', 'quote']]);
+  assert.deepEqual(record.settled.map(({ id, how, reasons }) => [id, how, reasons.join('+')]), [['T2', 'removed', 'claims+story+incomplete'], ['T1', 'quoted', 'incomplete'], ['T3', 'corrected', 'claims+story'], ['T4', 'quoted', 'proof'],
+    ['T5', 'removed', 'cut'], ['T6', 'removed', 'claims+incomplete'], ['T7', 'removed', 'proof'], ['T8', 'quoted', 'proof']]);
   const card = (id) => cardFor(reviewed.third, runs.third.sources[id]);
   assert.equal(card('S4').copy, 'METR and Redwood Research published their account of July’s Hugging Face breach.');
   assert.match(card('S7').copy, /^A California complaint details how .+ other AI labs report too\.$/);

@@ -110,37 +110,73 @@ export const shorten = (text, limit) => {
 // Words that show an accusation is contested. English only: elsewhere the reviewer has to notice it without this hint.
 const contested = /\b(?:den(?:y|ies|ied|ying)(?!\s+(?:access|entry|service))|disput(?:e|es|ed|ing)|refut(?:e|es|ed|ing)|reject(?:s|ed|ing)? (?:the|that|those|these|any|all) (?:claims?|allegations?|accusations?|charges?))\b/i;
 export const contests = (text) => contested.test(text);
-// The sentence in which a source reports a denial, if there is one.
-export const denialIn = (source) => said(source).flatMap(splitSentences).find(contests) ?? '';
+
+// Every sentence of a source that the reviewer sees, each with an ID of its own, such as S3.2. S3.0 is the title. A proof is one of these
+// IDs, so it can only point at the source and never repeat the card. Text on a page that looks like such an ID is taken out.
+const idMark = /\[S\d{1,3}\.\d{1,4}\]\s*/g;
+export function numbered({ id, title, snippet, page }) {
+  let next = 0;
+  const entry = (text) => ({ id: `${id}.${next++}`, text: text.replace(idMark, '') });
+  return { title: entry(title), passages: (page ?? [snippet]).map((passage) => splitSentences(passage).map(entry)).filter((passage) => passage.length) };
+}
+export const withIds = (sentences) => sentences.map(({ id, text }) => `[${id}] ${text}`).join(' ');
+// The sentence behind an ID, with the passage it stands in. The title belongs to every passage. Undefined if this source has no such sentence.
+export function sentenceById(source, id) {
+  const wanted = typeof id === 'string' ? id.trim().replace(/^\[|\]$/g, '') : '';
+  const { title, passages } = numbered(source);
+  if (title.id === wanted) return { ...title, passage: -1, at: 0 };
+  for (const [passage, sentences] of passages.entries()) {
+    const at = sentences.findIndex((sentence) => sentence.id === wanted);
+    if (at >= 0) return { ...sentences[at], passage, at, sentences: sentences.map(({ text }) => text) };
+  }
+  return undefined;
+}
 
 const longestCopy = 350;
+const longestWithDenial = 700;
+// A sentence as it stands in its passage. If one of the next two contests it, it is quoted up to there, and not at all if that is too long.
+function quoteAt(sentences, at, before = false) {
+  const until = (contests(sentences[at]) ? undefined : [1, 2].find((step) => contests(sentences[at + step] ?? ''))) ?? 0;
+  const text = (from) => sentences.slice(from, at + until + 1).join(' ');
+  if (until && text(at).length > longestWithDenial) return undefined;
+  let from = at;
+  while (before && from > 0 && text(from - 1).length <= longestCopy) from--;
+  return text(from);
+}
+const inOwnWords = ({ title }, copy, limit) => ({ heading: shorten(title, 82), copy: shorten(copy, limit), keyword: shorten(title, 24) });
+
 // A card in the source's own words: its title, and the complete sentence closest to what the card said. Nothing in it is Gemini's.
 // `keep` is something the source says that must be on the card, such as a denial. Then the sentences right before it come along.
 export function ownWords(source, { heading, copy }, keep = '') {
   const card = new Set(plainWords(`${heading} ${copy}`));
   const passages = said(source).map(splitSentences);
-  const as = (text) => ({ heading: shorten(source.title, 82), copy: shorten(text, longestCopy), keyword: shorten(source.title, 24) });
+  const as = (text) => text === undefined ? undefined : inOwnWords(source, text, longestWithDenial);
   if (keep) {
     const wanted = plainWords(keep).join(' ');
     for (const sentences of passages) {
       const at = sentences.findIndex((sentence) => ` ${plainWords(sentence).join(' ')} `.includes(` ${wanted} `));
-      if (at < 0 || sentences[at].length > longestCopy) continue;
-      let text = sentences[at];
-      for (let i = at - 1; i >= 0 && sentences[i].length + 1 + text.length <= longestCopy; i--) text = `${sentences[i]} ${text}`;
-      return as(text);
+      if (at >= 0 && sentences[at].length <= longestWithDenial) return as(quoteAt(sentences, at, true));
     }
     return undefined;
   }
-  const [best] = passages.flatMap((sentences) => sentences.map((sentence, i) => ({ sentence, next: sentences[i + 1] ?? '', shared: new Set(plainWords(sentence).filter((word) => card.has(word))).size })))
+  const [best] = passages.flatMap((sentences) => sentences.map((sentence, at) => ({ sentences, at, shared: new Set(plainWords(sentence).filter((word) => card.has(word))).size })))
     .sort((a, b) => b.shared - a.shared);
   if (!best) return undefined;
-  // An accusation is not quoted without the denial that follows it.
-  const denied = !contests(best.sentence) && contests(best.next) && best.sentence.length + 1 + best.next.length <= longestCopy;
-  return as(denied ? `${best.sentence} ${best.next}` : best.sentence);
+  const text = quoteAt(best.sentences, best.at);
+  return text === best.sentences[best.at] ? inOwnWords(source, text, longestCopy) : as(text);
 }
 
-// A source whose title is all that could be read. It becomes a card only if the reviewer says that the title states the news in full.
-export function headlineCard({ title }) {
+// The card for a result that had none: the sentence the reviewer named as the news, word for word. Without one, the headline, if the reviewer
+// says that it tells the news by itself.
+export function newsCard(source, id, titleSaysIt) {
+  const found = sentenceById(source, id);
+  if (!found?.sentences) return found || titleSaysIt ? headlineCard(source) : undefined;
+  const text = quoteAt(found.sentences, found.at);
+  return text === undefined ? undefined : inOwnWords(source, text, longestWithDenial);
+}
+
+// A headline that states the news in full, by itself.
+function headlineCard({ title }) {
   const whole = !trailingOff.test(title) && (unspaced.test(title) ? title.length >= 8 : plainWords(title).length >= 5);
   return whole ? { heading: title, copy: '', keyword: shorten(title, 24), headline: true } : undefined;
 }

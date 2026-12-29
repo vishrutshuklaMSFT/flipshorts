@@ -2,6 +2,7 @@
 // TinyFish's results and Gemini's cards come from the published logs. What Gemini would do differently is scripted, because it
 // needs a key: a scripted question or review shows what FlipShorts does with it, not whether Gemini would come up with it.
 import { readFileSync } from 'node:fs';
+import { pointAt, pointedCheck, pointedMiss, withoutIds } from './point-at.mjs';
 
 function readLog(name, numbers) {
   const log = readFileSync(new URL(`../run-logs/${name}`, import.meta.url), 'utf8').split(/\r?\n/);
@@ -81,11 +82,13 @@ export const runs = {
 const sse = (parts) => new Response(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }] })}\n\n`,
   { headers: { 'Content-Type': 'text/event-stream' } });
 
-// A review in the format of 1.9.6, from what an older one said: the same quote as proof for every sentence. Gemini's real answers hold no more than that.
-function inFull({ quote, correction, turned = [], omitted = '', sameAs = 'none', ...check }, card) {
-  return { ...check, proof: card.sentences.map(({ n }) => ({ sentence: n, quote, stated: check.supported, sourceSays: n === turned[0] ? turned[1] : 'done', cardSays: 'done' })), omitted, storyQuote: quote, sameEvent: sameAs,
+// A review in the format of 1.9.6 or later, from what an older one said: the same quote as proof for every sentence. Gemini's real answers hold no more than that.
+function inFull({ quote, correction, turned = [], omitted = '', sameAs = 'none', ...check }, card, told) {
+  const full = { ...check, proof: card.sentences.map(({ n }) => ({ sentence: n, quote, stated: check.supported, sourceSays: n === turned[0] ? turned[1] : 'done', cardSays: 'done' })), omitted, storyQuote: quote, sameEvent: sameAs,
     ...(correction ? { correction: { quote: omitted || quote, ...correction } } : {}) };
+  return hasIds(told) ? pointedCheck(full, card.source, pointAt(told), card.earlierDate) : full;
 }
+const hasIds = ({ sources = [], sourcesWithoutCard = [] }) => [...sources, ...sourcesWithoutCard].some(({ title }) => title?.startsWith('[S'));
 const asBefore = ({ turned, omitted, sameAs, ...check }) => check;
 
 // `review` is "scripted" (finds every mistake), "blind" (finds none, like the real one), "recorded" (Gemini's own answers) or "failed".
@@ -97,16 +100,18 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
   const learn = (found) => { for (const source of found ?? []) seen.set(source.title, source.id); };
   const realId = (id) => Object.values(sources).find(({ title }) => seen.get(title) === id)?.id;
   // A blind reviewer accepts the label it is given. The quote is one that any reviewer could give: the start of what it was shown.
-  let shown = [], shownCards = [];
-  const evidenceOf = (id) => { const source = shown.find((item) => item.id === id); return source?.page?.[0] || source?.snippet || source?.title || (sources[realId(id)] ?? lawsuit).snippet; };
+  let shown = [], shownCards = [], message = {};
+  const evidenceOf = (id) => { const source = shown.find((item) => item.id === id); return withoutIds(source?.page?.[0] || source?.snippet || source?.title) || (sources[realId(id)] ?? lawsuit).snippet; };
   const check = (card) => {
     const { id, sourceId, source = sourceId, story, sentences } = card;
-    const { sameAs, ...said } = review === 'scripted' && findings[realId(source)] || { ...fine, story };
+    const { sameAs, ...found } = review === 'scripted' && findings[realId(source)] || { ...fine, story };
+    // Since 1.9.8 a corrected card can be checked again, and then there is nothing left to correct.
+    const said = found.correction?.heading === card.heading ? { ...fine, story, quote: found.quote } : found;
     const other = sameAs && shownCards.find((item) => realId(item.source) === sameAs)?.id;
-    const old = { card: id, quote: evidenceOf(source).slice(0, 45), ...said, ...(other ? { sameAs: other } : {}) };
-    return sentences ? inFull(old, card) : asBefore(old);
+    const old = { card: id, ...said, quote: said.quote ?? evidenceOf(source).slice(0, 45), ...(other ? { sameAs: other } : {}) };
+    return sentences ? inFull(old, card, message) : asBefore(old);
   };
-  const recorded = (answer, { cards }) => ({ ...answer, checks: answer.checks.flatMap((item) => { const card = cards.find(({ id }) => id === item.card); return !card ? [] : [card.sentences ? inFull(item, card) : item]; }) });
+  const recorded = (answer, told) => ({ ...answer, checks: answer.checks.flatMap((item) => { const card = told.cards.find(({ id }) => id === item.card); return !card ? [] : [card.sentences ? inFull(item, card, told) : item]; }) });
   const fetcher = async (address, { body }) => {
     const url = new URL(address);
     if (url.hostname === 'api.search.tinyfish.ai') {
@@ -145,6 +150,7 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
     if (review === 'failed') return new Response(null, { status: 503 });
     shown = told.sources ?? [];
     shownCards = told.cards ?? [];
+    message = told;
     const final = !schema.properties.added && schema.properties.answers;
     if (review === 'recorded') return sse([{ text: JSON.stringify(recorded(final ? run.recheck : run.review, told)) }]);
     const own = run.review?.questions ?? [{ question: 'What did OpenAI report?', answeredBy: 'T1' }];
@@ -155,7 +161,7 @@ export async function replay({ runWorkflow, approvedSearches, resumeFollowUp, te
       const checks = cards.map(check);
       const known = review === 'scripted' ? cards.flatMap(({ id, source }) => { const question = run.answered?.[realId(source)]; return question && questions.some((item) => item.id === question) ? [{ question, answeredBy: id }] : []; }) : [];
       const spare = schema.properties.missed?.items.properties.source.enum ?? [];
-      const missed = review === 'scripted' ? (run.missed ?? []).map((item) => ({ ...item, source: seen.get(sources[item.source].title) })).filter(({ source }) => spare.includes(source)) : [];
+      const missed = review === 'scripted' ? (run.missed ?? []).map((item) => ({ ...item, source: seen.get(sources[item.source].title) })).filter(({ source }) => spare.includes(source)).map((item) => hasIds(told) ? pointedMiss(item, pointAt(told)) : item) : [];
       return sse([{ text: JSON.stringify({ answers: [...(answer ? questions.filter(({ question }) => question === lawsuit.question).map(({ id }) => ({ question: id, answeredBy: answer.id })) : []), ...known], ...(schema.properties.missed ? { missed } : {}), checks }) }]);
     }
     const checks = told.cards.map(check);

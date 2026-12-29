@@ -9,13 +9,13 @@ const tests = {
   date: ['Event date is quoted in the source', 'A card shows an event date only if its source states that date in full.', 'code'],
   repeat: ['No repeats', 'No source or heading is used twice.', 'code'],
   event: ['One card per event', 'No two cards report the same event, even from different sources.', 'gemini'],
-  claims: ['Every sentence is proven by the source', 'Gemini has to quote the source for each sentence of a card, and code looks every quote up. Something asked for, alleged or judged is not reported as done, and a denial is not left out.', 'quote'],
-  story: ['Same story or related', 'Each card says which it is. “Same story” needs a quote from the source, and no card claims a link that its source does not make.', 'quote'],
+  claims: ['Every sentence is proven by the source', 'Gemini has to name the source sentence that proves each sentence of a card, and code checks that its source has that sentence. Something asked for, alleged or judged is not reported as done, and a denial is not left out.', 'proof'],
+  story: ['Same story or related', 'Each card says which it is. “Same story” needs a sentence of the source that shows it, and no card claims a link that its source does not make.', 'proof'],
   questions: ['Important questions are answered', 'Every question written before the search has a card that answers it.', 'gemini'],
   missed: ['No important result was left out', 'After the last round, no result without a card reports a major development or answers an open question.', 'gemini'],
   earlier: ['Source is not about an earlier event', 'A source that names a date on or before the article’s is checked for what it is really about.', 'both']
 };
-export const checkedBy = { code: 'Checked by code', gemini: 'Checked by Gemini', both: 'Checked by code, then Gemini', quote: 'Checked by Gemini, quotes checked by code' };
+export const checkedBy = { code: 'Checked by code', gemini: 'Checked by Gemini', both: 'Checked by code, then Gemini', proof: 'Checked by Gemini, its proof looked up by code' };
 // What “Passed” means where only Gemini can judge.
 const byModel = 'Gemini found no problem. Code can’t judge meaning, so this is not proof.';
 
@@ -57,7 +57,6 @@ export function readableDate(value) {
 }
 
 const flat = (text) => fold(text).replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[[\]*_#]/g, '').replace(/\s+/g, ' ').trim();
-export const quotedIn = (quote, { title, snippet, page = [] }) => typeof quote === 'string' && flat(quote).length >= 12 && [title, snippet, ...page].some((text) => flat(text).includes(flat(quote)));
 
 // The last words of a snippet that stops in the middle of a sentence. A claim built on them guesses how the sentence went on.
 function cutPhrase(snippet) {
@@ -93,7 +92,7 @@ export function testResults(record, cards = []) {
 
   // What was wrong with a card, and how it was settled. A removed card has no number, so its heading names it.
   const why = { claims: 'not everything on it is in the source', turned: 'it reported something asked for, alleged or judged as done', onesided: 'it left out a denial, or who the accusation comes from',
-    story: 'it claimed a link that its source does not make', quote: 'Gemini gave no exact quote for every sentence',
+    story: 'it claimed a link that its source does not make', proof: 'Gemini named no sentence of the source for every sentence on it',
     cut: 'it used a sentence that the search result cuts off', incomplete: 'it stopped in the middle of a sentence', unchecked: 'Gemini did not check it' };
   function settled(kind) {
     const mine = record.settled.filter(({ reasons }) => reasons.includes('story') === (kind === 'story'));
@@ -110,7 +109,7 @@ export function testResults(record, cards = []) {
     if (!reviewed) return row(kind, 'Not run', sentence(noReview[record.review], done.text), done.ids);
     const relabelled = kind === 'story' ? record.relabelled.filter((id) => numbers([id]).length) : [];
     const unproven = relabelled.filter((id) => record.unproven.includes(id)), other = relabelled.filter((id) => !record.unproven.includes(id));
-    const action = sentence(done.text, unproven.length && `Labelled ${named(unproven)} as related, because no quote shows that it is the same story.`, other.length && `Changed the label on ${named(other)}.`, unchecked.length && `Gemini did not check ${named(unchecked)}.`);
+    const action = sentence(done.text, unproven.length && `Labelled ${named(unproven)} as related, because no sentence of its source shows that it is the same story.`, other.length && `Changed the label on ${named(other)}.`, unchecked.length && `Gemini did not check ${named(unchecked)}.`);
     return row(kind, unchecked.length ? 'Warning' : action ? 'Fixed' : 'Passed', sentence(action || fine, extra), [...new Set([...done.ids, ...relabelled, ...unchecked])]);
   }
 
@@ -125,10 +124,12 @@ export function testResults(record, cards = []) {
     if (!cards.length && !record.missed.length) return passed('missed');
     if (!reviewed) return row('missed', 'Not run', noReview[record.review]);
     if (record.last !== 'done') return row('missed', 'Not run', { waiting: 'The last round has not run yet.', skipped: 'You skipped the last round.', canceled: 'The last round was canceled.' }[record.gap] ?? 'The last review did not finish.');
-    const added = record.missed.filter(({ card }) => card), left = record.missed.filter(({ card }) => !card);
+    // A result about an event that has a card is linked from that card, so it was not left out.
+    const added = record.missed.filter(({ card }) => card), linked = record.missed.filter(({ sameAs }) => sameAs), left = record.missed.filter(({ card, sameAs }) => !card && !sameAs);
     if (!record.missed.length) return row('missed', 'Passed', byModel);
     return row('missed', left.length ? 'Warning' : 'Fixed', sentence(added.length && `Added ${named(added.map(({ card }) => card))} in the source’s own words, because Gemini found ${added.length === 1 ? 'it' : 'them'} without a card.`,
-      left.length && `Gemini found this important, but not enough of it could be read for a card: ${left.map(({ title }) => `“${title}”`).join('; ')}.`), added.map(({ card }) => card));
+      linked.length && `Linked ${plural(linked.length, 'more source')} from ${named([...new Set(linked.map(({ sameAs }) => sameAs))])}, about the same event.`,
+      left.length && `Gemini found this important, but named no sentence that tells it: ${left.map(({ title }) => `“${title}”`).join('; ')}.`), [...added.map(({ card }) => card), ...linked.map(({ sameAs }) => sameAs)]);
   }
 
   // A question counts as answered only if its card holds up. Anything missing or doubtful keeps the test from passing.
@@ -173,7 +174,7 @@ export function testResults(record, cards = []) {
         : row('date', 'Passed', `${plural(record.claimed.length, 'event date')} found in the source.`, record.claimed),
     record.repeats ? row('repeat', 'Fixed', `Left out ${plural(record.repeats, 'card')} that repeated a source or heading.`) : passed('repeat'),
     events(),
-    byGemini('claims', `${all} Every quote is in its source. Whether the quotes prove the sentences is Gemini’s judgment.`),
+    byGemini('claims', `${all} Every proof is a sentence of its source. Whether it proves the card is Gemini’s judgment.`),
     byGemini('story', '', `${cards.filter(({ story }) => story === 'same').length} same story, ${cards.filter(({ story }) => story === 'related').length} related.`),
     questions(),
     missed(),

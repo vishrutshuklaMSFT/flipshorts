@@ -463,10 +463,10 @@ try {
             offered==='inspect_search_evidence'?{ids:['S1','S2','S3']}:{}},
             thoughtSignature:'opaque-'+turns.length}];
         } else if (request.generationConfig.responseJsonSchema.properties.answers) {
-          const {cards,sources,questions}=JSON.parse(request.contents[0].parts[0].text);
-          const inFull=(check,card)=>({...check,proof:card.sentences.map(({n})=>({sentence:n,quote:check.quote,stated:true,sourceSays:'done',cardSays:'done'})),omitted:'',storyQuote:check.quote,sameEvent:'none'});
+          const {cards,questions}=JSON.parse(request.contents[0].parts[0].text);
+          const inFull=(check,card)=>({...check,proof:card.sentences.map(({n})=>({sentence:n,from:[card.source+'.0'],stated:true,sourceSays:'done',cardSays:'done'})),omitted:'none',storyFrom:card.source+'.0',sameEvent:'none'});
           parts=[{text:JSON.stringify({answers:questions.map(({id})=>({question:id,answeredBy:cards[0]?.id??''})),added:[],unused:[],
-            checks:cards.map(card=>inFull({card:card.id,supported:true,quote:sources.filter(n=>n.id===card.source).map(n=>n.page?.[0].split('. ')[0]??n.snippet)[0],story:card.story,falseLink:false},card))})}];
+            checks:cards.map(card=>inFull({card:card.id,supported:true,story:card.story,falseLink:false},card))})}];
         } else {
           const isCatchup=JSON.parse(request.contents[0].parts[0].text).workflow==='catchup';
           const result=isCatchup ? {cards:${JSON.stringify(updates)}} :
@@ -1249,7 +1249,7 @@ try {
         const q=JSON.parse(options.body);requests.push(q);
         if(mode==='quota') return Response.json({error:{}},{status:429});
         const offered=q.tools?.[0]?.functionDeclarations?.[0]?.name,turn=q.contents.filter(n=>n.role==='model').length;
-        const answer=JSON.stringify(q.generationConfig.responseJsonSchema?.properties?.answers?{answers:[{question:'Q1',answeredBy:'T1'}],added:[],unused:[],checks:[{card:'T1',proof:[{sentence:1,quote:'The reading room opened to residents.',stated:true,sourceSays:'done',cardSays:'done'}],supported:true,omitted:'',story:'same',storyQuote:'The reading room opened to residents.',falseLink:false,sameEvent:'none'}]}:q.generationConfig.responseJsonSchema?.properties?.theme&&!q.generationConfig.responseJsonSchema.properties.languageTag?${JSON.stringify(fixtureTheme)}:q.generationConfig.responseJsonSchema?.properties?.questions?${JSON.stringify(fixtureQuestions)}:q.generationConfig.responseJsonSchema?.properties?.languageTag?${JSON.stringify({ title: 'Reading room', languageTag: 'en', theme: 'field', cards })}
+        const answer=JSON.stringify(q.generationConfig.responseJsonSchema?.properties?.answers?{answers:[{question:'Q1',answeredBy:'T1'}],added:[],unused:[],checks:[{card:'T1',proof:[{sentence:1,from:[JSON.parse(q.contents[0].parts[0].text).cards?.[0].source+'.0'],stated:true,sourceSays:'done',cardSays:'done'}],supported:true,omitted:'none',story:'same',storyFrom:JSON.parse(q.contents[0].parts[0].text).cards?.[0].source+'.0',falseLink:false,sameEvent:'none'}]}:q.generationConfig.responseJsonSchema?.properties?.theme&&!q.generationConfig.responseJsonSchema.properties.languageTag?${JSON.stringify(fixtureTheme)}:q.generationConfig.responseJsonSchema?.properties?.questions?${JSON.stringify(fixtureQuestions)}:q.generationConfig.responseJsonSchema?.properties?.languageTag?${JSON.stringify({ title: 'Reading room', languageTag: 'en', theme: 'field', cards })}
           :{cards:[{heading:'More reading space',copy:'Readers <b>welcomed</b> it.',keyword:'Access',...(JSON.parse(q.contents[0].parts[0].text).workflow==='catchup'?{sourceId:'S1',story:'same'}:{ids:['C1']})}]});
         const parts=offered?[{functionCall:{name:offered,id:'c'+turn,args:offered==='check_comment_references'?{ids:['C1','C2']}:offered==='inspect_search_evidence'?{ids:['S1']}:{}},thoughtSignature:'HIDDEN_SIGNATURE'}]
           :[0,1,2].map(i=>({text:answer.slice(i*60,i<2?(i+1)*60:undefined)}));
@@ -1457,7 +1457,7 @@ try {
             :new Response('data: '+JSON.stringify({candidates:[{content:{role:'model',parts:[{text:outage.text}]},finishReason:'STOP'}]})+'\\n\\n'); }
         if(kind==='theme'&&themeStatus!==200) return new Response(null,{status:themeStatus});
         if(kind==='questions'&&questionStatus!==200) return new Response(null,{status:questionStatus});
-        const last=q.contents.at(-1).parts.at(-1).text??'',told=last?JSON.parse(last):{},review=q.contents.at(-1).parts.at(-1).functionResponse?.response.sourcesToUse&&q.contents.at(-1).parts.at(-1).functionResponse.response,fine=(card)=>({card,proof:[{sentence:1,quote:'A later report about it.',stated:true,sourceSays:'done',cardSays:'done'}],supported:true,omitted:'',story:'same',storyQuote:'A later report about it.',falseLink:false,sameEvent:'none'});
+        const last=q.contents.at(-1).parts.at(-1).text??'',told=last?JSON.parse(last):{},review=q.contents.at(-1).parts.at(-1).functionResponse?.response.sourcesToUse&&q.contents.at(-1).parts.at(-1).functionResponse.response,sourceOf=(card)=>told.cards?.find(({id})=>id===card)?.source+'.0',fine=(card)=>({card,proof:[{sentence:1,from:[sourceOf(card)],stated:true,sourceSays:'done',cardSays:'done'}],supported:true,omitted:'none',story:'same',storyFrom:sourceOf(card),falseLink:false,sameEvent:'none'});
         const write=(sourceId,heading)=>({cards:[{heading,copy:'The council released a report.',keyword:'Report',sourceId,story:'same'}]});
         const part=name?{functionCall:{name,id:'c'+q.contents.length,args:name==='inspect_search_evidence'?{ids:['S1']}:name==='check_comment_references'?{ids:['C1','C2']}:{}}}
           :{text:JSON.stringify(schema.cards?.items.properties.ids?{cards:[{heading:'More reading space',copy:'A reader welcomed it.',keyword:'Access',ids:['C1']}]}:kind==='theme'?about:kind==='questions'?suggestion:kind==='shorts'?{...${JSON.stringify(shortDeck)},...(shortsBlock===undefined?{}:{followUp:shortsBlock})}

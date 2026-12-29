@@ -42,9 +42,10 @@ Return up to 10 questions, most important first. The section "Questions" below s
 - question: the question itself.
 - effect: one short sentence saying how the answer would change the reader's view of the story.
 - covered: the ID of the listed fact that already answers the question, in full or for the most part, or "none". Asking for more detail about something a fact already reports is covered.
+- canChange: true if the answer could be different today from what the listed facts say, because of something that happened after the article was published. That is so for anything that was planned, promised, expected, under way or being counted, such as a decision, a cost, a date or how far something has come. False only if the answer is settled and lies in the past, such as what caused an event.
 - central: true if it is about the heart of the story. False for a side detail, such as a tool, a supplier or a method mentioned along the way.
 - search: one web search for it.
-Only the first 6 that are central and not covered are used. Write 6 of those, unless little is likely to have changed.
+Only the first 6 that are central and not settled are used. A question is settled if a listed fact covers it and its answer cannot change. Write 6 that are not settled, unless little is likely to have changed.
 Rules for the searches:
 - Do not copy or reword the headline.
 - Never return a bare subject such as "AI agents". Combine the subject with this article's specific angle or event.
@@ -61,7 +62,7 @@ const factId = (i) => `F${i + 1}`;
 export const listedFacts = (covered) => covered.map((fact, i) => ({ id: factId(i), fact }));
 // Without a limit on the array, for the same reason as in the reviewer's schema. checkQuestions() reads the first ten.
 export const questionsSchema = (covered) => item({ questions: { type: 'array',
-  items: item({ question: text, effect: text, covered: { type: 'string', enum: [...covered.map((_, i) => factId(i)), 'none'] }, central: { type: 'boolean' }, search: text }) } });
+  items: item({ question: text, effect: text, covered: { type: 'string', enum: [...covered.map((_, i) => factId(i)), 'none'] }, canChange: { type: 'boolean' }, central: { type: 'boolean' }, search: text }) } });
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
 const words = (text) => [...segmenter.segment(text)].filter(({ isWordLike }) => isWordLike).map(({ segment }) => segment);
@@ -178,18 +179,19 @@ export function checkTheme(value, article) {
 }
 
 // Gemini's questions after every check. It says which ones the article already answers and which are about a side detail. Those are
-// left out here, so that the choice is not left to one more judgment. Debug shows them all.
+// left out here, so that the choice is not left to one more judgment. What may have changed since the article is always worth asking,
+// even if the article says how things stood. Debug shows them all.
 export function checkQuestions(value, { article, specifics, covered = [], secrets = [] }) {
   const list = plainObject(value).questions, given = Array.isArray(list) ? list.slice(0, 10) : [];
   const facts = new Map(covered.map((fact, i) => [factId(i), fact]));
-  const why = (entry) => facts.has(entry?.covered) ? `the article already says: ${facts.get(entry.covered)}` : entry?.central === false ? 'a side detail' : '';
+  const why = (entry) => facts.has(entry?.covered) && entry.canChange === false ? `the article already says: ${facts.get(entry.covered)}` : entry?.central === false ? 'a side detail' : '';
   const { questions, rejected } = lockedQuestions(given.filter((entry) => !why(entry)), { article, specifics, secrets });
   const chosen = new Set(questions.map(({ question }) => squash(question)));
   const candidates = [];
   for (const entry of given) {
     const question = line(entry?.question), effect = line(entry?.effect), reason = why(entry);
     if (questionProblem(question, candidates)) continue;
-    candidates.push({ question, ...(lineProblem(effect, 300, []) ? {} : { effect }), chosen: chosen.has(squash(question)), ...(reason ? { leftOut: reason } : {}) });
+    candidates.push({ question, ...(lineProblem(effect, 300, []) ? {} : { effect }), chosen: chosen.has(squash(question)), ...(reason ? { leftOut: reason } : facts.has(entry.covered) ? { articleSays: facts.get(entry.covered), canHaveChanged: true } : {}) });
     if (reason) rejected.push({ question: question.slice(0, 120).toWellFormed(), reason });
   }
   // The first round searches for the most important questions.

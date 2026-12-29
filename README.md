@@ -120,9 +120,10 @@ If something else fails, the message says what to do next. This one is from a te
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Gemini's search suggestions haven't been measured.** They have been tried on one real article.
-- **Some source pages can't be read.** In the first real run, TinyFish read 8 of 10. For the others, the short search extract or the headline is used, and Debug says so.
-- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. v1.9.6 asks it for proof of every sentence. No real run has shown yet that this makes it more careful.
+- **About one card in three isn't good yet.** In [eight live runs](AGENTIC_AI.md#real-runs-the-live-test-with-v197-and-v198) on two articles, 31 of 49 cards were good. The others repeated a card, had nothing new, were about a side detail, or had a wrong date or answer. Results vary a lot between runs.
+- **Everything depends on the questions.** If Gemini's questions drift to a side detail, the cards do too. You can edit or remove them before you search.
+- **Some source pages can't be read.** In eight live runs, between half and all but one were. For the others, the short search extract or the headline is used, and Debug says so.
+- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards.
 
 ## Develop and test
 
@@ -151,7 +152,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 ## More
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
-- [run-logs](run-logs/): complete logs of four real runs
+- [run-logs](run-logs/): logs of ten real runs, and [all 49 cards](run-logs/live-test-cards.md) of the live test with a verdict for each
 - [replay/RESULTS.md](replay/RESULTS.md): the mistakes from four real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7

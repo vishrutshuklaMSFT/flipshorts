@@ -9,7 +9,7 @@ import { cases, replay, runs } from './cases.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 1 << 26 });
-const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30'], ['1.9.2', 'f5405ea'], ['1.9.3', 'dc047bb'], ['1.9.4', 'ac36c2c'], ['1.9.5', 'f965454']];
+const older = [['1.8.12', '4dd494b'], ['1.8.13', '32543f5'], ['1.9.0', '8913761'], ['1.9.1', '8142c30'], ['1.9.2', 'f5405ea'], ['1.9.3', 'dc047bb'], ['1.9.4', 'ac36c2c'], ['1.9.5', 'f965454'], ['1.9.6', '4910134'], ['1.9.7', 'f323aa0']];
 const temporary = mkdtempSync(join(tmpdir(), 'flipshorts-replay-'));
 
 async function load(folder) {
@@ -80,7 +80,7 @@ ${tables.third}
 
 ## Run of Dec 29, 2026, made with v1.9.5
 
-The first run with source pages. The cards, questions, searches and page passages are real. The review that finds the mistakes is scripted. With Gemini's real reviews, which approved every card, 1.9.6 changes only the last three rows of this table: the second malware card and the two reworded searches are gone, and the two good cards stay.
+The first run with source pages. The cards, questions, searches and page passages are real. The review that finds the mistakes is scripted. With Gemini's real reviews, which approved every card, 1.9.6 and later change only two rows of this table: the second malware card and the two reworded searches are gone, and the two good cards stay.
 
 ${tables.fourth}
 

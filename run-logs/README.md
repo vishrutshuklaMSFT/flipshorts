@@ -1,6 +1,8 @@
 # Run logs
 
-These are the **Copy full run** exports of six real FlipShorts runs. The first three, one per tab, were made on December 23, 2026, the fourth on December 28 and the last two on December 29. All are on one article: [Anatomy of a Frontier Lab Agent Intrusion](https://huggingface.co/blog/agent-intrusion-technical-timeline) by Hugging Face.
+These are the **Copy full run** exports of ten real FlipShorts runs. The first three, one per tab, were made on December 23, 2026, the fourth on December 28 and the others on December 29. Eight are on [Anatomy of a Frontier Lab Agent Intrusion](https://huggingface.co/blog/agent-intrusion-technical-timeline) by Hugging Face. The two called `key-bridge` are on [a CBS Baltimore article](https://www.cbsnews.com/baltimore/news/leaders-of-baltimores-key-bridge-rebuilding-give-project-update-and-tour/) about rebuilding a bridge.
+
+[live-test-cards.md](live-test-cards.md) lists every card of the live test on December 29, 24 with v1.9.7 and 25 with v1.9.8, with a verdict and the reason.
 
 | File | Tab | Lines | Steps | Time | Tokens | Estimated cost |
 |---|---|---|---|---|---|---|
@@ -10,7 +12,11 @@ These are the **Copy full run** exports of six real FlipShorts runs. The first t
 | [catch-me-up-since-v1.9.1.txt](catch-me-up-since-v1.9.1.txt) | Catch me up since... | 1,626 | 41 | 11.5 s | 7,323 | $0.0040273 |
 | [catch-me-up-since-v1.9.2.txt](catch-me-up-since-v1.9.2.txt) | Catch me up since... | 2,804 | 72 | 24.4 s | 15,449 | $0.0094505 |
 | [catch-me-up-since-v1.9.5.txt](catch-me-up-since-v1.9.5.txt) | Catch me up since... | 3,670 | 96 | 46.8 s | 23,773 | $0.0125021 |
+| [catch-me-up-since-v1.9.8-hugging-face-1.txt](catch-me-up-since-v1.9.8-hugging-face-1.txt) | Catch me up since... | 5,273 | 106 | 75.5 s | 51,403 | $0.0230901 |
+| [catch-me-up-since-v1.9.8-hugging-face-2.txt](catch-me-up-since-v1.9.8-hugging-face-2.txt) | Catch me up since... | 4,315 | 88 | 43.7 s | 52,915 | $0.0238275 |
+| [catch-me-up-since-v1.9.8-key-bridge-1.txt](catch-me-up-since-v1.9.8-key-bridge-1.txt) | Catch me up since... | 3,906 | 84 | 38.9 s | 28,487 | $0.0131925 |
+| [catch-me-up-since-v1.9.8-key-bridge-2.txt](catch-me-up-since-v1.9.8-key-bridge-2.txt) | Catch me up since... | 3,805 | 84 | 60.3 s | 31,412 | $0.014224 |
 
-- **Two logs are shortened, the other four are complete.** The Shorts log contained the whole article twice, on lines 29 and 296. Its text belongs to Hugging Face, so only the first sentence is left, with a link to the original. The v1.9.5 log contained up to 2,000 characters of eight news articles and reports, several times over. Only the sentences that matter for the explained faults are left. Every cut is marked `[shortened]` or `[removed]` with its length. In the same log, three people whose dismissal was in the news are called Person A, B and C.
-- **Version:** v1.8.11 or v1.8.12 for the first three, which don't record it, v1.9.1 for the fourth, v1.9.2 for the fifth, and v1.9.5 for the sixth.
-- **The cards contain mistakes.** [Example runs](../AGENTIC_AI.md#example-runs) explains each run, [what the checks missed](../AGENTIC_AI.md#what-the-checks-missed), [why the first review failed](../AGENTIC_AI.md#why-the-first-review-failed), [what the fifth run got right and wrong](../AGENTIC_AI.md#real-run-the-locked-questions-with-v192), and [the same for the sixth](../AGENTIC_AI.md#real-run-the-source-pages-with-v195).
+- **Six logs are shortened, the other four are complete.** The Shorts log contained the whole article twice, on lines 29 and 296. Its text belongs to Hugging Face, so only the first sentence is left, with a link to the original. The v1.9.5 log contained up to 2,000 characters of eight news articles and reports, several times over. Only the sentences that matter for the explained faults are left. Every cut is marked `[shortened]` or `[removed]` with its length. In the same log, three people whose dismissal was in the news are called Person A, B and C. In the four v1.9.8 logs, the article is removed, and of each source page only the sentences are left that a card, its proof or its date rests on. The short extracts from the search are unchanged.
+- **Version:** v1.8.11 or v1.8.12 for the first three, which don't record it, v1.9.1 for the fourth, v1.9.2 for the fifth, v1.9.5 for the sixth, and v1.9.8 for the last four. The v1.9.7 runs aren't published as logs, only their cards.
+- **The cards contain mistakes.** [Example runs](../AGENTIC_AI.md#example-runs) explains each run, [what the checks missed](../AGENTIC_AI.md#what-the-checks-missed), [why the first review failed](../AGENTIC_AI.md#why-the-first-review-failed), [what the fifth run got right and wrong](../AGENTIC_AI.md#real-run-the-locked-questions-with-v192), [the same for the sixth](../AGENTIC_AI.md#real-run-the-source-pages-with-v195), and [the live test](../AGENTIC_AI.md#real-runs-the-live-test-with-v197-and-v198).
