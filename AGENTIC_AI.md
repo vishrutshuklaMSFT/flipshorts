@@ -1,6 +1,6 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.11**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their logs are in [run-logs](run-logs/). Pictures with sample data say which version they show.
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.12**, which has had no real test run yet. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their logs are in [run-logs](run-logs/). Pictures with sample data say which version they show.
 
 > **What real runs have shown so far.** In four runs on three articles, 14 of v1.9.11's 17 cards were good. [All numbers](#real-runs-v1911) That is a better share than before, but it isn't proof that the version is better: a new rule in it removed three cards in these runs, and all three were good. What clearly improved is the questions: since v1.9.10 they cover more sides of a story. [How that was measured](#real-runs-v1910)
 >
@@ -114,7 +114,7 @@ A single call can't fix this, because the useful next step depends on what the l
 
 ### Before and after
 
-| | v1.6.7, before | v1.9.11, now |
+| | v1.6.7, before | v1.9.12, now |
 |---|---|---|
 | **Tabs** | One: article cards | Three |
 | **What Gemini reads** | The article | The article, dated search results, parts of the pages behind them, and reader comments |
@@ -171,10 +171,11 @@ If **Shorts please!** already sent the theme, the article isn't sent again. If e
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/review-and-extra-round-dark.png">
-  <img src="docs/images/diagrams/review-and-extra-round-light.png" width="735" alt="Flow chart. After the first review, FlipShorts corrects, quotes, merges or removes cards in doubt. If nothing is left to do, the timeline is finished. If a question is open and has a new search, you have 7 seconds, then TinyFish runs up to 3 extra searches unless you skip them. Gemini writes new cards from sources not used yet, a second review checks them, and FlipShorts adds up to 3 cards.">
+  <img src="docs/images/diagrams/review-and-extra-round-light.png" width="735" alt="Flow chart. After the first review, FlipShorts corrects, quotes, merges or removes cards in doubt. If nothing is left to do, the timeline is finished. If a question was not searched yet or is still open, you have 7 seconds, then TinyFish runs up to 3 extra searches unless you skip them. Gemini writes new cards from sources not used yet, a second review checks them, and FlipShorts adds up to 3 cards.">
 </picture>
 
 - **The reviewer** is Gemini too, on the same model. It is a separate call that sees none of the conversation.
+- **Most runs have a countdown** since v1.9.12, because questions 4 to 6 are searched in this round.
 - **Without a new search there is no countdown.** If only a source that was already found needs a card, the extra round starts at once. It also does if you turned on **Run extra searches without asking**.
 - **Without a usable source,** the extra round ends after its searches, and Gemini isn't called again.
 - **There is never a third round.** [More about the review](#the-review) and [the last look](#adding-to-the-timeline)
@@ -194,13 +195,14 @@ When you open the tab, Gemini reads the article once to work out its theme, the 
 - **Why a call of their own?** Until v1.9.3 the questions were the last part of a long answer, after ten cards or a whole article. In a [real run](#real-run-the-locked-questions-with-v192) that gave three questions, one of them about a side detail.
 - **The prompt names twelve broad kinds** of things readers want to know, such as the outcome, the response, the effects and what is planned next. Since v1.9.10, Gemini goes through them one by one, skips those that don't fit the article, and writes one question for each of the others, or one of its own. **Code allows each kind once,** and a second one only fills a place that stays free. Before that, the kinds were only examples, and Gemini asked mostly about one side of a story. One kind is "Decisions: Has anyone with authority stepped in, ruled, investigated or held someone responsible?" That makes a lawsuit easier to find. So finding California's case on the example article proves little.
 - **The list is locked.** Later steps can mark a question as answered or suggest a better search for it. They can't drop or replace it. If the reviewer leaves one out, contradicts itself, or names a card that doesn't exist, the question stays open. The reviewer may add two. You can remove any of them.
+- **Every question gets a search if there is room.** The first three are searched first. Since v1.9.12, the others follow in the extra round, up to three, also if a card or a found source already seems to answer them.
 - **What the article has settled is left out,** and so are side details. Since v1.9.8, Gemini also says whether the answer could have changed since the article. If so, the question is never refused for this reason. Before that, "Have all four contracts been awarded?" was refused because the article said the state was "preparing to award" them.
 - **Today's date goes along** since v1.9.10, so that Gemini asks only what can be known by now.
 - **The search for the whole story** comes from the same call as the theme: the main names, and the event in one or two plain words. It doesn't depend on the questions, so that news nobody asked about can still be found. If Gemini gives no usable one, code makes it from the names and the theme. If it is the same as a question's search, it runs only once. That happened in one of v1.9.9's three first runs, so that run got no extra search.
 - **The main point is told by the names.** Code counts how often the article mentions each name and looks for it in the headline and the theme. A question whose search names only something mentioned along the way is left out. Until v1.9.8, Gemini alone decided that, and it let through questions about a tool.
 - **If there are no questions,** because Gemini's answer was missing or broken, only the search for the whole story is shown and sent. The reviewer may write questions after the cards. The questions test can then never pass. Since v1.9.11, "none" and other placeholders are never taken for a question: [in one run](#real-runs-v1910) the reviewer wrote that, and FlipShorts showed it and searched for it.
 
-**One block, from start to end.** During a run each question shows its own state: searching, answered by a card, or still open. When the run is done, the block closes to one line, such as "Questions · 4 of 6 answered", with **Run again** next to it. Opened, it shows which card answers each question, or "Nothing found yet". What was searched for each one, in both rounds, is in Debug under **Questions and searches**.
+**One block, from start to end.** During a run each question shows its own state: searching, "See card 2", or "Nothing found yet". When the run is done, the block closes to one line with **Run again** next to it. Opened, it leads from each question to the card that comes closest. Until v1.9.11 it said "Answered by card 2" and counted the answers, which promised more than anyone had checked. A card names its questions as "About: ...". What was searched for each one, in both rounds, is in Debug under **Questions and searches**.
 
 <img src="docs/images/v1.9/timeline-done.png" width="460" alt="A finished run: the date, 5 updates in large type, the closed questions with Run again, links to five cards, and the timeline">
 
@@ -245,7 +247,7 @@ You see the first cards right away, except one that code already doubts, such as
 6. **For each likely pair,** it says whether both tell the same news. Code finds the pairs: cards that share two rare names or numbers, or where one names the day the other was published.
 7. **For all cards together,** it names the weakest and what is wrong with it. "Nothing" is a normal answer.
 8. **For sources that no card uses,** it names up to four that answer an open question or report a major later development. They get a card without another search.
-9. **For each question that is still open,** it looks once more, as the very last step, when it knows all cards. A card may answer it after all, and then it isn't searched for. Or a source without a card does, and then that source gets a card without a search. New in v1.9.10.
+9. **For each question that is still open,** it looks once more, as the very last step, when it knows all cards. A card may answer it after all. Or a source without a card does, and then that source gets a card. New in v1.9.10. Since v1.9.12, the question then leads to that card, unless the last review names a closer one. If the last review says that no card answers a question, one sentence of a card's source is no longer enough to link it.
 
 Code then does what code can do reliably. It checks that every ID belongs to the card's own source. It compares the two answers in step 2: if the source says that someone *asked* for something and the card says it *was done*, the card fails, even if the reviewer called it supported. It merges cards about one event, keeps the one with more behind it, and links to both sources. **Being named the weakest is never enough to lose a card.** It goes only if Gemini names a fault and code finds the same one by itself: the words of a covered fact, a likely pair, or no name of the article's main point. Since v1.9.10 there is a second way: both reviews, which know nothing of each other, name the same card, call it old news, and point to a covered fact. It stays all the same if it answers a question. No other fault counts twice, because Gemini also calls good cards a side detail: in one run it was California's lawsuit. In ten real runs with v1.9.9 and v1.9.10, no card was removed either way. Without a sentence for **Same story**, the card is labelled **Related**.
 
@@ -293,7 +295,7 @@ To skip the question, turn on **Run extra searches without asking** in Settings.
 
 New cards can use only sources that no card uses yet: up to four from the first search and six from the extra ones. If the unused ones are enough, there is no extra search and no countdown. Cards already on screen stay as they are. The new cards get the same review, and there is no second round of searches.
 
-Since v1.9.10, questions that were never searched for go first when the extra searches are chosen. A suggested search is left out if it is made only of words that a card already has, because it would find that card's news again.
+Questions that were never searched for go first when the extra searches are chosen, and since v1.9.12 they are searched even if something already seems to answer them. A question that was searched before gets another search only if it is still open. A suggested search is left out if it is made only of words that a card already has, because it would find that card's news again.
 
 **The last look.** This second review also gets the sources that still have no card, and names up to five that matter. Earlier cards are only named there, never doubted, because it doesn't see their sources. At most three of them become cards. For each one, the reviewer names the sentence that tells the news, says whether it is new, and names a card about the same event if there is one. The new card is the source's title and that sentence, word for word. If only the headline could be read and it says it all, the card is the headline. If the event already has a card, that card gets a second link instead. Since v1.9.9 it can also name another source about the same event, and a source about a side detail gets no card. Until v1.9.7, code picked the sentence and nothing looked for repeats: 6 of 8 such cards in four real runs were weak or repeated another card. If Gemini wrote no new card in turn 6, this check still runs.
 
@@ -1376,7 +1378,7 @@ Shorten wording if needed.
 - **The questions call** sends the title, the date and what Gemini wrote about the article: its theme, names and main facts. It never sends the article.
 - **The questions and the facts the article already covers** go only to Gemini, which wrote them. TinyFish gets the searches, never the questions or facts.
 - **Source pages:** TinyFish gets the addresses of the search results Gemini chose, first in turn 3 and then in the review, and of the results of extra searches. It found them itself, so it learns only which ones are of interest. TinyFish opens the pages, not your browser, so those sites don't see you. Parts of their text go to Gemini. With **Read source pages** off, none of this happens.
-- **Extra searches** for questions that are still open go to TinyFish after 7 seconds unless you pause or skip them, or at once if you turned that on in Settings.
+- **Extra searches** for questions that were not searched yet or are still open go to TinyFish after 7 seconds unless you pause or skip them, or at once if you turned that on in Settings.
 - **Your keys** go only to the service they belong to, in a request header.
 - **Results stay in the open tab** until you refresh, leave or close the page. They aren't saved to disk.
 - **A run that stopped** and can still be continued is kept in Chrome's session storage, in memory, where only the extension can read it. It holds the history of the run, including any comments it read, but no keys. It is deleted when you continue, start again, refresh, or leave or close the page.
@@ -1426,7 +1428,7 @@ Every **Catch me up since...** run ends with twelve test results at the top of D
 | **Every card tells something new** | Gemini, proof looked up by code | Each card names a source sentence with something new since the article, and that sentence isn't about an earlier day | Leaves the card out |
 | **Every sentence is proven by the source** | Gemini, proof looked up by code | Each sentence names a sentence of its source. Something asked for, alleged or judged isn't reported as done, and a denial isn't left out | Uses the correction, quotes the source, or leaves the card out |
 | **Same story or related** | Gemini, proof looked up by code | **Same story** names a source sentence that shows it, the card claims no link that its source doesn't make, and a **Related** card names what the article is mainly about | Changes the label, uses the correction, or leaves the card out |
-| **Important questions are answered** | Gemini, proof looked up by code | Every question written before the search has a card with a sentence that answers it | Uses sources that were found but not used, then offers extra searches |
+| **Important questions are linked to a card** | Gemini, proof looked up by code | Every question written before the search leads to a card with a sentence that Gemini named. Nothing checks whether the card answers it in full | Uses sources that were found but not used, then offers extra searches |
 | **No important result was left out** | Gemini | After the last round, no result without a card reports a major development or answers an open question | Makes a card from the sentence Gemini names, or links the source from the card about the same event. If no sentence tells it, says so here |
 | **Source is not about an earlier event** | Code, then Gemini | What a source is about, if it names a date on or before the article's | Keeps the card and shows both dates |
 
@@ -1440,7 +1442,7 @@ Every **Catch me up since...** run ends with twelve test results at the top of D
 
 The last test needs both. Code alone would be wrong too often, because good news about an old event usually mentions when that event happened.
 
-**Important questions are answered** passes only if every question on the locked list has a card that holds up. If one is open, the test says Warning and names it. A card whose claim was rejected answers nothing, even if it now quotes its source. If the reviewer's answer fits no question, the test says so instead of calling the question open.
+**Important questions are linked to a card** passes only if every question on the locked list has a card that holds up. If one is open, the test says Warning and names it. A card whose claim was rejected answers nothing, even if it now quotes its source. If the reviewer's answer fits no question, the test says so instead of calling the question open.
 
 Remember who does the checking: a **Passed** from Gemini means that Gemini found nothing, not that nothing is wrong. In the [v1.9.5 run](#real-run-the-source-pages-with-v195) it passed four cards that were wrong or unfair. Since v1.9.6, the panel says this next to every such result. In the [live test](#real-runs-the-live-test-with-v197-and-v198) of v1.9.8, both content tests said Passed in all four runs, although 10 of 25 cards had a fault. With v1.9.9, 6 of 13 cards had one, and with [v1.9.10](#real-runs-v1910) 9 of 25. No test named any of them.
 
@@ -1811,6 +1813,7 @@ Dates come from the release files.
 | 1.9.9 | Dec 29, 2026 | After [the live test of v1.9.8](#real-runs-the-live-test-with-v197-and-v198): one search for the whole story, side details told by the names in a search, a page's printed date before TinyFish's, copies of the article left out, every card has to name what is new, likely pairs answered one by one, an answer needs its sentence, and the weakest card named and removed only with evidence. A small fix: the countdown bar could stay hidden after a quick scroll. [On three new articles](#real-runs-v198-against-v199-on-three-new-articles) it wasn't clearly better than v1.9.8. |
 | 1.9.10 | Dec 29, 2026 | The questions cover different sides of a story: one of each kind, ranked by Gemini, with today's date. The review says what a sentence tells before it counts as an answer, and compares open questions once more with all cards and unused sources. Extra searches go first to questions that were never searched for. A card that both reviews call old news goes. [In real runs](#real-runs-v1910) the questions are clearly better, the cards aren't. |
 | 1.9.11 | Dec 29, 2026 | After [the live test of v1.9.10](#real-runs-v1910): an answer counts if Gemini says what the sentence tells, also in other words than the question. A related card has to name what the article is mainly about. "None" is never a question. The prompts are unchanged. [In real runs](#real-runs-v1911) the rule for related cards also removed good ones. |
+| 1.9.12 | Dec 29, 2026 | Questions lead to the closest card ("See card 2") instead of counting as answered. A question that was never searched for always gets a search if there is room. The source that came closest to a question leads to its card, and one sentence no longer links a card that the last review rejected. The prompts are unchanged. Not tested live yet. |
 
 ## Example runs
 

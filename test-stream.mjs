@@ -1155,9 +1155,9 @@ test('a card in doubt is corrected, quotes its source or goes, and never carries
 test('the reviewer may name a question by its text, and an answer that fits none is never called open', async () => {
   const text = (n) => locked[n].question;
   for (const [answers, answered, unclear, action] of [
-    [[{ question: text(0), answeredBy: 'T1' }, { question: ` ${text(1).toUpperCase()} `, answeredBy: 'T1' }], 2, [], /2 of 2 questions answered/],
-    [[{ question: 'Q1', answeredBy: 'T1' }, { question: 'Something about staff', answeredBy: 'T1' }], 1, ['Q2'], /Gemini gave 1 answer that fit no question, so it is not clear whether this is answered: “Did Northwind/],
-    [[{ question: 'Q1', answeredBy: 'T1' }, { question: 'Something about staff', answeredBy: 'none' }], 1, [], /Still open: “Did Northwind/]
+    [[{ question: text(0), answeredBy: 'T1' }, { question: ` ${text(1).toUpperCase()} `, answeredBy: 'T1' }], 2, [], /Gemini linked 2 of 2 questions to a card/],
+    [[{ question: 'Q1', answeredBy: 'T1' }, { question: 'Something about staff', answeredBy: 'T1' }], 1, ['Q2'], /Gemini gave 1 answer that fit no question, so it is not clear whether a card is about this: “Did Northwind/],
+    [[{ question: 'Q1', answeredBy: 'T1' }, { question: 'Something about staff', answeredBy: 'none' }], 1, [], /Without a card: “Did Northwind/]
   ]) {
     const { state, ...end } = await follow({ answers: [{ cards: [update('S1')] }, plan({ answers })] }).start();
     assert.equal(end.record.questions.filter(({ answeredBy }) => answeredBy).length, answered);
@@ -1165,7 +1165,7 @@ test('the reviewer may name a question by its text, and an answer that fits none
     const { result, action: said } = verdict(end, 'questions');
     assert.equal(result, answered === 2 ? 'Passed' : 'Warning');
     assert.match(said, action);
-    if (unclear.length) assert.doesNotMatch(said, /Still open/);
+    if (unclear.length) assert.doesNotMatch(said, /Without a card/);
   }
 });
 
@@ -1963,6 +1963,25 @@ test('at the very end, a result answers a question if both steps point at the sa
   assert.deepEqual(await play([]), [2, '', 1], 'Gemini did not say what it tells, and no word fits');
   assert.deepEqual(await play([{ question: 'Q2', closest: 'S2.1', tells: 'A city went to court.', answers: true }]), [2, 'T2', 0]);
   assert.deepEqual(await play([{ question: 'Q2', closest: 'S2.0', tells: 'A city went to court.', answers: true }]), [2, '', 1], 'another sentence');
+});
+
+test('a question that was never searched for gets its search, and leads to the card its closest source becomes', async () => {
+  const items = [{ title: 'Northwind report', snippet: 'Northwind says that its own customers were not affected.', url: 'report' }, { title: 'Harbor city takes Northwind to court', url: 'court' }, { title: 'Northwind hires auditors', snippet: 'Northwind hired two auditors in October.', url: 'audit', found: 'Northwind regulators open investigation agents' }];
+  const questions = [{ ...locked[0], question: 'Were any customers of Contoso affected?' }, locked[1], { id: 'Q3', question: 'Have regulators stepped in at Northwind?', search: 'Northwind regulators open investigation agents' }];
+  const look = (question, closest) => ({ question, closest, tells: 'It says something close.', answers: true }), none = (question, answerFrom = 'none') => ({ question, answeredBy: 'none', answerFrom });
+  const checks = (id, words) => fine([id], { quote: words }), first = update('S1', { copy: 'Northwind says that its own customers were not affected.' });
+  const play = async (review, last) => {
+    const run = follow({ questions, tiny: news(items), automatic: true, answers: [{ cards: [first] }, plan({ checks: checks('T1', 'Northwind says'), ...review }), { cards: [update('S2', { heading: 'City sues', copy: 'Harbor city takes Northwind to court.' })] }, { missed: [], checks: checks('T2', 'Harbor city takes'), ...last }] });
+    const end = await run.start();
+    return [run.queries.slice(2), end.record.questions.map(({ answeredBy }) => answeredBy)];
+  };
+  const named = { answers: [none('Q1'), { question: 'Q2', answeredBy: 'T1', tells: 'It says so.' }, none('Q3', 'S2.0')], open: [look('Q3', 'S2.0')], unused: [{ source: 'S2', question: 'Q3' }] };
+  // The source S2 seems to answer Q3, and it is searched for all the same. At the end the review names only a sentence of another card for Q1 and Q3.
+  const ends = { answers: [none('Q1', 'S1.1'), none('Q3', 'S1.1')], open: [look('Q1', 'S1.1'), look('Q3', 'S1.1')] };
+  assert.deepEqual(await play(named, ends), [[questions[2].search], ['', 'T1', 'T2']]);
+  assert.deepEqual((await play(named, { ...ends, open: [look('Q1', 'T1'), look('Q3', 'T1')] }))[1], ['T1', 'T1', 'T1'], 'a card that the last review names comes first');
+  // A card that seems to answer it does not save the search either.
+  assert.deepEqual((await play({ answers: ['Q1', 'Q2', 'Q3'].map((question) => ({ question, answeredBy: 'T1', tells: 'It says so.' })), unused: [{ source: 'S2', question: 'none' }] }, { answers: [] }))[0], [questions[2].search]);
 });
 
 test('an answer has to be about what was asked, also if Gemini says otherwise', async () => {

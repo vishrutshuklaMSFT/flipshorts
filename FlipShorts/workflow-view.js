@@ -84,7 +84,7 @@ export function renderWorkflow(target, kind, result, highlight) {
       }
       add(item, 'span', ` · Source published: ${dateLabel(card.sourceDate)}${card.added ? card.added === 'search' ? ' · Found by an extra search' : ' · Added after the review' : ''}`, 'hint');
       const answers = (result.record?.questions ?? []).filter(({ answeredBy }) => answeredBy === card.id);
-      if (answers.length) add(item, 'p', `Answers: ${answers.map(({ question }) => question).join(' ')}`, 'card-answers').dir = 'auto';
+      if (answers.length) add(item, 'p', `About: ${answers.map(({ question }) => question).join(' ')}`, 'card-answers').dir = 'auto';
     }
     if (linked.length) {
       // These comments are not in this document, so they are linked rather than highlighted.
@@ -107,9 +107,9 @@ export function renderWorkflow(target, kind, result, highlight) {
 const descriptions = {
   catchup: {
     title: 'What happened next?',
-    help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for anything new about the story and for the first questions. Gemini writes a timeline from the dated results, and a separate review checks it and says which questions are answered.',
+    help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for anything new about the story and for the first questions. Gemini writes a timeline from the dated results, and a separate review checks it and says which card is closest to each question.',
     action: 'Search with TinyFish',
-    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Comments are not sent. TinyFish gets only searches and dates, when you select Search, and then the addresses of the results it should open. Parts of those pages go to Gemini. You can turn off reading pages in Settings. If questions are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
+    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Comments are not sent. TinyFish gets only searches and dates, when you select Search, and then the addresses of the results it should open. Parts of those pages go to Gemini. You can turn off reading pages in Settings. If questions were not searched yet or are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
   },
   comments: {
     title: 'What are readers saying?',
@@ -121,7 +121,7 @@ const descriptions = {
 
 const didNotFinish = ({ failedSearches }) => failedSearches ? ` ${failedSearches.length} ${failedSearches.length === 1 ? 'search' : 'searches'} did not finish: ${failedSearches.join('; ')}.` : '';
 const activityOrder = ['date', 'search', 'evidence', 'pages', 'write', 'review', 'gap', 'morepages', 'read', 'more', 'recheck'];
-const answeredText = (questions) => questions.length ? ` ${questions.filter(({ answeredBy }) => answeredBy !== 'unanswered').length} of ${questions.length} ${questions.length === 1 ? 'question' : 'questions'} answered.` : '';
+const answeredText = (questions) => questions.length ? ` ${questions.filter(({ answeredBy }) => answeredBy !== 'unanswered').length} of ${questions.length} ${questions.length === 1 ? 'question' : 'questions'} linked to a card.` : '';
 const pagesText = (count) => `${count} source ${count === 1 ? 'page' : 'pages'}`;
 const cardsText = (count) => `${count} ${count === 1 ? 'card' : 'cards'}`;
 
@@ -153,7 +153,7 @@ function activityText({ stage, data }) {
     case 'more-start': return 'Gemini · Writing cards for these sources only…';
     case 'more-done': return `FlipShorts · Added ${cardsText(data.retainedCards)}.`;
     case 'recheck-start': return data.cards ? 'Reviewer · Checking the new cards…' : 'Reviewer · Looking for what is still missing…';
-    case 'recheck-done': return `Reviewer · Checked ${cardsText(data.checked.length)}. ${data.stillUnanswered.length} ${data.stillUnanswered.length === 1 ? 'question' : 'questions'} still open.${data.importantWithoutCard?.some(({ card }) => card) ? ` Added ${cardsText(data.importantWithoutCard.filter(({ card }) => card).length)} for results that had none.` : ''}`;
+    case 'recheck-done': return `Reviewer · Checked ${cardsText(data.checked.length)}. ${data.stillUnanswered.length} ${data.stillUnanswered.length === 1 ? 'question' : 'questions'} without a card.${data.importantWithoutCard?.some(({ card }) => card) ? ` Added ${cardsText(data.importantWithoutCard.filter(({ card }) => card).length)} for results that had none.` : ''}`;
     case 'recheck-error': return `Reviewer · Did not finish checking the new cards. ${data.message}`;
     default: return '';
   }

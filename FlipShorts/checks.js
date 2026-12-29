@@ -12,7 +12,7 @@ const tests = {
   fresh: ['Every card tells something new', 'Gemini has to name the source sentence that tells what is new since the article. Code checks that the source has it, and that it does not put its news on an earlier day. Without one, the card goes.', 'proof'],
   claims: ['Every sentence is proven by the source', 'Gemini has to name the source sentence that proves each sentence of a card, and code checks that its source has that sentence. Something asked for, alleged or judged is not reported as done, and a denial is not left out.', 'proof'],
   story: ['Same story or related', 'Each card says which it is. “Same story” needs a sentence of the source that shows it, no card claims a link that its source does not make, and a related card names what the article is mainly about.', 'proof'],
-  questions: ['Important questions are answered', 'Every question written before the search has a card that answers it. Gemini has to name the sentence with the answer.', 'proof'],
+  questions: ['Important questions are linked to a card', 'Gemini links each question written before the search to the card that comes closest. Nothing checks whether that card answers it in full.', 'proof'],
   missed: ['No important result was left out', 'After the last round, no result without a card reports a major development or answers an open question.', 'gemini'],
   earlier: ['Source is not about an earlier event', 'A source that names a date on or before the article’s is checked for what it is really about.', 'both']
 };
@@ -153,11 +153,11 @@ export function testResults(record, cards = []) {
     const unclear = list.filter((item) => !item.answeredBy && item.unclear);
     const late = answered.filter(({ late: added }) => added).length;
     const cardIds = answered.map(({ answeredBy }) => answeredBy);
-    const counted = `${answered.length} of ${plural(list.length, 'question')} answered${late ? `, ${late} of them by cards added after the review` : ''}.`;
+    const counted = `Gemini linked ${answered.length} of ${plural(list.length, 'question')} to a card${late ? `, ${late} of them after the extra round` : ''}.`;
     if (!open.length && !unclear.length && locked) return row('questions', 'Passed', counted, cardIds);
-    return row('questions', 'Warning', sentence(counted, unclear.length && `Gemini gave ${plural(record.unmatched.length, 'answer')} that fit no question, so it is not clear whether this is answered: ${quoted(unclear)}`, open.length && `Still open: ${quoted(open)}`,
+    return row('questions', 'Warning', sentence(counted, unclear.length && `Gemini gave ${plural(record.unmatched.length, 'answer')} that fit no question, so it is not clear whether a card is about this: ${quoted(unclear)}`, open.length && `Without a card: ${quoted(open)}`,
       open.length && { waiting: 'Waiting for you before searching again.', skipped: 'You skipped the extra searches.', canceled: 'The extra searches were canceled.',
-        failed: 'The extra searches did not finish.', unchecked: 'Gemini did not finish checking the new cards.', ran: 'The extra searches did not answer it.' }[gap],
+        failed: 'The extra searches did not finish.', unchecked: 'Gemini did not finish checking the new cards.', ran: 'The extra searches did not change that.' }[gap],
       !locked && 'No questions were written before the search, so Gemini chose these when it already knew the cards.'), cardIds);
   }
 
@@ -200,7 +200,7 @@ export function searchHistory({ general, questions, review }, cards = []) {
   const whole = general ? [{ question: 'Anything new about this story', result: 'Searched for every article', searches: [`Searched: “${general.search}”${general.failed ? ' (did not finish)' : ''}`] }] : [];
   return [...whole, ...questions.map(({ question, answeredBy, unclear, tried }) => {
     const card = cards.findIndex(({ id }) => id === answeredBy) + 1, fromReview = cards[card - 1]?.added === 'review';
-    const result = card ? `Answered by card ${card}${fromReview ? ', from a result that was already found' : ''}` : review !== 'done' ? 'Not checked' : unclear ? 'Not clear if a card answers this' : 'Nothing found';
+    const result = card ? `See card ${card}${fromReview ? ', from a result that was already found' : ''}` : review !== 'done' ? 'Not checked' : unclear ? 'Not clear if a card is about this' : 'Nothing found';
     return { question, result, searches: tried.map(({ search, failed }, i) => `${tried.length > 1 ? i ? 'Then: ' : 'First: ' : 'Searched: '}“${search}”${failed ? ' (did not finish)' : ''}`) };
   })];
 }

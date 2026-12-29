@@ -513,10 +513,13 @@ export function compareAgain({ open, answers: first }, state, late = false) {
     const [{ closest, tells, answers: yes }] = mine, entry = { question: question.question, closest, tells: typeof tells === 'string' ? tells.slice(0, 200).toWellFormed() : '', answers: yes === true };
     record.comparedAgain.push(entry);
     if (yes !== true || saysNothing(tells)) continue;
+    // In the last review, “none” for a question stands against one sentence of a card's source. A card that it names here still counts.
+    const none = late && named.length > 0 && named.every(({ answeredBy }) => !idOf(answeredBy));
     const earlier = state.cards.find(({ id }) => id === current(typeof closest === 'string' ? closest.trim() : '', record));
     const source = usable(state.sources).find((item) => sentenceById(item, closest));
     const card = earlier ?? (source && state.cards.find(({ id, sourceId }) => sourceId === source.id || record.merged.some((item) => item.into === id && item.sourceId === source.id)));
-    if (card && holds(state, card.id)) {
+    if (card && none && !earlier) entry.refused = 'the last review says that no card answers it';
+    else if (card && holds(state, card.id)) {
       const text = earlier ? card.copy || card.heading : sentenceById(source, closest).text;
       if (answers(tells, question.question, `${text} ${card.heading} ${card.copy}`, state)) Object.assign(question, { answeredBy: card.id, answerFrom: text, again: true, ...(late ? { late } : {}) });
       else entry.refused = noWord;
@@ -526,6 +529,17 @@ export function compareAgain({ open, answers: first }, state, late = false) {
     }
   }
   return found;
+}
+
+// A source without a card that the first review named as closest to a question can get one later. Then the question leads to that card, unless the
+// last review named a closer one. A source about the same event as a card is linked from it, and counts as that card.
+function linkNear({ near = {}, cards, record }) {
+  for (const question of record.questions) {
+    const source = near[question.id];
+    if (question.answeredBy || !source) continue;
+    const card = cards.find(({ id, sourceId }) => sourceId === source || record.merged.some((item) => item.into === id && item.sourceId === source) || record.missed.some((item) => item.sameAs === id && item.sourceId === source));
+    if (card && holds({ cards, record }, card.id)) Object.assign(question, { answeredBy: card.id, answerFrom: card.copy || card.heading, near: true, late: true });
+  }
 }
 
 // What the reviewer adds to the plan: a few more questions, sources that were found but not used, and searches for what is still open.
@@ -549,17 +563,21 @@ export function applyPlan(answer, state, better, { article, secrets = [] }) {
   }
   const used = new Set([...state.cards.map(({ sourceId }) => sourceId), ...state.dropped]);
   state.unused = [];
+  state.near = {};
   for (const item of list(answer.unused)) {
     const source = usable(state.sources).find(({ id }) => id === item?.source);
+    if (source && record.questions.some(({ id }) => id === item.question)) state.near[item.question] ??= source.id;
     if (!source || used.has(source.id) || state.unused.length >= maxUnused) continue;
     used.add(source.id);
     state.unused.push({ source: source.id, question: record.questions.find(({ id, answeredBy }) => id === item.question && !answeredBy)?.id ?? '' });
   }
-  // A question that an unused source answers needs no search. One that was never searched for goes before one that already was.
+  // What was never searched for goes first, also if a card or an unused source seems to answer it. A question that was searched for needs another
+  // search only if nothing answers it.
   const searched = ({ search }) => state.searches.some((other) => fold(other) === fold(search ?? ''));
   const covers = (search) => state.cards.find((card) => onlyFinds(search, `${card.heading} ${card.copy} ${state.sources.find(({ id }) => id === card.sourceId).title}`, state.about));
-  for (const question of [...record.questions.filter((item) => !searched(item)), ...record.questions.filter(searched)]) {
-    if (question.answeredBy || question.unclear || state.unused.some((item) => item.question === question.id)) continue;
+  const settled = (question) => Boolean(question.answeredBy || question.unclear || state.unused.some((item) => item.question === question.id));
+  const never = record.questions.filter((item) => !searched(item));
+  for (const question of [...never.filter((item) => !settled(item)), ...never.filter(settled), ...record.questions.filter((item) => searched(item) && !settled(item))]) {
     const earlier = [...state.searches, ...offered.map(({ search }) => search)];
     // What the reader typed comes first, and only has to be new. It was checked for safety when the run started.
     for (const wanted of question.typed ? [question.search, better[question.id]] : [better[question.id], question.search]) {
@@ -869,16 +887,21 @@ async function addCards(state, options) {
       // If both steps point at the same sentence, the second one also said what it tells about the question.
       const missed = list(answer.missed).map((item) => ({ ...item, tells: undefined, ...found.find(({ source, newsFrom }) => source === item?.source && newsFrom === item.newsFrom) }));
       const left = addMissed([...missed, ...found.filter(({ source }) => !named.some((item) => item.source === source)).map((item) => ({ ...item, titleSaysIt: false, isNew: true, sameEvent: 'none', storyFrom: 'none' }))], state);
+      linkNear(state);
       Object.assign(record, { gap: extra.gap, last: 'done' });
       run.trace('plugin', 'FlipShorts', 'Review of the new cards', { checked: extra.written.filter((id) => record.checked.includes(id)), proof, cardsSettled: record.settled.filter((item) => !settled.has(item)),
         ...(record.merged.length > merged ? { mergedEvents: record.merged.slice(merged) } : {}), ...(record.missed.length ? { importantWithoutCard: record.missed } : {}), ...(left.length ? { resultsWithoutCard: left } : {}), ...comparedIn(record, before),
         ...(record.unmatched.length ? { answersThatFitNoQuestion: record.unmatched } : {}), stillUnanswered: record.questions.filter(({ answeredBy, unclear }) => !answeredBy && !unclear).map(({ question }) => question) }, { stage: 'recheck-done' });
-    } else if (extra.wrote) record.last = 'done';
+    } else if (extra.wrote) {
+      linkNear(state);
+      record.last = 'done';
+    }
   } catch (error) {
     if (run.outer.aborted) throw canceled();
     const message = reasonOf(error, run), late = extra.wrote === true;
     if (!late && record.gap !== 'skipped') record.gap = 'failed';
     settleByCode(byId(state.cards, extra.written), state);
+    linkNear(state);
     run.trace('error', 'FlipShorts', late ? 'Last review · Not finished' : 'New cards · Not finished', { message }, { stage: late ? 'recheck-error' : 'more-error' });
     return { ...outcome(state, late ? ` ${extra.written.length ? 'The review of the new cards' : 'The last check'} could not finish. ${message}` : `${extra.note} No more cards could be added. ${message}`),
       ...(canContinue(error, run) ? { again: true } : {}) };

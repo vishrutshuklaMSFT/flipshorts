@@ -1546,9 +1546,9 @@ try {
     await first.click('#catchup-start');
     await status('/^1 update from 4 dated sources\\.$/', 'run without a gap ends');
     const marks = () => first.read(`[...document.querySelectorAll('.question-mark')].map(n=>n.textContent)`);
-    assert.deepEqual(await marks(), ['Answered by card 1', 'Answered by card 1', 'Answered by card 1']);
+    assert.deepEqual(await marks(), ['See card 1', 'See card 1', 'See card 1']);
     const title = () => first.text('#questions-title');
-    assert.deepEqual([await title(), await first.read(`document.querySelector('#questions-body').hidden`), await first.read(`document.querySelector('.questions-toggle').ariaExpanded`)], ['Questions · 3 of 3 answered', true, 'false'], 'one line when the run is done');
+    assert.deepEqual([await title(), await first.read(`document.querySelector('#questions-body').hidden`), await first.read(`document.querySelector('.questions-toggle').ariaExpanded`)], ['Questions', true, 'false'], 'one line when the run is done');
     assert.deepEqual(await first.read(`(() => { const top=(sel)=>document.querySelector(sel).getBoundingClientRect().top;
       return [top('#catchup-original-date')<top('#catchup-status'),top('#catchup-status')<top('#catchup-questions'),Math.abs(top('#catchup-start')-top('.questions-toggle'))<20,top('#catchup-questions')<top('.workflow-card'),top('.workflow-card')<top('.workflow-more'),document.querySelector('.workflow-more').open]; })()`),
       [true, true, true, true, true, false], 'result, questions with Run again, timeline, and the rest folded at the end');
@@ -1556,7 +1556,7 @@ try {
     assert.equal(await first.read(`/Searched: |First: |Then: /.test(document.querySelector('#catchup-panel').textContent)`), false, 'what was searched is in Debug, not here');
     await first.click('.question-mark button');
     assert.equal(await first.read('document.activeElement.textContent'), 'Costs published', 'a mark leads to its card');
-    assert.match(await first.text('.card-answers'), /^Answers: What will the reading room cost\? Did the depot pass/);
+    assert.match(await first.text('.card-answers'), /^About: What will the reading room cost\? Did the depot pass/);
     assert.deepEqual(await first.read(`[...document.querySelectorAll('.workflow-steps li')].map(n=>n.dataset.step)`), ['date', 'search', 'evidence', 'pages', 'write', 'review']);
     assert.deepEqual([await boxed(), await saved()], [false, 0]);
     assert.deepEqual([await evaluate(service, 'opened.map(n=>n.length)'), await first.text('.workflow-steps [data-step=pages]')], [[1], 'TinyFish · Read 1 source page.'], 'only the result Gemini chose is opened');
@@ -1589,7 +1589,7 @@ try {
     assert.deepEqual(await sent(), [...asked, 'reading room evening opening hours']);
     assert.deepEqual(await first.read('spoken'), ['FlipShorts sends this search to TinyFish in 7 seconds. Pause, edit or skip to stop that.'], 'announced once, not every second');
     assert.deepEqual(await first.read(`[...document.querySelectorAll('#catchup-panel .workflow-card h2')].map(n=>n.textContent)`), ['Costs published', 'Evening hours set']);
-    assert.deepEqual(await marks(), ['Answered by card 1', 'Answered by card 1', 'Answered by card 2', 'Nothing found yet · Added by the review']);
+    assert.deepEqual(await marks(), ['See card 1', 'See card 1', 'See card 2', 'Nothing found yet · Added by the review']);
     assert.deepEqual([await boxed(), await saved()], [false, 0]);
     await first.click('#debug-toggle');
     assert.deepEqual(await first.read(`[document.querySelector('#workflow-debug section > :first-child').className,...[...document.querySelectorAll('.tests li')].map(n=>n.dataset.test+' '+n.querySelector('.test-badge').textContent.slice(2))]`),
@@ -1638,7 +1638,7 @@ try {
     await first.click('.approval-actions button:nth-child(3)');
     await status('/^2 updates from 4 dated sources\\. You skipped|^2 updates from 4 dated sources\\.$/', 'skipping still uses it');
     assert.deepEqual([(await sent()).length, await saved()], [3, 0]);
-    assert.match(await first.read(`document.querySelector('[data-test="questions"]').textContent`), /Still open.*You skipped the extra searches/);
+    assert.match(await first.read(`document.querySelector('[data-test="questions"]').textContent`), /Without a card.*You skipped the extra searches/);
     await evaluate(service, 'unused=false');
 
     // Skipping and closing both keep the first card and send nothing more.
@@ -1675,7 +1675,7 @@ try {
     await sleep(300);
     const moved = await first.read(lastCard) - spot;
     assert(Math.abs(moved) <= 2, `the card stays where it was, although the block above it closed: ${moved}`);
-    assert.deepEqual([await first.read(`document.querySelector('.approval-slim').hidden`), await first.read(`document.querySelector('#questions-body').hidden`), await title()], [true, true, 'Questions · 3 of 4 answered']);
+    assert.deepEqual([await first.read(`document.querySelector('.approval-slim').hidden`), await first.read(`document.querySelector('#questions-body').hidden`), await title()], [true, true, 'Questions']);
 
     // Its button leads back to the questions and pauses for the keyboard. A reader who types keeps the block open.
     await first.click('#catchup-start');
@@ -1693,7 +1693,7 @@ try {
     await status('/^2 updates from 6 dated sources\\.$/', 'done while typing');
     assert.deepEqual(await first.read(`[document.querySelector('#questions-body').hidden,document.activeElement.id]`), [false, 'catchup-search-1']);
     await first.click('#debug-toggle');
-    assert.match(await first.text('.search-history'), /Who objected to the plan\?Answered by card 2Searched: “reading room evening opening hours”/);
+    assert.match(await first.text('.search-history'), /Who objected to the plan\?See card 2Searched: “reading room evening opening hours”/);
     await first.click('#debug-toggle');
     await cdp('Emulation.clearDeviceMetricsOverride', {}, first.page);
 

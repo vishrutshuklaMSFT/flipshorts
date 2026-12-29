@@ -3,7 +3,7 @@ flowchart TD
   review["Gemini, first review: proof for each card,<br/>answers, unused sources, likely pairs,<br/>then the open questions once more"] --> settle["FlipShorts settles every doubt:<br/>corrects, quotes, merges or removes"]
   settle -- "nothing more to do" --> done["Finished timeline"]
   settle -- "only a found source<br/>needs a card" --> pages["TinyFish opens pages<br/>not opened yet"]
-  settle -- "a question is open<br/>and has a new search" --> wait["You have 7 seconds:<br/>edit, pause or skip"]
+  settle -- "a question was not searched<br/>yet, or is still open" --> wait["You have 7 seconds:<br/>edit, pause or skip"]
   wait -- "do nothing, or<br/>Search now" --> search["TinyFish: up to<br/>3 extra searches"]
   wait -- "Skip" --> old["Nothing more goes to TinyFish.<br/>Found sources can still be used."]
   search --> pages

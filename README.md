@@ -67,7 +67,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Settings
 
-*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.11.*
+*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.12, but for one sentence.*
 
 <img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel: the TinyFish key, the switch Run extra searches without asking, which is off, and the switch Read source pages, which is on">
 
@@ -101,7 +101,7 @@ If something else fails, the message says what to do next. This one is from a te
 | Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
 | **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already sent them. Then a small second request with the title, date, theme, names and main facts, to get the questions. | Nothing |
 | Select **Search with TinyFish** | Title, theme, questions, searches, dates, the titles and snippets TinyFish found, parts of the source pages, and a short list of facts the article already covers | Your searches and the date range, then the web addresses of the results to open |
-| **Do nothing for 7 seconds** when questions are still open, or select **Search now** | The same, plus the new searches, results and parts of their pages | **The extra searches**, up to 3, and the date range, then the addresses of the new results to open |
+| **Do nothing for 7 seconds** when questions were not searched yet or are still open, or select **Search now** | The same, plus the new searches, results and parts of their pages | **The extra searches**, up to 3, and the date range, then the addresses of the new results to open |
 | Select **Skip** while they wait | Nothing more, unless a result that was already found gets a card | Nothing more |
 | Close the reader while they wait | Nothing more | Nothing more |
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |

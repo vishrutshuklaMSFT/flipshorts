@@ -47,7 +47,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   origin.setAttribute('role', 'status');
   const firstTitle = add(body, 'p', 'Searched first', 'question-group');
   const first = add(body, 'ol', '', 'search-list');
-  const laterTitle = add(body, 'p', 'Searched only if still open', 'question-group');
+  const laterTitle = add(body, 'p', 'Searched after the first cards', 'question-group');
   const later = add(body, 'ol', '', 'search-list later-list');
   firstTitle.id = 'questions-first';
   laterTitle.id = 'questions-later';
@@ -200,17 +200,15 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       line.className = 'question-mark';
       row.querySelector('label, .question-text').after(line);
       if (state === 'answered') {
-        const link = button(line, `Answered by card ${mark.card}`, () => jump(mark.answeredBy));
-        link.setAttribute('aria-label', `Answered by card ${mark.card}. Go to the card.`);
+        button(line, `See card ${mark.card}`, () => jump(mark.answeredBy));
       } else {
-        line.textContent = { asked: 'Nothing found yet. Searched next:', searching: checking ? 'Checking the results…' : 'Searching…', later: 'Searched only if still open',
-          open: 'Nothing found yet', unclear: 'Not clear if a card answers this', unchecked: 'Not checked' }[state];
+        line.textContent = { asked: `${mark?.card ? `See card ${mark.card}` : 'Nothing found yet'}. Searched next:`, searching: checking ? 'Checking the results…' : 'Searching…', later: 'Searched after the first cards',
+          open: 'Nothing found yet', unclear: 'Not clear if a card is about this', unchecked: 'Not checked' }[state];
       }
       if (mark?.added) line.append(' · Added by the review');
     }
-    const answered = marks.filter(({ card }) => card).length, unclear = marks.filter((mark) => !mark.card && mark.unclear).length;
     const summary = phase === 'before' ? '' : phase === 'running' && !reviewed ? checking ? 'Checking…' : 'Searching…'
-      : !reviewed ? 'Not checked' : !total ? 'None written' : [answered && `${answered} of ${total} answered${phase === 'done' ? '' : ' so far'}`, unclear && `${unclear} unclear`].filter(Boolean).join(', ');
+      : !reviewed ? 'Not checked' : !total ? 'None written' : '';
     const text = `Questions${summary ? ` · ${summary}` : ''}`;
     box.dataset.phase = phase;
     toggle.textContent = text;
