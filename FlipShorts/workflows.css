@@ -127,7 +127,7 @@
 @keyframes search-loading { to { background-position: 0 0; } }
 @media (forced-colors: active) { .search-loading span { border: 1px dashed CanvasText; } }
 .workflow-jumps { margin: 12px 0; }
-.workflow-jumps button { padding: 3px 8px; min-height: 30px; border-radius: 20px; font-size: .75rem; }
+.workflow-jumps button { max-width: 100%; padding: 3px 8px; min-height: 30px; border-radius: 20px; font-size: .75rem; overflow-wrap: anywhere; }
 .workflow-timeline, .workflow-cards { list-style: none; padding: 0; margin: 10px 0 0; }
 .workflow-timeline { position: relative; margin-inline-start: 10px; padding-inline-start: 22px; }
 .workflow-timeline::before {

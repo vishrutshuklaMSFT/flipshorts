@@ -101,7 +101,7 @@ export function repeatsSource(text, source) {
   return words.some((_, i) => i + 8 <= words.length && evidence.some((part) => part.includes(` ${words.slice(i, i + 8).join(' ')} `)));
 }
 
-const shorten = (text, limit) => {
+export const shorten = (text, limit) => {
   if (text.length <= limit) return text;
   const cut = text.slice(0, limit - 1);
   return `${(unspaced.test(cut) ? cut.replace(/[\ud800-\udbff]$/, '') : cut.slice(0, Math.max(0, cut.lastIndexOf(' ')))).replace(/[\s,;:–—-]+$/, '')}…`;

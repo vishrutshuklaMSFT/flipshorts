@@ -7,8 +7,8 @@ import { boundedJson } from './tinysearch.js';
 export const plain = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit &&
   value.isWellFormed() && !invalidCardText.test(value);
 export const failure = (message) => new SummaryError(message);
-// Gemini answered, but not with something FlipShorts can use. It is not asked again by itself, only if the reader wants to.
-export const unusable = (message) => Object.assign(failure(message), { again: true, unusable: true });
+// Gemini answered, but not with something FlipShorts can use. `problems` tell Gemini what was wrong.
+export const unusable = (message, problems = ['It was not in the form that was asked for.']) => Object.assign(failure(message), { again: true, unusable: true, problems });
 export const canceled = () => new CanceledError('Workflow canceled.');
 // Nothing broke, but there is nothing to show.
 export const nothing = (message) => ({ message, kind: 'notice' });
@@ -188,8 +188,31 @@ function timelineDraft(text, secrets, finished) {
   return draft;
 }
 
+// Asks for one step. An answer that can't be used is asked for once more, and Gemini hears what was wrong with it, because the same
+// request tends to bring the same mistake. `memory.wrong` keeps that for Try again, until this step has an answer that can be used.
+export async function askTwice(memory, step, trace, ask) {
+  for (let second = false; ; second = true) {
+    try {
+      const answer = await ask(memory.wrong?.step === step ? memory.wrong.problems : undefined);
+      delete memory.wrong;
+      return answer;
+    } catch (error) {
+      if (!error.unusable) throw error;
+      const { problems } = error;
+      memory.wrong = { step, problems };
+      trace('error', 'Gemini', `${step} · Answer not usable`, { reason: 'unusable', problems, next: second ? 'The run stops here.' : 'Gemini is asked once more and told this.' }, second ? {} : { stage: 'retry' });
+      if (second) throw error;
+      trace('model', 'Gemini', `${step} · Asking once more`, { request: 'The same request, with what was wrong.' }, { stage: 'retry-start' });
+    }
+  }
+}
+// The note goes to Gemini with the last message, and never into the history. It holds only FlipShorts' own words and numbers.
+const withNote = (contents, wrong) => contents.with(-1, { ...contents.at(-1), parts: [...contents.at(-1).parts,
+  { text: JSON.stringify({ task: 'Your last answer to this step could not be used. Give a new, complete answer without these problems.', problems: wrong }) }] });
+
 // One call to Gemini. A temporary failure is shown and the same call repeated, twice at most. Nothing before it runs again.
-export async function turn({ wait = (ms) => sleep(ms, options.signal), ...options }) {
+export async function turn({ wait = (ms) => sleep(ms, options.signal), wrong, ...options }) {
+  if (wrong) options.contents = withNote(options.contents, wrong);
   const { signal, trace, name = `Model turn ${options.number}` } = options;
   for (let attempt = 1; ; attempt++) {
     const seen = { attempt, output: false };
@@ -305,7 +328,8 @@ async function oneAttempt({ model, key, signal, fetcher, contents, instructions,
     showSummary();
     trace('error', 'Gemini', `${label} · ${blockedFinish.has(terminal) ? 'Blocked' : 'Incomplete response'}`, { finishReason: recognizedFinish(terminal), elapsedMs: performance.now() - start });
     if (blockedFinish.has(terminal)) throw problem(blockedAnswer, blockedAdvice, {});
-    throw problem('Gemini did not finish this response.', ' Try again or switch Gemini models in Settings.', { again: true, unusable: true });
+    throw problem('Gemini did not finish this response.', ' Try again.', { again: true, unusable: true,
+      problems: [terminal === 'MAX_TOKENS' ? 'It was cut off at the output limit. Write a shorter answer.' : `It ended early (${recognizedFinish(terminal)}).`] });
   }
   if (schema) showDraft(true);
   showSummary();
@@ -322,17 +346,20 @@ export const nextTurn = (contents) => contents.filter(({ role }) => role === 'mo
 
 // Runs the tools Gemini asks for, one turn after another. Every turn carries the whole history. `done` tools finished before a
 // failure, so they are skipped. A call and its result join the history together, which keeps it whole if anything fails between them.
-export async function runTools({ tools, done = 0, finished = () => {}, next, contents, trace, secrets, signal, validId, badIds }) {
+export async function runTools({ tools, done = 0, finished = () => {}, next, contents, memory, trace, secrets, signal, validId, badIds }) {
   for (const tool of tools.slice(done)) {
-    const { content } = await next([tool]);
-    signal.throwIfAborted();
-    const calls = content.parts.filter((part) => part.functionCall).map((part) => part.functionCall);
-    const call = calls[0];
-    if (calls.length !== 1 || call.name !== tool.name || schemaProblem(call.args ?? {}, tool.parameters ?? object({})) ||
-        (call.id !== undefined && (typeof call.id !== 'string' || call.id.length > 200))) {
-      throw unusable('Gemini requested an unexpected workflow action. Try again or switch Gemini models in Settings.');
-    }
-    if (call.args?.ids?.some((id) => !validId.test(id))) throw unusable(badIds);
+    const { content, call } = await askTwice(memory, `Model turn ${nextTurn(contents)}`, trace, async (wrong) => {
+      const { content } = await next([tool], wrong);
+      signal.throwIfAborted();
+      const calls = content.parts.filter((part) => part.functionCall).map((part) => part.functionCall);
+      const call = calls[0];
+      const problem = calls.length !== 1 ? `Call ${tool.name} exactly once.` : call.name !== tool.name ? `Call only ${tool.name}.` : schemaProblem(call.args ?? {}, tool.parameters ?? object({}));
+      if (problem || (call.id !== undefined && (typeof call.id !== 'string' || call.id.length > 200))) {
+        throw unusable('Gemini requested an unexpected workflow action. Try again.', [problem || `Call only ${tool.name}.`]);
+      }
+      if (call.args?.ids?.some((id) => !validId.test(id))) throw unusable(badIds, ['Give only IDs that the last tool result lists, exactly as they are written there.']);
+      return { content, call };
+    });
     const args = call.args ?? {};
     const actor = tool.actor ?? 'FlipShorts';
     const stage = (action) => ({ stage: tool.phase ? `${tool.phase}-${action}` : undefined });

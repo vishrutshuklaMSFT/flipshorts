@@ -159,7 +159,7 @@ function activityText({ stage, data }) {
   }
 }
 
-const retryText = ({ reason, retryInSeconds, attempt, of }) => `${{ network_or_interruption: 'The connection to Gemini was lost.', interrupted: 'Gemini stopped in the middle of its answer.' }[reason] ?? 'Gemini is busy.'} Trying again in ${
+const retryText = ({ reason, retryInSeconds, attempt, of }) => reason === 'unusable' ? 'Gemini’s answer could not be used. Asking once more and saying what was wrong…' : `${{ network_or_interruption: 'The connection to Gemini was lost.', interrupted: 'Gemini stopped in the middle of its answer.' }[reason] ?? 'Gemini is busy.'} Trying again in ${
   retryInSeconds} ${retryInSeconds === 1 ? 'second' : 'seconds'}, attempt ${attempt + 1} of ${of}.`;
 const tabNames = { shorts: 'Shorts please!', catchup: 'Catch me up since...', comments: 'Kya bolti public?' };
 

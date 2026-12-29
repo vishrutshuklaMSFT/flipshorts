@@ -7,6 +7,7 @@ import { streamSummary } from './FlipShorts/gemini.js';
 import { formatJsonSource } from './FlipShorts/json-display.js';
 import { recordCadence } from './FlipShorts/card-replay.js';
 import { detectArticleLanguage } from './FlipShorts/article-language.js';
+import { fitCard } from './FlipShorts/card-fit.js';
 import { earlierDate, newRecord, readableDate, testResults } from './FlipShorts/checks.js';
 import { approvedSearches, continueFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
 import { timeLimit } from './FlipShorts/model-turn.js';
@@ -457,7 +458,7 @@ test('workflow does not dispatch an unapproved provider-directed function or log
     readComments: () => ({ comments: [{ id: 'C1', text: 'Comment A' }, { id: 'C2', text: 'Comment B' }] }),
     fetcher: async () => { count++; return new Response(`data: ${JSON.stringify(data)}\n\n`); }
   }), /unexpected workflow action/);
-  assert.equal(count, 1);
+  assert.equal(count, 2, 'asked once more, and never a third time');
   assert.doesNotMatch(JSON.stringify(trace), /OPAQUE_MUST_NOT_LEAK|dummy-gemini/);
   assert.equal(trace.some((item) => item.label.startsWith('Tool call')), false);
 });
@@ -1447,19 +1448,32 @@ test('Try again goes on from any failed call with the whole history, and repeats
   }
 });
 
-test('an unusable answer is not repeated by itself, but Try again asks again without it in the history', async () => {
+// What FlipShorts tells Gemini about its last answer, and the request without it.
+const told = (body) => {
+  const request = JSON.parse(body), parts = request.contents.at(-1).parts, note = parts.at(-1).text?.startsWith('{"task":"Your last answer') ? JSON.parse(parts.pop().text) : undefined;
+  return { problems: note?.problems, body: JSON.stringify(request) };
+};
+
+test('an unusable answer is asked for once more with what was wrong, and Try again says it too', async () => {
   const calm = follow(fullRun()), wanted = await calm.start();
   const unknown = () => say([{ functionCall: { name: 'unsupported', args: {} } }]), cut = () => say([{ text: '{"cards":[' }], 'MAX_TOKENS'), broken = () => say([{ text: 'not JSON' }]), empty = () => say([{ text: '{}' }]);
   for (let call = 1; call <= 8; call++) for (const answer of [unknown, cut, broken, empty]) {
+    const once = follow({ ...fullRun(), fail: (number) => number === call ? answer() : undefined });
+    assert.deepEqual(await once.start(), wanted, `call ${call}`);
+    assert.deepEqual([once.sent.map((body) => told(body).body), once.queries, once.waits.length], [calm.sent.toSpliced(call, 0, calm.sent[call - 1]), calm.queries, 0], 'the same request and nothing else again');
+    assert.deepEqual(once.sent.flatMap((body, i) => told(body).problems ? [i] : []), [call], 'only the second try says what was wrong, and the history never does');
+    assert.match(told(once.sent[call]).problems[0], answer === cut ? /output limit/ : answer === unknown ? /^Call only|^Call .* once|Do not call a tool/ : /./);
+    assert.deepEqual([steps(once, 'retry').length, steps(once, 'retry')[0].data.reason, steps(once, 'retry-start').length], [1, 'unusable', 1]);
     let bad = true;
-    const run = follow({ ...fullRun(), fail: (number) => bad && number === call ? answer() : undefined });
+    const run = follow({ ...fullRun(), fail: (number) => bad && number >= call ? answer() : undefined });
     const { state } = await run.start().catch((error) => error);
-    assert.deepEqual([run.sent.length, run.waits.length], [call, 0]);
+    assert.deepEqual([run.sent.length, run.waits.length], [call + 1, 0]);
     if (call <= 5) assert.equal(testResults(state.record, state.cards).some(({ id, result }) => ['claims', 'story', 'questions'].includes(id) && result === 'Passed'), false);
     bad = false;
     run.sent.length = 0;
     assert.deepEqual(await run.again(state), wanted, `call ${call}`);
-    assert.deepEqual([run.sent, run.queries], [calm.sent.slice(call - 1), calm.queries], `call ${call}`);
+    assert.deepEqual([run.sent.map((body) => told(body).body), run.queries], [calm.sent.slice(call - 1), calm.queries], `call ${call}`);
+    assert.deepEqual(run.sent.map((body) => Boolean(told(body).problems)), run.sent.map((_, i) => i === 0));
   }
 });
 
@@ -1475,10 +1489,10 @@ test('other failures are not repeated by themselves, and some cannot go on', asy
     [() => { throw new DOMException('late', 'TimeoutError'); }, /did not respond in time/, true], [() => new Response(null, { status: 503, headers: { 'Retry-After': '40' } }), /HTTP 503\)\. Google says to wait at least 40 seconds/, true],
     [invalidKey, /rejected this API key/, true], [() => new Response(null, { status: 401 }), /HTTP 401/, true], [() => new Response(null, { status: 403 }), /denied access/, true], [() => new Response(null, { status: 501 }), /HTTP 501/], [() => new Response(null, { status: 404 }), /unavailable/],
     [blocked, /^Gemini blocked this response/], [() => say([{ text: '{"cards":[' }], 'SAFETY'), /^Gemini blocked this response/], [() => say([{ text: 'not JSON' }]), /unreadable timeline/, true], [() => say([{ text: '{}' }]), /could not verify/, true]]) {
-    const run = follow({ answers: [], fail: (number) => number === 4 ? failure() : undefined });
+    const run = follow({ answers: [], fail: (number) => number >= 4 ? failure() : undefined });
     const error = await run.start().then(() => assert.fail('should stop'), (caught) => caught);
     assert.match(error.message, message);
-    assert.deepEqual([run.sent.length, run.waits.length, Boolean(error.state)], [4, 0, again === true], String(message));
+    assert.deepEqual([run.sent.length, run.waits.length, Boolean(error.state)], [/timeline|verify/.test(message) ? 5 : 4, 0, again === true], String(message));
   }
   const asked = follow({ answers: [{ cards: [update('S1')] }, plan()], fail: (number) => number === 4 ? new Response(null, { status: 503, headers: { 'Retry-After': '9' } }) : undefined });
   await asked.start();
@@ -1527,12 +1541,93 @@ test('the comments loop repeats and resumes a failed call without reading the pa
     run.sent.length = 0;
     assert.deepEqual([await run.again(state), run.sent, run.reads], [wanted, calm.sent.slice(call - 1), 1]);
     let bad = true;
-    const odd = play((number) => bad && number === call && say([{ text: '{"cards":1}' }]));
+    const odd = play((number) => bad && number >= call && say([{ text: '{"cards":1}' }]));
     const stopped = await odd.start().then(() => assert.fail('should stop'), (error) => error);
     bad = false;
-    assert.equal(odd.sent.splice(0).length, call, 'an unusable answer is not repeated by itself');
-    assert.deepEqual([await odd.again(stopped.state), odd.sent, odd.reads], [wanted, calm.sent.slice(call - 1), 1]);
+    assert.equal(odd.sent.splice(0).length, call + 1, 'an unusable answer is asked for once more');
+    assert.deepEqual([await odd.again(stopped.state), odd.sent.map((body) => told(body).body), odd.reads], [wanted, calm.sent.slice(call - 1), 1]);
+    assert.equal(odd.sent.filter((body) => told(body).problems).length, 1);
   }
+});
+
+// Whole sentences, cut to an exact length.
+const ofLength = (length, tail = '') => `${'A reader wrote that the town should reopen the old bridge soon. '.repeat(16).slice(0, length - tail.length - 1)}.${tail}`;
+
+test('a text over the limit is kept, or shortened where nothing important goes', () => {
+  const card = { heading: 'A view', copy: 'One reader says so.', keyword: 'View' };
+  const fit = (more) => fitCard({ ...card, ...more });
+  assert.deepEqual(fit({}), { fitted: card, changes: [] });
+  for (const length of [368, 428, 622, 700]) assert.deepEqual([fit({ copy: ofLength(length) }).fitted.copy, fit({ copy: ofLength(length) }).changes], [ofLength(length), [`copy: ${length} characters, asked for 350. Kept.`]]);
+  const plainTail = 'The town plans a second test of the bridge in the spring. '.repeat(14).trim();
+  const cut = fit({ copy: plainTail });
+  assert.equal(cut.fitted.copy, 'The town plans a second test of the bridge in the spring. '.repeat(12).trim());
+  assert.match(cut.changes[0], /811 characters.*Shortened to 695 at the end of a sentence/);
+  for (const tail of [' The mayor denies this.', ' The paper cites unnamed officials.', ' Others disagree.', ' However, nothing was signed.']) {
+    const copy = `${plainTail}${tail}`;
+    assert.equal(fit({ copy }).fitted.copy, copy, 'what matters is never cut off');
+    assert.match(fit({ copy: `${plainTail} ${plainTail}${tail}` }).problem, /copy has \d+ characters, the limit is 350/);
+  }
+  assert.match(fit({ copy: `${'very '.repeat(190)}long.` }).problem, /no complete sentence/);
+  assert.equal(fit({ copy: 'One reader\nsays \u202eso.' }).fitted.copy, 'One reader says so.');
+  assert.equal(fit({ heading: 'Word '.repeat(20).trim() }).fitted.heading.length, 99);
+  assert.match(fit({ heading: 'Word '.repeat(32).trim() }).fitted.heading, /^(?:Word )+Word…$/);
+  assert.deepEqual([fit({ keyword: 'k'.repeat(35) }).fitted.keyword.length, fit({ keyword: 'k'.repeat(60) }).fitted.keyword.length, fit({ keyword: ' ' }).fitted.keyword], [35, 40, 'A view']);
+  for (const broken of [{ copy: '' }, { copy: 7 }, { heading: '\n' }]) assert.match(fit(broken).problem, /missing or empty/);
+});
+
+test('one bad comment card never costs the others, and a second try hears which card and which limit', async () => {
+  const comments = Array.from({ length: 20 }, (_, i) => ({ id: `C${i + 1}`, text: `Comment ${i + 1}` }));
+  const card = (n, ids, more) => ({ heading: `View ${n}`, copy: ofLength(120), keyword: `View ${n}`, ids, ...more });
+  const play = (...decks) => {
+    const run = { sent: [], events: [] };
+    const shared = { key: noted.key, article: { title: 'Public article' }, signal: new AbortController().signal, emit: (event) => run.events.push(event), fetcher: async (_url, { body }) => {
+      run.sent.push(body);
+      const [tool] = JSON.parse(body).tools?.[0].functionDeclarations ?? [];
+      return say([tool ? { functionCall: { name: tool.name, args: tool.name === 'check_comment_references' ? { ids: ['C1', 'C2', 'C3', 'C17'] } : {} } } : { text: JSON.stringify({ cards: decks.shift() }) }]);
+    } };
+    run.start = () => runWorkflow({ ...shared, kind: 'comments', model: noted.model, readComments: () => ({ comments }) });
+    run.again = (state) => continueComments(JSON.parse(JSON.stringify(state)), shared);
+    run.check = () => run.events.findLast(({ title }) => title === 'Comment summary · Validation').data;
+    return run;
+  };
+  // The lengths and the citation of the run that failed in v1.9.6.
+  const real = [368, 336, 350, 325].map((length, i) => card(i + 1, [['C1'], ['C2'], ['C3'], ['C16', 'C17']][i], { copy: ofLength(length) }));
+  const kept = play(real);
+  const { cards } = await kept.start();
+  assert.deepEqual([cards.map(({ copy }) => copy.length), cards[3].citations.map(({ id }) => id), kept.sent.length], [[368, 336, 350, 325], ['C16', 'C17'], 4]);
+  assert.deepEqual([kept.check().textAdjusted.map(({ card }) => card), kept.check().citedWithoutListingThemFirst, kept.check().cardsNotUsed], [[1], ['C16'], undefined]);
+
+  const mixed = play([card(1, ['C1']), card(2, ['C1', 'C44']), card(3, []), card(4, ['C2'], { copy: null }), card(1, ['C3']), { heading: 'Alone' }, 'text', card(8, ['C5'])]);
+  assert.deepEqual((await mixed.start()).cards.map(({ heading }) => heading), ['View 1', 'View 8']);
+  assert.deepEqual(mixed.check().cardsNotUsed.map(({ card }) => card), [2, 3, 4, 5, 6, 7]);
+  assert.match(mixed.check().cardsNotUsed[0].problem, /cites C44, which is not a comment/);
+
+  const endless = [card(1, ['C1'], { copy: `${'very '.repeat(190)}long.` }), card(2, ['C99'])];
+  const second = play(endless, [card(1, ['C1'])]);
+  assert.equal((await second.start()).cards.length, 1);
+  assert.deepEqual(told(second.sent[4]).problems.map((text) => text.match(/^Card \d|\d+ characters, the limit is 350|C99/g)), [['Card 1', '955 characters, the limit is 350'], ['Card 2', 'C99']]);
+  const stuck = play(endless, endless, [card(1, ['C1'])]);
+  const error = await stuck.start().then(() => assert.fail('should stop'), (caught) => caught);
+  assert.match(error.message, /Try again in a moment, or load more comments/);
+  assert.doesNotMatch(error.message, /model|Settings/);
+  assert.equal((await stuck.again(error.state)).cards.length, 1);
+  assert.deepEqual([stuck.sent.length, Boolean(told(stuck.sent[5]).problems)], [6, true]);
+  assert.deepEqual(await play([]).start().then(({ kind }) => kind), 'notice', 'no viewpoint is an answer, not a mistake');
+});
+
+test('one bad timeline card never costs the others, and a long one is still reviewed', async () => {
+  const long = 'The town plans a second test of the bridge in the spring. '.repeat(14).trim(), denied = `${long} The mayor denies this.`;
+  const run = follow({ ids: ['S1', 'S2', 'S3', 'S4'], automatic: true, covered, coveredFrom: 'shorts', answers: [
+    { cards: [update('S1', { copy: long }), update('S2', { copy: denied }), update('S3', { copy: '' }), update('S4', { copy: ofLength(390) })] },
+    openQ2(better, { checks: [...fine(['T1', 'T2']), ...fine(['T3'], { supported: false, correction: { heading: 'Better', copy: ofLength(400), keyword: 'Better' } })] }),
+    { cards: [update('S11', { copy: ofLength(430) }), update('S12', { keyword: 7, copy: null })] }, plan({ checks: fine(['T4']) })] });
+  const end = await run.start();
+  const seen = JSON.parse(run.reviews[0].contents[0].parts[0].text).cards;
+  assert.deepEqual(seen.map(({ id, sentences }) => [id, sentences.length]).slice(0, 2), [['T1', 12], ['T2', 15]], 'the review sees the text the reader gets');
+  assert.deepEqual(['T1', 'T2', 'T3', 'T4'].map((id) => end.cards.find((card) => card.id === id)?.copy), [long.slice(0, 695), denied, ofLength(400), ofLength(430)]);
+  const [first, more] = ['write-done', 'more-done'].map((stage) => steps(run, stage)[0].data);
+  assert.deepEqual([first.textAdjusted.map(({ card }) => card), first.cardsNotUsed.map(({ card }) => card), more.textAdjusted.length, more.cardsNotUsed.length], [[1, 2, 4], [3], 1, 1]);
+  assert.match(end.record.settled[0].correctionAdjusted[0], /copy: 400 characters/);
 });
 
 test('the theme call recovers from an outage', async () => {

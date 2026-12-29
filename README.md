@@ -85,7 +85,7 @@ The bug button shows every step of the latest run in the current tab: each Gemin
 
 <img src="docs/images/example/debug-catch-me-up-1.png" width="420" alt="Debug steps with colored labels: model calls, thinking, tool calls, tool results, web searches and FlipShorts' own steps, grouped by turn">
 
-**If Gemini is busy** in one of the last two tabs, FlipShorts repeats the call twice by itself. If that doesn't help, **Try again** continues from the step that failed and [keeps what was already found](AGENTIC_AI.md#continuing-a-run-that-stopped).
+**If Gemini is busy** in one of the last two tabs, FlipShorts repeats the call twice by itself. If it can't use Gemini's answer, it asks once more and says what was wrong. If that doesn't help, **Try again** continues from the step that failed and [keeps what was already found](AGENTIC_AI.md#continuing-a-run-that-stopped).
 
 If something else fails, the message says what to do next. This one is from a test with sample data:
 

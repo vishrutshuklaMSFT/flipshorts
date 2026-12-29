@@ -1,8 +1,9 @@
+import { fitCard, usableCards } from './card-fit.js';
 import { cutOffClaim, earlierDate, newRecord, quotedIn } from './checks.js';
 import { geminiModels, schemaProblem } from './contract.js';
 import { contests, denialIn, finished, headlineCard, ownWords, rareNames, repeatsSource, sameWords, splitSentences, wholeSentences } from './evidence.js';
 import { SummaryError } from './gemini.js';
-import { actionWords, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, plain, runTools, sanitized, str, timeLimit, turn, unusable } from './model-turn.js';
+import { actionWords, askTwice, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, plain, runTools, sanitized, str, timeLimit, turn, unusable } from './model-turn.js';
 import { fetchPages, pageShare, roundShare, usePage } from './pages.js';
 import { coveredPoints, lockedQuestions, maxGapSearches, maxQuestions, maxSearches, namedInArticle, plainTheme, questionProblem, usableSearches } from './searches.js';
 import { fold, mixSources, nextDate, publicSearchFocus, searchTinyFish, sourceDate } from './tinysearch.js';
@@ -74,7 +75,6 @@ function reviewSchema({ questions, cards, earlier = [], spare, again = false }) 
     ...(!spare.length ? {} : again ? { missed: { type: 'array', items: object({ ...named, storyQuote: str, titleSaysIt: flag }) } } : { unused: { type: 'array', items: object(named) } }),
     checks: { type: 'array', items: object({ card: oneOf(cards), ...checkFields, sameEvent: orNone([...cards, ...earlier]) }, checkRequired) } });
 }
-const writable = (card) => plain(card?.heading, 82) && plain(card.copy, 350) && plain(card.keyword, 30);
 
 function evidencedEvent(card, source, since, today) {
   const date = sourceDate(card.eventDate);
@@ -145,12 +145,14 @@ function settle(card, reasons, state, { correction, omitted = '' } = {}) {
   const repeated = (heading) => state.cards.some((other) => other !== card && fold(other.heading.trim()) === fold(heading.trim()));
   const before = { heading: card.heading, copy: card.copy };
   const onesided = reasons.includes('onesided');
-  const copy = writable(correction) && !card.quoted && !(sameWords(correction.copy, card.copy) && sameWords(correction.heading, card.heading)) ? finished(correction.copy, source) : '';
+  // A correction can be too long as well.
+  const { fitted: better, changes = [], problem = '' } = correction ? fitCard(correction) : {};
+  const copy = better && !card.quoted && !(sameWords(better.copy, card.copy) && sameWords(better.heading, card.heading)) ? finished(better.copy, source) : '';
   const own = reasons.includes('story') ? undefined : ownWords(source, card, onesided ? omitted : '');
   let how = 'removed';
-  if (copy && !repeated(correction.heading) && !usesCutText(correction, source) && !(onesided && contests(omitted) && !contests(copy)) &&
+  if (copy && !repeated(better.heading) && !usesCutText(better, source) && !(onesided && contests(omitted) && !contests(copy)) &&
       (quotedIn(correction.quote, source) || repeatsSource(copy, source))) {
-    Object.assign(card, { heading: correction.heading, copy, keyword: correction.keyword });
+    Object.assign(card, better, { copy });
     how = 'corrected';
   } else if (own && !repeated(own.heading)) {
     Object.assign(card, own, { quoted: true });
@@ -159,7 +161,8 @@ function settle(card, reasons, state, { correction, omitted = '' } = {}) {
     state.cards = state.cards.filter((other) => other !== card);
     state.dropped.push(source.id);
   }
-  record.settled.push({ id: card.id, how, reasons, ...before, source: source.title, sourceId: source.id });
+  record.settled.push({ id: card.id, how, reasons, ...before, source: source.title, sourceId: source.id,
+    ...(how === 'corrected' && changes.length ? { correctionAdjusted: changes } : {}), ...(problem ? { correctionNotUsable: problem } : {}) });
 }
 
 // Without a review, the checks of FlipShorts' own code still settle what they can.
@@ -343,10 +346,10 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
   const offset = Math.max(0, Date.now() - state.startedAt), start = performance.now();
   function readAnswer(content, text, problem) {
     signal.throwIfAborted();
-    if (content.parts.some((part) => part.functionCall)) throw unusable(problem);
+    if (content.parts.some((part) => part.functionCall)) throw unusable(problem, ['Answer with JSON. Do not call a tool.']);
     let answer;
-    try { answer = JSON.parse(text); } catch { throw unusable(problem); }
-    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw unusable(problem);
+    try { answer = JSON.parse(text); } catch { throw unusable(problem, ['The answer was not valid JSON.']); }
+    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw unusable(problem, ['The answer must be a JSON object.']);
     return answer;
   }
   const run = { signal, outer, secrets, article, group: 'Setup',
@@ -354,27 +357,28 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
       kind, actor, title, group: run.group, label: `${actor} · ${actionWords[kind] ?? ''}${title}`, stage, data: sanitized(data, secrets) }),
     // A card in doubt waits until the doubt is settled.
     show: () => emit({ type: 'cards', cards: sanitized(state.cards.filter(({ doubt }) => !doubt), secrets), published: state.since, title: state.title, record: sanitized(state.record, secrets) }),
-    async next({ tools, schema, timeline = false, outputLimit }) {
+    async next({ tools, schema, timeline = false, outputLimit, wrong }) {
       const number = nextTurn(state.contents);
       run.group = `Turn ${number}`;
-      return turn({ model: state.model, key, signal, wait, fetcher, contents: state.contents, instructions: timelinePrompt({ pages: state.pages }), tools, schema, timeline, trace: run.trace,
+      return turn({ model: state.model, key, signal, wait, fetcher, contents: state.contents, wrong, instructions: timelinePrompt({ pages: state.pages }), tools, schema, timeline, trace: run.trace,
         number, secrets, withSummary: state.notes, outputLimit });
     },
     // Asks for JSON and adds the answer to the history once it passed. Gemini's own words go in as they came, with their signatures.
-    async ask(options, unreadable, check) {
-      const { content, text } = await run.next(options);
-      const answer = readAnswer(content, text, unreadable);
-      check(answer);
+    ask: (options, unreadable, check) => askTwice(state, `Model turn ${nextTurn(state.contents)}`, run.trace, async (wrong) => {
+      const { content, text } = await run.next({ ...options, wrong });
+      const answer = check(readAnswer(content, text, unreadable));
       state.contents.push(content);
       return answer;
-    },
+    }),
     // A call of its own, on the same model, that gets this message and nothing else.
-    async review(message, options, schema, name) {
+    review: (message, options, schema, name, cards) => askTwice(state, name, run.trace, async (wrong) => {
       run.group = 'Reviewer';
-      const { content, text } = await turn({ model: state.model, key, signal, wait, fetcher, contents: [{ role: 'user', parts: [{ text: JSON.stringify(sanitized(message, secrets)) }] }],
+      const { content, text } = await turn({ model: state.model, key, signal, wait, fetcher, wrong, contents: [{ role: 'user', parts: [{ text: JSON.stringify(sanitized(message, secrets)) }] }],
         instructions: reviewerPrompt({ ...options, pages: state.pages }), schema, trace: run.trace, number: 'Reviewer', name, secrets, withSummary: state.notes, outputLimit: 8192, textLimit: 40000 });
-      return readAnswer(content, text, badReview);
-    },
+      const answer = readAnswer(content, text, badReview);
+      checkReview(answer, cards);
+      return answer;
+    }),
     // Without cards, the last message is still a tool result, and this text joins it.
     tell(value) {
       const part = { text: JSON.stringify(sanitized(value, secrets)) };
@@ -456,18 +460,19 @@ const brief = (sources) => sources.map(({ id, title, snippet, lead, publicationD
 const badReview = 'Gemini returned an unreadable review.';
 // A review that checks none of the cards is no review.
 function checkReview({ answers, checks }, cards) {
-  if ((!Array.isArray(answers) && !Array.isArray(checks)) || (cards.length && !cards.some(({ id }) => list(checks).some((item) => item?.card === id)))) throw unusable(badReview);
+  if ((!Array.isArray(answers) && !Array.isArray(checks)) || (cards.length && !cards.some(({ id }) => list(checks).some((item) => item?.card === id)))) {
+    throw unusable(badReview, [cards.length ? `"checks" needs one entry for each of these cards: ${cards.map(({ id }) => id).join(', ')}.` : 'The answer must have "answers" and "checks".']);
+  }
 }
 const badTimeline = 'Gemini returned a timeline that FlipShorts could not verify. Try again.';
 
 async function writeCards(state, run, allowed, stage, added) {
   run.trace('plugin', 'FlipShorts', added ? 'Asking for new cards' : 'Asking for the timeline', { selectedSources: allowed.length }, { stage: `${stage}-start` });
-  const deck = await run.ask({ schema: cardsSchema, timeline: true }, 'Gemini returned an unreadable timeline. Try again.', (answer) => {
-    if (schemaProblem(answer, cardsSchema) || !answer.cards.every(writable)) throw unusable(badTimeline);
-  });
-  const kept = keepCards(deck.cards, allowed, state, added);
-  run.trace('plugin', 'FlipShorts', added ? 'New cards' : 'Timeline validation', { retainedCards: kept.length, leftOut: deck.cards.length - kept.length,
-    availableSources: usable(state.sources).length }, { stage: `${stage}-done` });
+  // A card that was shortened is reviewed like the others. The source of one that can't be used counts as a source without a card.
+  const { cards, adjusted, notUsed } = await run.ask({ schema: cardsSchema, timeline: true }, 'Gemini returned an unreadable timeline. Try again.', (answer) => usableCards(answer, cardsSchema.properties.cards.items, badTimeline));
+  const kept = keepCards(cards, allowed, state, added);
+  run.trace('plugin', 'FlipShorts', added ? 'New cards' : 'Timeline validation', { retainedCards: kept.length, leftOut: cards.length + notUsed.length - kept.length,
+    ...(adjusted.length ? { textAdjusted: adjusted } : {}), ...(notUsed.length ? { cardsNotUsed: notUsed } : {}), availableSources: usable(state.sources).length }, { stage: `${stage}-done` });
   return kept;
 }
 
@@ -480,8 +485,7 @@ async function review(state, run) {
   run.trace('plugin', 'FlipShorts', 'Asking a separate reviewer', { cards: state.cards.length, sources: sources.length, questions: record.questions.length }, { stage: 'review-start' });
   const answer = await run.review({ article: state.title, published: state.since, ...(state.theme ? { theme: state.theme } : {}), ...(covered.length ? { coveredFacts: covered } : {}),
     questions: record.questions.map(({ id, question }) => ({ id, question })), earlierSearches: state.searches, cards: forReview(state.cards, state), sources: evidence(sources), sourcesWithoutCard: spare },
-  { locked: record.locked }, reviewSchema({ questions: record.questions.map(({ id }) => id), cards: state.cards.map(({ id }) => id), spare }), 'Reviewer call');
-  checkReview(answer, state.cards);
+  { locked: record.locked }, reviewSchema({ questions: record.questions.map(({ id }) => id), cards: state.cards.map(({ id }) => id), spare }), 'Reviewer call', state.cards);
   applyChecks(answer.checks, state.cards, state);
   const rejected = applyPlan(answer, state, applyAnswers(answer.answers, state), run);
   Object.assign(record, { review: 'done', gap: '', last: state.unused.length ? '' : 'done' });
@@ -555,7 +559,7 @@ async function addCards(state, options) {
         ...(state.dropped.length ? { removed: record.settled.filter(({ how }) => how === 'removed').map(({ id, heading }) => ({ id, heading })) } : {}),
         sourcesToUse: evidence(use).map((source) => ({ ...source, answers: state.unused.find((item) => item.source === source.id)?.question || undefined })),
         note: 'Write cards only for sourcesToUse. Do not repeat or change the earlier cards, and do not bring back a removed one. Leave out a source about the same event as an earlier card. If only the title of a source can be read and it states the news in full, a card can say just that. Return an empty cards list if none of these sources adds something.' }) };
-      await runTools({ tools: [tool], done: extra.read, finished: () => { extra.read = 1; }, next: (offered) => run.next({ tools: offered }), contents: state.contents, trace: run.trace, secrets: run.secrets, signal: run.signal });
+      await runTools({ tools: [tool], done: extra.read, finished: () => { extra.read = 1; }, next: (offered, wrong) => run.next({ tools: offered, wrong }), contents: state.contents, memory: state, trace: run.trace, secrets: run.secrets, signal: run.signal });
       const added = await writeCards(state, run, use, 'more', (id) => extra.sources.includes(id) ? 'search' : 'review');
       Object.assign(extra, { wrote: true, written: added.map(({ id }) => id) });
     }
@@ -571,8 +575,7 @@ async function addCards(state, options) {
       const answer = await run.review({ article: state.title, published: state.since, ...(state.theme ? { theme: state.theme } : {}), ...(state.covered.length ? { coveredFacts: state.covered } : {}),
         questions: open.map(({ id, question }) => ({ id, question })), cards: forReview(written, state), ...(earlier.length ? { earlierCards: earlier.map(({ id, heading, copy }) => ({ id, heading, copy })) } : {}),
         sources: evidence(usable(state.sources).filter(({ id }) => written.some(({ sourceId }) => sourceId === id))), sourcesWithoutCard: brief(spare) },
-      { again: true }, reviewSchema({ questions: open.map(({ id }) => id), cards: written.map(({ id }) => id), earlier: earlier.map(({ id }) => id), spare: spare.map(({ id }) => id), again: true }), written.length ? 'Reviewer call, new cards' : 'Reviewer call, what is missing');
-      checkReview(answer, written);
+      { again: true }, reviewSchema({ questions: open.map(({ id }) => id), cards: written.map(({ id }) => id), earlier: earlier.map(({ id }) => id), spare: spare.map(({ id }) => id), again: true }), written.length ? 'Reviewer call, new cards' : 'Reviewer call, what is missing', written);
       const settled = record.settled.length, merged = record.merged.length;
       applyChecks(answer.checks, written, state);
       applyAnswers(answer.answers, state, true);
@@ -718,7 +721,7 @@ async function advance(state, options, run, automatic) {
       } }
   ];
   try {
-    await runTools({ tools, done: state.toolsDone, finished: () => { state.toolsDone++; }, next: (offered) => run.next({ tools: offered }), contents: state.contents, trace, secrets, signal,
+    await runTools({ tools, done: state.toolsDone, finished: () => { state.toolsDone++; }, next: (offered, wrong) => run.next({ tools: offered, wrong }), contents: state.contents, memory: state, trace, secrets, signal,
       validId: /^S(?:[1-9]|10)$/, badIds: 'Gemini returned invalid search references. Try searching again.' });
     if (state.checked.length && !state.wrote) await writeCards(state, run, state.sources.filter(({ id }) => state.checked.includes(id)), 'write', false);
     state.wrote = true;

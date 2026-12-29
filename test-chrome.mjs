@@ -849,7 +849,7 @@ try {
     await click('#tab-comments');
     await evaluate(worker, `commentsMode='unverified'`);
     await click('#comments-panel .primary');
-    await until(() => evaluate(reader, `/did not return a viewpoint supported.*try again/i.test(document.querySelector('#comments-status').textContent) &&
+    await until(() => evaluate(reader, `/no usable card for these comments.*try again/i.test(document.querySelector('#comments-status').textContent) &&
       !document.querySelector('#comments-panel .primary').disabled &&
       document.querySelectorAll('#comments-panel .workflow-card').length===2`), 'unsupported comment references leave the saved result in place');
     await evaluate(worker, `commentsMode='good'`);
@@ -1086,7 +1086,7 @@ try {
       !document.querySelector('.search-list textarea') && document.querySelector('#catchup-theme').hidden`),
       'the new page starts without the previous theme or searches');
     assert.equal(await evaluate(worker, 'themeCalls'), 1, 'one theme call for one page, and none until the tab is opened');
-    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [47, 6]);
+    assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [48, 6]);
     console.log(`PASS: ${version.product} article and comment highlighting, sequential workflows, dated timeline, private trace and offline replay.`);
   } else if (process.env.FLIPSHORTS_NEWSLETTER) {
     await cdp('Page.navigate', { url: `${base}/newsletter` }, page);
@@ -1405,7 +1405,7 @@ try {
     const offered = await read(`(() => { const box=document.querySelector('#debug-copy-box'); return [box.value,box.selectionEnd===box.value.length,document.querySelector('#debug-copy-note').dataset.kind]; })()`);
     assert.match(offered[0], /This is the last draft\.\n\{[^]*\| ERROR \| Gemini \| [^]*\| ERROR \| FlipShorts \| .+Run stopped/);
     assert.deepEqual(offered.slice(1), [true, 'error']);
-    assert.equal(await read(`document.querySelectorAll('#workflow-debug .step[data-kind=error]').length`), 2, 'the failing call is marked in the list');
+    assert.equal(await read(`document.querySelectorAll('#workflow-debug .step[data-kind=error]').length`), 5, 'both tries, why neither was usable, and the end are marked in the list');
     await read(`document.querySelector('#workflow-debug .step').open=true`);
     await click('#workflow-debug .step .json-copy');
     await until(() => read(`/blocked copying.*Ctrl\\+C/.test(document.querySelector('#workflow-debug .json-copy-note').textContent) && getSelection().toString().length>1`), 'an honest message with the text selected');
@@ -1840,17 +1840,17 @@ try {
     await first.click('.try-again button');
     await status('/^1 update from 4 dated sources\\.$/', 'timeline continued');
 
-    // An unusable answer and a rejected key are not repeated by themselves. Once the key is replaced, the run goes on with the new one.
-    for (const [failure, message] of [[{ text: '{"cards":[{}]}' }, /could not verify/], [{ status: 401 }, /did not accept the API key/]]) {
-      await outage({ from: 4, times: 1, ...failure });
+    // An unusable answer is asked for once more, and a rejected key is not. Once the key is replaced, the run goes on with the new one.
+    for (const [failure, message, calls] of [[{ text: '{"cards":[{}]}', times: 2 }, /could not verify/, 5], [{ status: 401, times: 1 }, /did not accept the API key/, 4]]) {
+      await outage({ from: 4, ...failure });
       await first.click('#catchup-start');
       await runEnds('stops at the cards');
-      assert.deepEqual([(await box()).slice(0, 2), await evaluate(service, 'runCalls')], [['error', 'Try again'], 4]);
+      assert.deepEqual([(await box()).slice(0, 2), await evaluate(service, 'runCalls')], [['error', 'Try again'], calls]);
       assert.match((await box())[2], message);
       if (failure.status) await evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-replaced'})`);
       await first.click('.try-again button');
       await status('/^1 update from 4 dated sources\\.$/', 'continued after an unusable answer or a new key');
-      assert.deepEqual([(await sent()).length, await evaluate(service, 'runCalls'), await evaluate(service, 'usedKey')], [2, 6, failure.status ? 'fixture-gemini-replaced' : 'fixture-gemini-secret']);
+      assert.deepEqual([(await sent()).length, await evaluate(service, 'runCalls'), await evaluate(service, 'usedKey')], [2, calls + 2, failure.status ? 'fixture-gemini-replaced' : 'fixture-gemini-secret']);
     }
     await evaluate(service, `chrome.storage.session.set({geminiKey:'fixture-gemini-secret'})`);
     await outage({});

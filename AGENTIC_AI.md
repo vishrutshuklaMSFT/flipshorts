@@ -1,6 +1,6 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.6**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their complete logs are in [run-logs](run-logs/).
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.7**. Prompts, tool names, limits and messages are copied from the source code. Unless marked otherwise, the examples and screenshots come from three real runs on one long article, made with v1.8.11 or v1.8.12. They are explained under [Example runs](#example-runs), and their complete logs are in [run-logs](run-logs/).
 
 > **What real runs have shown so far.** The first review [failed](#why-the-first-review-failed) in v1.9.1. With v1.9.2, a run [found the California case and a second escape](#real-run-the-locked-questions-with-v192), but it also turned one source's meaning around and showed warnings on five of nine cards. v1.9.4 fixes those faults when that run is replayed, and v1.9.5 [reads the source pages](#reading-the-source-pages) instead of only their search extracts. Its [first real run](#real-run-the-source-pages-with-v195) showed that this works, and that the reviewer approved seven cards of which four were wrong or unfair. v1.9.6 changes how it reviews. **Whether Gemini then reviews better, and asks better questions, hasn't been shown in a real run yet.**
 
@@ -291,9 +291,19 @@ Debug shows every step. In each of the first three turns, Gemini is called, asks
 | 1 | `read_loaded_comments` | The comments it read from the page |
 | 2 | `check_comment_references` with the IDs it plans to cite | Which IDs exist and which don't |
 | 3 | `inspect_discussion_coverage` | How many comments were loaded, selected, left out, cut short and never read |
-| 4 | Nothing. It writes the summary as JSON. | Checked cards |
+| 4 | Nothing. It writes the summary as JSON. | Checked cards. A card may cite any comment Gemini was given, also one it didn't list in turn 2. A card that cites a comment that doesn't exist is left out. |
 
 FlipShorts reads the comments before turn 1. If it finds fewer than two, it stops there and Gemini is never called.
+
+### When a card is too long
+
+Gemini is asked for 350 characters per card, but the small default model counts badly. On one page with 30 comments it wrote up to 622. Until v1.9.6, one such card made FlipShorts refuse the whole answer: 4 of 7 answers failed there, and **Try again** sent the same request again. Since v1.9.7, in both loop tabs:
+
+- **A longer card is kept**, up to twice what was asked for: 700 characters of text. Beyond that, it is shortened at the end of a sentence.
+- **Some endings are never cut off:** a denial, who said something, or the other side of an argument. Such a card may have up to 900 characters. FlipShorts recognizes these endings by English words only.
+- **A card that can't be used costs only itself.** The others are shown.
+- **A long timeline card is reviewed like the others**, with exactly the text that you will see.
+- **Debug and Copy full run say** what was kept, shortened or left out, and why.
 
 ## The three tabs
 
@@ -573,7 +583,7 @@ This is a small amount of freedom, on purpose. A fixed order makes a run predict
 
 ## Prompts
 
-The prompts below are the full text sent to Gemini by v1.9.6, with **Read source pages** on. With it off, the words about pages are left out. The example runs on this page used earlier wording, so no real run has shown yet what the latest changes do. Line breaks were added to make them easier to read.
+The prompts below are the full text sent to Gemini since v1.9.6, with **Read source pages** on. With it off, the words about pages are left out. The example runs on this page used earlier wording, so no real run has shown yet what the latest changes do. Line breaks were added to make them easier to read.
 
 ### Theme and questions
 
@@ -1341,7 +1351,7 @@ Messages come in types with their own color and icon. Red means something failed
 | Gemini is still down | "Gemini is temporarily unavailable (HTTP 503). FlipShorts tried 3 times. Try again later." | **Try again** |
 | Gemini is too slow | "Gemini did not respond in time. Try again in a moment." | **Try again** |
 | The run can't be continued | "This run can no longer be continued. Start it again." | Start a new run |
-| Gemini calls something it wasn't offered | "Gemini requested an unexpected workflow action. Try again or switch Gemini models in Settings." | **Try again**. To change the model, start a new run. |
+| Gemini calls something it wasn't offered | "Gemini requested an unexpected workflow action. Try again." | **Try again** |
 | TinyFish refuses the key | "TinyFish rejected the Search API key. Replace it in Settings and try again." | Replace the key |
 | TinyFish limit reached | "TinyFish Search reached a rate limit or daily allowance. Check your TinyFish plan limits and try again after they reset." | Wait |
 | Some searches fail | The run continues. The result adds, for example, "1 of 3 searches failed, so this may be incomplete." | Run again if it matters |
@@ -1361,8 +1371,8 @@ Messages come in types with their own color and icon. Red means something failed
 | A card fails the review | Nothing on the card. It is corrected, quotes its source, or is left out. The end of the tab says how many results were left out, and Debug says why. | Nothing |
 | No card could be confirmed | "No later development could be confirmed. Try different searches." | Change the searches |
 | An edited extra search isn't safe or is a repeat | The countdown stops, and the field is marked. Nothing is sent. | Edit it, or skip |
-| The timeline fails its checks | "Gemini returned a timeline that FlipShorts could not verify. Try again." | **Try again** |
-| The comment summary fails its checks | "Gemini returned a comment summary that FlipShorts could not verify. Try again or switch Gemini models in Settings." | **Try again**. To change the model, start a new run. |
+| No timeline card can be used, twice in a row | "Gemini returned a timeline that FlipShorts could not verify. Try again." | **Try again** |
+| No comment card can be used, twice in a row | "Gemini wrote no usable card for these comments, also when it was asked a second time. Try again in a moment, or load more comments on the page first." | **Try again**, or load more comments first |
 | Shorts fails twice | "Gemini returned an invalid summary after retrying. Try again or choose another model in settings." | Retry, or change the model |
 
 An unsuccessful rerun never replaces a result you already have.
@@ -1373,6 +1383,7 @@ An unsuccessful rerun never replaces a result you already have.
 |---|---|---|
 | Shorts | 1 | A card fails its checks or the answer hits the output limit, or Gemini returns 503 before it starts writing. After a 503, FlipShorts waits about a second, or as long as Gemini asks, up to 6 seconds. A quote that is too long never causes a retry. It is shortened at a word if the article still contains it, or dropped. |
 | All other Gemini calls: the theme, the questions, every loop turn, the reviewer, and the comments | 2 | HTTP 500, 502, 503 or 504, an answer that Gemini breaks off with an error, or a connection lost before Gemini sent anything. FlipShorts waits about 2 seconds, then about 6, or as long as Google asks if that is under 15 seconds. |
+| Every loop turn, the reviewer and the comments, for their answer | 1 each | FlipShorts can't use the answer: broken JSON, no usable card, no check of any card, an unexpected tool call, or cut off at its limit. The second request says what was wrong, for example which card and which limit. |
 | Theme call and questions call, for their answer | 1 each | The answer is cut off or unreadable, or has no usable theme or no question with a usable search. A missing or broken list of covered facts doesn't count. |
 | TinyFish searches | 0 | The other searches continue |
 | Source pages | 0 | The search results are used instead |
@@ -1383,14 +1394,17 @@ flowchart LR
   call1 -- "busy, broken off or connection lost" --> again["Wait, then the same call, twice at most"]
   again -- "works" --> onward
   again -- "still fails" --> stop["Red error with Try again"]
-  call1 -- "timeout, quota, rejected key or unusable answer" --> stop
+  call1 -- "unusable answer" --> told["The same call, once, with what was wrong"]
+  told -- "works" --> onward
+  told -- "still unusable" --> stop
+  call1 -- "timeout, quota or rejected key" --> stop
   call1 -- "blocked" --> red["Red error, start over"]
   stop -- "Try again" --> call1
 ```
 
-- **Only the failed call repeats**, with exactly the same request. No tool runs twice and no search is sent again.
+- **Only the failed call repeats.** After an outage, the request is exactly the same. After an unusable answer, it also says what was wrong. No tool runs twice and no search is sent again.
 - **You see it happen.** The message is amber, a screen reader hears it once, and **Cancel** works during the wait. Waiting doesn't use up the run's time limit.
-- **Never repeated by itself:** a rejected key, a quota error, a blocked answer, an answer that fails the checks, a call that ran out of time, or a wait of 15 seconds or more.
+- **Never repeated by itself:** a rejected key, a quota error, a blocked answer, a call that ran out of time, or a wait of 15 seconds or more.
 - **If the theme call keeps failing**, FlipShorts shows its own guess, and **Ask Gemini again** repeats the call.
 
 FlipShorts never switches models by itself.
@@ -1415,7 +1429,7 @@ If the retries don't help, the red box offers **Try again**. It also appears aft
 
 If the review or the extra round fails, the cards you have stay on screen and **Try again** repeats only that part.
 
-**An unusable answer** is left out of the history, so Gemini gets the same request again and not its own mistake. **A rejected key** can be replaced in Settings first. The rest of the run then uses the new one.
+**An unusable answer** is left out of the history. Gemini hears only what was wrong with it, in FlipShorts' own words, and **Try again** says it too. **A rejected key** can be replaced in Settings first. The rest of the run then uses the new one.
 
 **Try again** still works after you switch tabs, close and reopen the reader, or Chrome stops the extension's background worker. It is gone after a refresh, and after **Cancel**. If you edit a search, only a new run is offered, because the results no longer match. Undo the edit and it comes back.
 
@@ -1427,7 +1441,7 @@ This came from a real failure. On December 29, 2026, Gemini answered turn 4 with
 |---|---|
 | **Shorts** | 90 seconds per attempt, 25 seconds without new data, 24,000 characters of answer, 8,192 output tokens, 10 cards |
 | **Theme and questions** | 60 seconds for each of the two calls, including its second try |
-| **Tool loop** | 35 seconds per turn, 4,096 output tokens per turn, 8,192 for a review. 120 seconds up to the end of the review and 90 for the extra round. Waiting for you doesn't count. |
+| **Tool loop** | 35 seconds per turn, 4,096 output tokens per turn, 8,192 for a review. Up to 700 characters of text per card, or 900 if its end must stay. 120 seconds up to the end of the review and 90 for the extra round. Waiting for you doesn't count. |
 | **Repeated Gemini calls** | 3 attempts per call in the two loop tabs, with waits of about 2 and 6 seconds, never 15 or more. **Try again** has no limit and gives the rest of the run a fresh time limit. |
 | **Searches** | 3 of yours plus 3 extra, one extra round, 15 seconds each |
 | **Sources** | 10 from the first round, 6 from the extra round, one card per source. After the review, up to 4 unused ones from the first round get a card, and after the last one up to 3 more. |
@@ -1588,6 +1602,7 @@ Dates come from the release files.
 | 1.9.4 | Dec 29, 2026 | After [the first full v1.9.2 run](#real-run-the-locked-questions-with-v192): half sentences are removed from search results, a card in doubt is corrected, quotes its source or goes, the reviewer's answers are matched to real IDs, and the questions come from a small call of their own. The questions are one block that closes when the run is done, and the timeline moves up. |
 | 1.9.5 | Dec 29, 2026 | **Catch me up since...** [reads the source pages](#reading-the-source-pages) through TinyFish, so cards are written and checked against whole sentences. A page's own date replaces a wrong one from the search. **Read source pages** in Settings turns it off. |
 | 1.9.6 | Dec 29, 2026 | After [the first run with source pages](#real-run-the-source-pages-with-v195): the reviewer has to prove every sentence and every **Same story** label, one event gets one card, important results without a card are looked for at the end, and a headline can be a card. Questions leave out what the article answers, and follow-up searches need a new angle. The number of updates leads, and search history moved to Debug. An answer that breaks off is asked for again. |
+| 1.9.7 | Dec 29, 2026 | After [one long card kept failing the comment summary](#when-a-card-is-too-long): a bad card costs only itself, longer cards are kept, any comment that was read can be cited, and an unusable answer is asked for once more with what was wrong. The prompts are unchanged. |
 
 ## Example runs
 
