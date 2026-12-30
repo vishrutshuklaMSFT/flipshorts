@@ -1,6 +1,6 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.13**, which only changes [what counts as the article](#comments-in-the-article-text) and has had no real test run with Gemini yet. Prompts, tool names, limits and messages are copied from the source code. The examples come from [three real runs of v1.9.12](#real-runs-v1912-one-per-tab), one per tab, on one long article. Screenshots of real runs are older, from v1.8.11 or v1.8.12 on the same article, and say so. Pictures with sample data say which version they show. All logs are in [run-logs](run-logs/).
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.13**, which only changes [what counts as the article](#comments-in-the-article-text). v1.9.13 was run with Gemini in all three tabs on the example article, and no reader comments were sent as part of it. Prompts, tool names, limits and messages are copied from the source code. The examples come from [three real runs of v1.9.12](#real-runs-v1912-one-per-tab), one per tab, on one long article. Screenshots of real runs are older, from v1.8.11 or v1.8.12 on the same article, and say so. Pictures with sample data say which version they show. All logs are in [run-logs](run-logs/).
 
 > **Example runs.** [Three real runs of v1.9.12](#real-runs-v1912-one-per-tab), one per tab, show how FlipShorts works from start to end. FlipShorts' author chose them as good examples. Results vary between runs and can miss some news, so check the linked sources. [What each version improved](#what-each-version-improved)
 
@@ -1809,7 +1809,7 @@ Dates come from the release files.
 | 1.9.10 | Dec 29, 2026 | The questions cover different sides of a story: one of each kind, ranked by Gemini, with today's date. The review says what a sentence tells before it counts as an answer, and compares open questions once more with all cards and unused sources. Extra searches go first to questions that were never searched for. A card that both reviews call old news goes. In tests, the questions covered more sides of a story. |
 | 1.9.11 | Dec 29, 2026 | After the live runs of v1.9.10: an answer counts if Gemini says what the sentence tells, also in other words than the question. A related card has to name what the article is mainly about. "None" is never a question. The prompts are unchanged. |
 | 1.9.12 | Dec 29, 2026 | Questions lead to the closest card ("See card 2") instead of counting as answered. A question that was never searched for always gets a search if there is room. The source that came closest to a question leads to its card, and one sentence no longer links a card that the last review rejected. The prompts are unchanged. [One real run in each tab](#real-runs-v1912-one-per-tab), chosen by the author. |
-| 1.9.13 | Dec 30, 2026 | Reader comments below an article are [no longer sent as part of it](#comments-in-the-article-text), as happened on Hugging Face's blog. The note in the tab says what is left out. The prompts are unchanged. Not tested with Gemini yet. |
+| 1.9.13 | Dec 30, 2026 | Reader comments below an article are [no longer sent as part of it](#comments-in-the-article-text), as happened on Hugging Face's blog. The note in the tab says what is left out. The prompts are unchanged. Run with Gemini in all three tabs on the example article, and no reader comments were sent as part of it. |
 
 ## Example runs
 
@@ -1884,7 +1884,7 @@ v1.9.7 to v1.9.12 were tried in real runs with real keys, on eight articles in a
 - **v1.9.10:** Six questions of different kinds in most tries, and more often one about what authorities did.
 - **v1.9.11:** Right answers count even if they use other words than the question. Related cards have to name what the article is mainly about, which keeps out news that shares only the topic.
 - **v1.9.12:** Questions lead to the closest card, and those not searched yet get a search in the extra round if there is room. In [the example run](#real-runs-v1912-one-per-tab), one of these searches brought two cards.
-- **v1.9.13:** Reader comments below an article are [left out of its text](#comments-in-the-article-text) if FlipShorts recognizes them. Tested on real pages, but not with Gemini yet.
+- **v1.9.13:** Reader comments below an article are [left out of its text](#comments-in-the-article-text) if FlipShorts recognizes them. Tested on real pages, and run with Gemini in all three tabs on the example article.
 
 The runs further down show what led to v1.9.2, v1.9.4, v1.9.5 and v1.9.6. Everything that changed is in [the version table](#what-changed-by-version). The logs of seven of these test runs, with v1.9.8 and v1.9.9, are in [run-logs](run-logs/).
 
