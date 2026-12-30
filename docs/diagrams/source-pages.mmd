@@ -1,6 +1,6 @@
 %%{init: {"flowchart": {"rankSpacing": 28, "nodeSpacing": 40, "wrappingWidth": 320}}}%%
 flowchart TD
-  opens["TinyFish opens the page of a result<br/>that Gemini chose, 4 seconds at most"] -- "text" --> link(["Is it the article, or a page it links to?"])
+  opens["TinyFish opens the page of a result<br/>that Gemini chose, 4 seconds on the first try"] -- "text" --> link(["Is it the article, or a page it links to?"])
   opens -- "can't be read" --> extract["The search extract is used:<br/>its whole sentences and the title"]
   link -- "no" --> match(["Does it match the search result?"])
   link -- "yes" --> out["The source is left out"]

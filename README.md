@@ -16,7 +16,7 @@
   <img src="docs/images/hero.png" alt="FlipShorts' three tabs side by side. Read it in cards: an illustrated card about how the intruder moved between systems. See what happened next: two dated news cards with source links. Hear what readers said: two cards summing up reader views.">
 </picture>
 
-**A real example:** FlipShorts' author wanted to understand in detail how OpenAI's agents broke into Hugging Face, but [the article explaining it](https://huggingface.co/blog/agent-intrusion-technical-timeline) was a 34,500-character read. With v1.9.12, FlipShorts turned it into six cards in 14 seconds, found five later developments, and summed up what readers said in four views. [These runs, chosen as good examples](AGENTIC_AI.md#real-runs-v1912-one-per-tab)
+**A real example:** FlipShorts' author wanted to understand in detail how OpenAI's agents broke into Hugging Face, but [the article explaining it](https://huggingface.co/blog/agent-intrusion-technical-timeline) was a 34,500-character read. With v1.9.18, FlipShorts turned it into five cards in 5 seconds, found seven later developments, and summed up what readers said in three views. [More about these runs](AGENTIC_AI.md#real-runs-v1918-one-per-tab)
 
 *Unless marked as sample data, the screenshots on this page are from an older run on the same article, with v1.8.11 or v1.8.12. Photos and commenters' names were removed.*
 
@@ -30,14 +30,14 @@
 
 ### Catch me up since...
 
-**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, plus one search for the story as a whole, and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then has to name the source sentence that proves each sentence, and the one that is new. A card that it can't confirm is corrected, replaced by a quote from its source, or left out, and two cards about the same event become one. If questions were not searched yet or are still open, more searches follow, and you have 7 seconds to edit, pause or skip them.
+**See what happened next.** Gemini works out what the article is about and writes the questions you would ask next, each with a web search that you can edit. TinyFish runs the first three, plus one search for the story as a whole and one for the latest news, and opens the pages behind the best results, and Gemini writes a dated timeline where every card links to its source. A separate review then has to name the source sentence that proves each sentence, and the one that is new. A card that it can't confirm is corrected, replaced by a quote from its source, or left out, and two cards about the same event become one. If questions were not searched yet or are still open, more searches follow, and you have 7 seconds to edit, pause or skip them. While Gemini writes the questions, you can read what it already knows about the article: the theme, the names it is about and its main facts. Later you find them in **About this timeline**.
 
 <table>
 <tr><th width="50%">Your questions, before the search</th><th width="50%">The timeline, with the questions folded to one line</th></tr>
-<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story, and six questions, each with an editable search. The first three questions are searched first, the others after the first cards."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 5 updates in large type, the closed Questions block with Run again, links to five cards, and the timeline"></td></tr>
+<tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story, one for the latest news about reading room and old depot, and six questions, each with an editable search. The first three questions are searched first, the others after the first cards."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 5 updates in large type, the times until the first card and until all cards were ready, the closed Questions block with Run again, links to five cards, and the timeline"></td></tr>
 </table>
 
-*Sample data, v1.9.12. AI can make mistakes, so check the sources. [Example runs](AGENTIC_AI.md#example-runs) show how it works.*
+*Sample data, v1.9.18. A real run takes longer than the times in the picture. AI can make mistakes, so check the sources. [Example runs](AGENTIC_AI.md#example-runs) show how it works.*
 
 ### Kya bolti public?
 
@@ -45,7 +45,7 @@
 
 ![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
 
-**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with diagrams and [real runs](AGENTIC_AI.md#example-runs). It also says [what changed after the instructor's feedback](AGENTIC_AI.md#feedback-and-what-changed). The logs of 16 runs are in [run-logs](run-logs/).
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with diagrams and [real runs](AGENTIC_AI.md#example-runs). It also says [what changed after the instructor's feedback](AGENTIC_AI.md#feedback-and-what-changed). The logs of 19 runs are in [run-logs](run-logs/).
 
 **Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -67,7 +67,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Settings
 
-*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.13, but for one sentence.*
+*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.18, but for one sentence.*
 
 <img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel: the TinyFish key, the switch Run extra searches without asking, which is off, and the switch Read source pages, which is on">
 
@@ -87,7 +87,7 @@ The bug button shows every step of the latest run in the current tab: each Gemin
 
 *From a real run with v1.8.11 or v1.8.12. Today a run has more steps.*
 
-**If Gemini is busy** in one of the last two tabs, FlipShorts repeats the call twice by itself. If it can't use Gemini's answer, it asks once more and says what was wrong. If that doesn't help, **Try again** continues from the step that failed and [keeps what was already found](AGENTIC_AI.md#continuing-a-run-that-stopped).
+**If Gemini is busy** in one of the last two tabs, FlipShorts repeats the call twice by itself. If it can't use Gemini's answer, it asks once more and says what was wrong. If that doesn't help, **Try again** continues from the step that failed and [keeps what was already found](AGENTIC_AI.md#continuing-a-run-that-stopped). In **Catch me up since...**, a page, a search or a last step that fails for a moment doesn't hold up the cards. FlipShorts [tries it again in the background](AGENTIC_AI.md#tries-in-the-background) and adds what it finds, marked **New**.
 
 If something else fails, the message says what to do next. This one is from a test with sample data:
 
@@ -100,7 +100,7 @@ If something else fails, the message says what to do next. This one is from a te
 | Open FlipShorts, or change the visual style | Nothing | Nothing |
 | Select **Summarize this article with Gemini** | Article title and text, language and tone | Nothing |
 | **Open the Catch me up since... tab** | **Article title, subtitle, date and text**, unless **Shorts please!** already sent them. Then a small second request with the title, date, theme, names and main facts, to get the questions. | Nothing |
-| Select **Search with TinyFish** | Title, theme, questions, searches, dates, the titles and snippets TinyFish found, parts of the source pages, and a short list of facts the article already covers | Your searches and the date range, then the web addresses of the results to open |
+| Select **Search with TinyFish** | Title, theme, questions, searches, dates, the titles and snippets TinyFish found, parts of the source pages, and a short list of facts the article already covers | Your searches and the date range, for the latest news also sites to leave out, then the web addresses of the results to open |
 | **Do nothing for 7 seconds** when questions were not searched yet or are still open, or select **Search now** | The same, plus the new searches, results and parts of their pages | **The extra searches**, up to 3, and the date range, then the addresses of the new results to open |
 | Select **Skip** while they wait | Nothing more, unless a result that was already found gets a card | Nothing more |
 | Close the reader while they wait | Nothing more | Nothing more |
@@ -110,7 +110,9 @@ If something else fails, the message says what to do next. This one is from a te
 - The countdown stops when you pause it or select a field, and holds while you can't see it. With **Run extra searches without asking** on, there is no countdown.
 - If a result that was already found still needs a card after the review, its address can go to TinyFish without a countdown. No new search is sent for that.
 - With **Read source pages** off, TinyFish gets no addresses and Gemini gets no text from source pages.
-- When a Gemini call is repeated, by itself or with **Try again**, the same text goes to Gemini again. Searches that already ran and pages that were already read aren't sent again.
+- When a Gemini call is repeated, by itself or with **Try again**, the same text goes to Gemini again. Searches that worked and pages that were already read aren't sent again.
+- If a page or search fails for a moment, TinyFish gets the same address or search up to twice more, and one last batch of cards can send parts of those pages to Gemini. **Skip**, closing the reader and removing a key stop that.
+- The search for the latest news also tells TinyFish which sites to leave out: those of the companies or organizations the article is about, if it is on one of them or links to one. This can be the site you are reading, but never the address of the article.
 - The address of the article you are reading, cookies and raw HTML are never sent to either service.
 - Opening **Catch me up since...** sends nothing if there is no Gemini key, no usable publication date, or the page looks private or confidential. The tab says which.
 - That private-page check is a safety net, not a guarantee, and only this tab has it. Use FlipShorts on public pages only.
@@ -125,8 +127,8 @@ If something else fails, the message says what to do next. This one is from a te
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See [what it was tried on, and its limits](AGENTIC_AI.md#what-it-was-tried-on).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
 - Results vary between runs and can miss some news, so check the linked sources.
-- **Some useful news is left out.** News about other companies goes if the card doesn't name anyone from the article.
-- **Everything depends on the questions.** Since v1.9.10 they cover more sides of a story, but broad ones, such as whether the same happened elsewhere, also bring loosely related news. You can edit or remove them before you search.
+- **Some useful news is left out.** News about other companies goes if the card doesn't name anyone from the article, unless it answers one of the questions.
+- **Much depends on the questions.** Only two searches, the one for the whole story and the one for the latest news, don't. Since v1.9.10 the questions cover more sides of a story, but broad ones, such as whether the same happened elsewhere, also bring loosely related news. You can edit or remove them before you search.
 - **Some source pages can't be read.** For those, the short search extract or the headline is used, and Debug says so.
 
 ## Develop and test
@@ -156,7 +158,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 ## More
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
-- [run-logs](run-logs/): logs of 16 real runs
+- [run-logs](run-logs/): logs of 19 real runs
 - [replay/RESULTS.md](replay/RESULTS.md): the mistakes from four real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7

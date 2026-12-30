@@ -10,10 +10,12 @@ flowchart TD
   edit --> loop["Gemini: tool loop, 4 turns<br/>TinyFish: searches, source pages"]
   loop --> review["Gemini: separate review"]
   review -- "a question was not searched yet<br/>or something is missing" --> extra["One extra round, second review<br/>You: 7 seconds to stop extra searches"]
+  extra -- "a slow page arrives late" --> late["One last batch:<br/>new cards and their review"]
   public --> read["FlipShorts: reads the comments"]
   read --> loop2["Gemini: tool loop, 4 turns"]
   single --> checks["FlipShorts: checks every card"]
   review --> checks
   extra --> checks
+  late --> checks
   loop2 --> checks
   checks --> cards["Cards you read"]

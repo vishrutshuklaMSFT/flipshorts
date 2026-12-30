@@ -8,9 +8,9 @@ sequenceDiagram
   G-->>F: Call read_article_date
   F->>G: Turn 2: the history and the dates
   G-->>F: Call search_public_updates
-  F->>T: Up to 4 searches, side by side
+  F->>T: Up to 5 searches, side by side
   T-->>F: Dated results
-  Note over F: Drops old results, repeats and links<br/>from the article. Keeps up to 10.
+  Note over F: Drops old results, repeats and links<br/>from the article. Keeps up to 12.
   F->>G: Turn 3: the history and the results
   G-->>F: Call inspect_search_evidence with its choice
   F->>T: Addresses of the chosen results
