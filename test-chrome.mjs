@@ -1488,7 +1488,10 @@ try {
         }
         if(url.startsWith('https://api.fetch.tinyfish.ai')){
           const {urls}=JSON.parse(options.body);opened.push(urls);
-          return Response.json({results:urls.map(n=>({url:n,final_url:n,published_date:null,format:'markdown',text:'A later report about it. The council released a report on the plan for the depot.'})),errors:[]});
+          const read=(n,published_date=null)=>({url:n,final_url:n,published_date,format:'markdown',text:'A later report about it. The council released a report on the plan for the depot.'});
+          if(globalThis.slow&&urls.length>1) return Response.json({results:[read(urls[0])],errors:urls.slice(1).map(n=>({url:n,error:'timeout'}))});
+          if(globalThis.slow){ await new Promise(go=>slow.push(go));return Response.json({results:[read(urls[0],'2026-10-05')],errors:[]}); }
+          return Response.json({results:urls.map(n=>read(n)),errors:[]});
         }
         const q=JSON.parse(options.body),schema=q.generationConfig.responseJsonSchema?.properties??{},name=q.tools?.[0].functionDeclarations[0].name;
         const kind=schema.languageTag?'shorts':schema.theme?'theme':schema.questions?'questions':'run';log.push(kind);bodies.push(q);await gate();
@@ -1497,9 +1500,9 @@ try {
             :new Response('data: '+JSON.stringify({candidates:[{content:{role:'model',parts:[{text:outage.text}]},finishReason:'STOP'}]})+'\\n\\n'); }
         if(kind==='theme'&&themeStatus!==200) return new Response(null,{status:themeStatus});
         if(kind==='questions'&&questionStatus!==200) return new Response(null,{status:questionStatus});
-        const last=q.contents.at(-1).parts.at(-1).text??'',told=last?JSON.parse(last):{},review=q.contents.at(-1).parts.at(-1).functionResponse?.response.sourcesToUse&&q.contents.at(-1).parts.at(-1).functionResponse.response,sourceOf=(card)=>told.cards?.find(({id})=>id===card)?.source+'.0',fine=(card)=>({card,newFrom:sourceOf(card),alreadySaid:'none',proof:[{sentence:1,from:[sourceOf(card)],stated:true,sourceSays:'done',cardSays:'done'}],supported:true,omitted:'none',story:'same',storyFrom:sourceOf(card),falseLink:false,sameEvent:'none'});
+        const last=q.contents.at(-1).parts.at(-1).text??'',told=last?JSON.parse(last):{},review=(q.contents.at(-1).parts.at(-1).functionResponse?.response.sourcesToUse&&q.contents.at(-1).parts.at(-1).functionResponse.response)||(told.sourcesToUse&&told),sourceOf=(card)=>told.cards?.find(({id})=>id===card)?.source+'.0',fine=(card)=>({card,newFrom:sourceOf(card),alreadySaid:'none',proof:[{sentence:1,from:[sourceOf(card)],stated:true,sourceSays:'done',cardSays:'done'}],supported:true,omitted:'none',story:'same',storyFrom:sourceOf(card),falseLink:false,sameEvent:'none'});
         const write=(sourceId,heading)=>({cards:[{heading,copy:'The council released a report on the plan.',keyword:'Report',sourceId,story:'same'}]});
-        const part=name?{functionCall:{name,id:'c'+q.contents.length,args:name==='inspect_search_evidence'?{ids:['S1']}:name==='check_comment_references'?{ids:['C1','C2']}:{}}}
+        const part=name?{functionCall:{name,id:'c'+q.contents.length,args:name==='inspect_search_evidence'?{ids:globalThis.chosen??['S1']}:name==='check_comment_references'?{ids:['C1','C2']}:{}}}
           :{text:JSON.stringify(schema.cards?.items.properties.ids?{cards:[{heading:'More reading space',copy:'A reader welcomed it.',keyword:'Access',ids:['C1']}]}:kind==='theme'?about:kind==='questions'?suggestion:kind==='shorts'?{...${JSON.stringify(shortDeck)},...(shortsBlock===undefined?{}:{followUp:shortsBlock})}
             :schema.added&&placeholder?{answers:[],added:[{question:'none',answerFrom:'none',tells:'nothing',answeredBy:'none',search:'reading room evening opening hours'}],unused:[],checks:[fine('T1')]}
             :schema.added?{answers:[{question:'Q1',answeredBy:'T1',answerFrom:'S1.0'},{question:'Q2',answeredBy:'T1',answerFrom:'S1.0'},{question:'Q3',answeredBy:gaps?'none':'T1',answerFrom:gaps?'none':'S1.0',search:'reading room evening opening hours'}],
@@ -1762,6 +1765,100 @@ try {
     await settings(first.session, `doc.querySelector('#source-pages').click()`);
     await until(() => evaluate(service, `chrome.storage.local.get('sourcePages').then(v=>v.sourcePages===true)`), 'turned on again');
     await first.click('#settings-close');
+
+    // A page that fails for a moment never holds up the cards. Once it loads, its card comes in without moving the reader.
+    const line = () => first.read(`(() => { const n=document.querySelector('.cards-checking');return n.hidden?'':n.textContent; })()`);
+    const headings = () => first.read(`[...document.querySelectorAll('#catchup-panel .workflow-card h2')].map(n=>n.textContent)`);
+    const oldCard = `[...document.querySelectorAll('.workflow-card')].find(n=>n.querySelector('h2').textContent==='Costs published')`;
+    const startSlow = async () => {
+      await evaluate(service, `globalThis.slow=[];globalThis.chosen=['S1','S3'];queries.length=0;opened.length=0;runCalls=0`);
+      await first.click('#catchup-start');
+      await status('/^1 update from 4 dated sources\\.$/', 'the cards are ready without the slow page');
+      await until(() => evaluate(service, 'slow.length===1'), 'the page is asked for again');
+      assert.deepEqual([await line(), await headings(), await first.read(`document.querySelector('#catchup-status').dataset.kind`)], ['Still checking 1 source…', ['Costs published'], 'detail']);
+    };
+    const goSlow = () => evaluate(service, 'for(const go of slow.splice(0)) go()');
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 480, deviceScaleFactor: 1, mobile: false }, first.page);
+    await startSlow();
+    await first.read(`document.querySelector('.workflow-more').open=true;${oldCard}.scrollIntoView({block:'start'});${oldCard}.querySelector('a').focus({preventScroll:true})`);
+    await sleep(100);
+    const place = () => first.read(`${oldCard}.getBoundingClientRect().top`), wasAt = await place();
+    await goSlow();
+    await status('/^2 updates from 4 dated sources\\.$/', 'the late card is there');
+    await sleep(200);
+    assert.deepEqual([await headings(), await line(), await saved(), await evaluate(service, 'runCalls')], [['Inspection date set', 'Costs published'], '', 0, 7], 'in the order of the dates, with two more calls');
+    assert.deepEqual(await first.read(`[[...document.querySelectorAll('.workflow-card')].map(n=>n.querySelector('.new-tag')?.textContent??''),document.activeElement===${oldCard}.querySelector('a'),document.querySelector('.workflow-more').open,document.querySelector('#questions-body').hidden]`), [['New', ''], true, true, true]);
+    assert(Math.abs(await place() - wasAt) <= 2, 'the card being read stays where it was');
+    await first.click('#debug-toggle');
+    await first.read(`globalThis.copied=undefined`);
+    await first.click('#debug-copy');
+    assert.match(await until(() => first.read('globalThis.copied'), 'run with a late card copied'), /\nRetries: 1 of pages and searches in the background\nSource pages: On, 2 of 2 read\n[^]*\nOutcome: 2 updates from 4 dated sources\.\n[^]*Source page[^\n]*Request · Second try[^]*Cards ready[^]*Run ended/);
+    await first.click('#debug-toggle');
+
+    // With Debug or another tab in front, the place among the cards is found again on the way back.
+    for (const [away, back] of [['#debug-toggle', '#debug-toggle'], ['#tab-comments', '#tab-catchup']]) {
+      await startSlow();
+      await first.read(`${oldCard}.scrollIntoView({block:'start'})`);
+      await sleep(100);
+      const seen = await place();
+      await first.click(away);
+      await goSlow();
+      await until(async () => (await headings()).length === 2, 'the late card arrives out of sight');
+      await first.click(back);
+      await sleep(200);
+      assert(Math.abs(await place() - seen) <= 2, `${away}: ${await place()} instead of ${seen}`);
+    }
+    await cdp('Emulation.clearDeviceMetricsOverride', {}, first.page);
+
+    // Run again, a removed key and closing the reader each end it at once, and a late answer changes nothing.
+    await startSlow();
+    const older = await evaluate(service, 'globalThis.oldSlow=slow;slow.length');
+    await startSlow();
+    await evaluate(service, 'for(const go of oldSlow.splice(0)) go()');
+    await sleep(400);
+    assert.deepEqual([older, await line(), await headings()], [1, 'Still checking 1 source…', ['Costs published']], 'an answer of the run before goes nowhere');
+    await evaluate(service, `chrome.storage.session.remove('tinyFishKey')`);
+    await until(async () => await line() === '', 'a removed key ends the later tries');
+    await goSlow();
+    await sleep(400);
+    assert.deepEqual([await headings(), await evaluate(service, 'runCalls')], [['Costs published'], 5]);
+    await evaluate(service, `chrome.storage.session.set({tinyFishKey:'fixture-tinyfish-secret'})`);
+    await startSlow();
+    await first.toolbar();
+    await goSlow();
+    await sleep(400);
+    await first.toolbar();
+    assert.deepEqual([await line(), await headings(), await evaluate(service, 'runCalls'), await first.text('#catchup-status')], ['', ['Costs published'], 5, '1 update from 4 dated sources.']);
+    // Skip ends the later tries as well, because nothing more goes to TinyFish.
+    await evaluate(service, `gaps=true;slow=[];queries.length=0;opened.length=0;runCalls=0`);
+    await first.click('#catchup-start');
+    await until(boxed, 'asked while a page is tried again');
+    await until(() => evaluate(service, 'slow.length===1'), 'the later try is on its way');
+    await first.click('.approval-actions button:nth-child(3)');
+    await status('/^1 update from 4 dated sources\\.$/', 'skipped with a later try');
+    await goSlow();
+    await sleep(2500);
+    assert.deepEqual([await evaluate(service, '[queries.length,opened.length,runCalls]'), await line(), await saved()], [[3, 2, 5], '', 0]);
+    await evaluate(service, 'gaps=false;globalThis.slow=undefined;globalThis.chosen=undefined');
+
+    // The review fails three times. The cards stay without a warning, and half a minute later the step is tried once more. Closing the reader before
+    // that leaves Try again.
+    await evaluate(service, `globalThis.realTimeout=setTimeout;globalThis.setTimeout=(go,ms,...more)=>realTimeout(go,ms===30000?stepDelay:ms,...more);globalThis.stepDelay=1500;runCalls=0;queries.length=0;outage={from:5,times:3}`);
+    await first.click('#catchup-start');
+    await until(async () => await line() === 'Still checking these cards…', 'the failed step waits', 200);
+    assert.deepEqual(await first.read(`[document.querySelector('#catchup-status').textContent,document.querySelector('#catchup-status').dataset.kind,document.querySelectorAll('.try-again').length,document.querySelector('#catchup-start').disabled]`), ['1 update from 4 dated sources.', 'detail', 0, false]);
+    await until(async () => await line() === '', 'the step worked');
+    assert.deepEqual([await saved(), await evaluate(service, 'runCalls'), await first.read(`document.querySelector('[data-test="claims"] .test-badge').textContent.slice(2)`), await marks()], [0, 8, 'Passed', ['See card 1', 'See card 1', 'See card 1']]);
+    await evaluate(service, 'stepDelay=20000;runCalls=0');
+    await first.click('#catchup-start');
+    await until(async () => await line() === 'Still checking these cards…', 'the failed step waits again', 200);
+    await first.toolbar();
+    await first.toolbar();
+    assert.deepEqual(await first.read(`[document.querySelector('.cards-checking').hidden,document.querySelector('.try-again button').textContent,/The review could not finish/.test(document.querySelector('#catchup-status').textContent)]`), [true, 'Try again', true]);
+    await evaluate(service, `outage={};globalThis.setTimeout=realTimeout`);
+    await first.click('.try-again button');
+    await status('/^1 update from 4 dated sources\\.$/', 'Try again finishes the run');
+    assert.equal(await saved(), 0);
 
     // A temporary failure is shown in amber, said once, and only that call is repeated.
     const outage = (value) => evaluate(service, `runCalls=0;queries.length=0;outage=${JSON.stringify(value)}`);

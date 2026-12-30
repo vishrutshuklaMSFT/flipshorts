@@ -2,8 +2,9 @@ import { fetchCommentsPage, readArticle } from './extract.js';
 import { defaultModel, geminiModels } from './contract.js';
 import { streamSummary, CanceledError, SummaryError, UnavailableError } from './gemini.js';
 import { detectArticleLanguage } from './article-language.js';
-import { approvedSearches, continueFollowUp, resumeFollowUp } from './followup.js';
+import { approvedSearches, continueFollowUp, finishFollowUp, resumeFollowUp } from './followup.js';
 import { continueComments, followUpBlocked, runWorkflow, suggestSearches } from './workflow.js';
+import { createRetries } from './retries.js';
 import { checkTheme } from './searches.js';
 
 function sourcePage(raw) {
@@ -208,6 +209,31 @@ const forget = (tabId, kind) => chrome.storage.session.remove(kind ? waitingKey(
 const snapshots = new Map();
 const activeWorkflows = new Map();
 const launching = new Set();
+// What a Catch me up run still does in the background: pages and searches that are tried again, also while the reader decides about more
+// searches, and the work after its cards are on screen. It ends with the run, the page or the keys it belongs to.
+const laterTries = new Map();
+const lateRuns = new Map();
+let awake;
+function stopLater(tabId) {
+  lateRuns.get(tabId)?.abort();
+  lateRuns.delete(tabId);
+  laterTries.get(tabId)?.stop();
+  laterTries.delete(tabId);
+}
+// Chrome ends a worker that seems idle, also in the middle of a try or while a failed step waits for its last one.
+function stayAwake() {
+  awake ??= setInterval(() => {
+    if (lateRuns.size || [...laterTries.values()].some((tries) => tries.open())) chrome.runtime.getPlatformInfo(() => {});
+    else {
+      clearInterval(awake);
+      awake = undefined;
+    }
+  }, 20000);
+}
+// A key that was removed or replaced is not used any longer.
+chrome.storage.session.onChanged.addListener((changes) => {
+  if ('geminiKey' in changes || 'tinyFishKey' in changes) for (const tabId of new Set([...laterTries.keys(), ...lateRuns.keys()])) stopLater(tabId);
+});
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined || !sourcePage(tab.url)) {
@@ -224,6 +250,7 @@ chrome.action.onClicked.addListener(async (tab) => {
     if (existing?.result !== 'new') return;
     snapshots.delete(tab.id);
     activeWorkflows.get(tab.id)?.abort();
+    stopLater(tab.id);
     activeSuggestions.get(tab.id)?.abort();
     activeStreams.get(tab.id)?.abort(changedPage);
     await forget(tab.id);
@@ -250,6 +277,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   snapshots.delete(tabId);
   activeWorkflows.get(tabId)?.abort();
+  stopLater(tabId);
   activeSuggestions.get(tabId)?.abort();
   forget(tabId);
   chrome.storage.session.remove(launchKey(tabId)).catch(() => console.warn('FlipShorts could not clear an overlay session.'));
@@ -302,7 +330,15 @@ async function handle(message, sender) {
   }
   if (message.type === 'flipshorts:forget-waiting') {
     const key = waitingKey(tabId);
-    if ((await chrome.storage.session.get(key))[key]?.ticket === message.ticket) await forget(tabId, 'catchup');
+    if ((await chrome.storage.session.get(key))[key]?.ticket === message.ticket) {
+      stopLater(tabId);
+      await forget(tabId, 'catchup');
+    }
+    return {};
+  }
+  // Paused means that nothing is sent, so no further try starts either.
+  if (message.type === 'flipshorts:hold-tries') {
+    laterTries.get(tabId)?.hold();
     return {};
   }
   const tab = await chrome.tabs.get(tabId);
@@ -350,7 +386,7 @@ async function handle(message, sender) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (!['flipshorts:article', 'flipshorts:settings-status', 'flipshorts:key-status', 'flipshorts:highlight', 'flipshorts:forget-waiting'].includes(message?.type)) return;
+  if (!['flipshorts:article', 'flipshorts:settings-status', 'flipshorts:key-status', 'flipshorts:highlight', 'flipshorts:forget-waiting', 'flipshorts:hold-tries'].includes(message?.type)) return;
   handle(message, sender).then(reply, (error) => reply({
     error: error instanceof SummaryError ? error.message : 'FlipShorts could not access this page or complete the request. Reopen the reader and try again.'
   }));
@@ -460,12 +496,16 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
     // A refresh keeps the address but replaces the document.
     const gone = change.url ? waiting.href !== change.url
       : await chrome.scripting.executeScript({ target: { tabId, documentIds: [waiting.documentId] }, func: () => true }).then(() => false, () => true);
-    if (gone) forget(tabId);
+    if (gone) {
+      stopLater(tabId);
+      forget(tabId);
+    }
   }).catch(() => { /* A waiting run is also checked against the page before it continues. */ });
   const snapshot = snapshots.get(tabId);
   if (snapshot && change.url && change.url !== snapshot.href) {
     snapshots.delete(tabId);
     activeWorkflows.get(tabId)?.abort();
+    stopLater(tabId);
     activeSuggestions.get(tabId)?.abort();
     chrome.scripting.executeScript({ target: { tabId, documentIds: [snapshot.documentId] },
       func: readArticle, args: [{ mode: 'clear' }] }).catch(() => { /* The old document may already be gone. */ });
@@ -484,9 +524,12 @@ chrome.runtime.onConnect.addListener((port) => {
   const controller = new AbortController();
   let started = false;
   let disconnected = false;
+  // The later tries of this run, until it is over or waits for the reader's decision.
+  let tries;
   port.onDisconnect.addListener(() => {
     disconnected = true;
     controller.abort();
+    tries?.stop();
   });
   const post = (event) => { if (!disconnected) port.postMessage(event); };
   // Saves a run that can go on and returns the ticket for it.
@@ -513,9 +556,9 @@ chrome.runtime.onConnect.addListener((port) => {
       controller.signal.throwIfAborted();
       activeWorkflows.set(tabId, controller);
       const { geminiKey, tinyFishKey } = await chrome.storage.session.get(['geminiKey', 'tinyFishKey']);
-      const shared = { article: snapshot, key: geminiKey, tinyFishKey, signal: controller.signal, emit: post };
+      const { kind } = message, shared = { article: snapshot, key: geminiKey, tinyFishKey, signal: controller.signal, emit: post };
       let result, state;
-      const { kind } = message, slot = waitingKey(tabId, kind);
+      const slot = waitingKey(tabId, kind);
       const waiting = (await chrome.storage.session.get(slot))[slot];
       const current = waiting?.ticket === message.ticket && waiting?.href === href && waiting?.documentId === snapshot.documentId;
       if (message.again === true) {
@@ -523,7 +566,8 @@ chrome.runtime.onConnect.addListener((port) => {
         if (!geminiKey || (kind === 'catchup' && !tinyFishKey)) throw new SummaryError('A key is missing. Add it in Settings, then select Try again.');
         await forget(tabId, kind);
         post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes, pages: waiting.state.pages });
-        ({ state, ...result } = await (kind === 'catchup' ? continueFollowUp : continueComments)(waiting.state, { ...shared, automatic: await searchesAutomatic() }));
+        if (kind === 'catchup') useTries(tabId, waiting.state.startedAt);
+        ({ state, ...result } = await (kind === 'catchup' ? continueFollowUp : continueComments)(waiting.state, { ...shared, retries: tries, automatic: await searchesAutomatic() }));
       } else if (kind === 'catchup') {
         if (message.ticket !== undefined) {
           if (!current) {
@@ -533,7 +577,8 @@ chrome.runtime.onConnect.addListener((port) => {
           const searches = approvedSearches(waiting.state, message.searches, [geminiKey, tinyFishKey], message.how);
           await forget(tabId, kind);
           post({ type: 'run', model: waiting.state.model, notes: waiting.state.notes, pages: waiting.state.pages });
-          ({ state, ...result } = await resumeFollowUp(waiting.state, { ...shared, searches, how: ['countdown', 'skipped'].includes(message.how) ? message.how : 'button',
+          useTries(tabId, waiting.state.startedAt);
+          ({ state, ...result } = await resumeFollowUp(waiting.state, { ...shared, retries: tries, searches, how: ['countdown', 'skipped'].includes(message.how) ? message.how : 'button',
             waitedMs: Math.max(0, Date.now() - waiting.since) }));
         }
       }
@@ -543,15 +588,44 @@ chrome.runtime.onConnect.addListener((port) => {
         const notes = await notesRequested();
         const pages = kind === 'catchup' ? await pagesRequested() : undefined;
         post({ type: 'run', model, notes, pages });
-        ({ state, ...result } = await runWorkflow({ ...shared, kind: message.kind, searches: message.searches, general: message.general, theme: message.theme, specifics: message.specifics,
+        if (kind === 'catchup') {
+          stopLater(tabId);
+          useTries(tabId);
+        }
+        ({ state, ...result } = await runWorkflow({ ...shared, retries: tries, kind: message.kind, searches: message.searches, general: message.general, theme: message.theme, specifics: message.specifics,
           questions: message.questions, covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, pages, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
       }
-      if (controller.signal.aborted || await launchedTab(url, sender) !== tabId ||
-          snapshots.get(tabId) !== snapshot || (await chrome.tabs.get(tabId)).url !== snapshot.href) {
-        throw new SummaryError(changedPage);
+      const samePage = async () => !controller.signal.aborted && await launchedTab(url, sender) === tabId &&
+        snapshots.get(tabId) === snapshot && (await chrome.tabs.get(tabId)).url === snapshot.href;
+      if (!await samePage()) throw new SummaryError(changedPage);
+      // Try again has to work as well if the reader closes the panel while the failed step waits for its last try.
+      const canGoOn = ({ offered, again, more }) => offered || again || more?.step;
+      const ticket = state && canGoOn(result) ? await keep(tabId, kind, snapshot, state) : undefined;
+      if (result.offered) {
+        // The later tries go on while the reader decides.
+        tries = undefined;
+        stayAwake();
       }
-      const ticket = state && await keep(tabId, kind, snapshot, state);
       post({ type: 'complete', result, ticket });
+      if (!result.more || result.offered) return;
+      // The cards are there, and other runs can start on this page. What is left goes on without blocking them.
+      if (activeWorkflows.get(tabId) === controller) activeWorkflows.delete(tabId);
+      lateRuns.set(tabId, controller);
+      stayAwake();
+      try {
+        const { state: after, ...late } = await finishFollowUp(state, { ...shared, retries: tries, automatic: await searchesAutomatic() });
+        if (!await samePage()) throw new SummaryError(changedPage);
+        if (result.more.step) await forget(tabId, kind);
+        const next = after && canGoOn(late) ? await keep(tabId, kind, snapshot, after) : undefined;
+        if (late.offered) {
+          tries = undefined;
+          stayAwake();
+        }
+        post({ type: 'late', result: late, ticket: next });
+      } catch {
+        // Stopped, or the page changed. The cards stay as they are.
+        post({ type: 'late' });
+      }
     } catch (error) {
       const ticket = error.state && !disconnected ? await keep(tabId, message.kind, snapshots.get(tabId), error.state).catch(() => undefined) : undefined;
       post({ type: 'error', kind: error instanceof CanceledError ? 'cancelled' : 'error', ticket, record: error.record, gone: error.gone,
@@ -559,8 +633,16 @@ chrome.runtime.onConnect.addListener((port) => {
         ...(error instanceof SummaryError && error.field === 'search' ? { field: 'search', index: error.index, question: error.question } : {}) });
     } finally {
       if (activeWorkflows.get(tabId) === controller) activeWorkflows.delete(tabId);
+      if (lateRuns.get(tabId) === controller) lateRuns.delete(tabId);
+      tries?.stop();
+      if (laterTries.get(tabId)?.stopped) laterTries.delete(tabId);
     }
   });
+  function useTries(tabId, startedAt) {
+    tries = laterTries.get(tabId);
+    if (!tries || tries.stopped) tries = createRetries({ startedAt });
+    laterTries.set(tabId, tries);
+  }
 });
 
 // The theme and searches for Catch me up since.... The reader asks once per page and keeps the answer.

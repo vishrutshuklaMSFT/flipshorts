@@ -7,9 +7,9 @@ import { boundedJson, instructionText, linkedPage, publicSource, sourceIdentity,
 // A page that can't be read, or turns out to be something else, never stops a run: its search result is used as before.
 
 const endpoint = 'https://api.fetch.tinyfish.ai';
-// In a real run, pages that opened took 1.3 seconds at most, and pages that didn't used up the whole limit.
-const pageTime = 4000;
-const requestTime = 10000;
+// In a real run, pages that opened took 1.3 seconds at most, and pages that didn't used up the whole limit. Later tries bring a longer one.
+const shortPage = 4000;
+const shortRequest = 10000;
 const responseLimit = 8 * 1024 * 1024;
 const longestPage = 200000;
 const longestLine = 20000;
@@ -21,14 +21,17 @@ export const roundShare = 14000;
 const statusReasons = { 400: 'TinyFish rejected the request.', 401: 'TinyFish rejected the key.', 402: 'TinyFish reports insufficient wallet credit.',
   403: 'TinyFish does not allow this account to read pages.', 429: 'TinyFish reached a rate limit or daily allowance.' };
 
-// One request for up to ten pages. Returns what TinyFish said about each address, in the same order. It never throws.
-export async function fetchPages({ key, urls, fetcher, signal, trace }) {
+// Failures that can be over a moment later. A site that refuses, a missing page or an empty one stays that way.
+const passingCodes = new Set(['timeout', 'target_unreachable', 'proxy_error']);
+// One request for up to ten pages. Returns what TinyFish said about each address, in the same order. It never throws. `passing` marks a failure
+// that is worth another try, and `stop` one that every other request would meet too, such as a rejected key.
+export async function fetchPages({ key, urls, fetcher, signal, trace, pageTime = shortPage, requestTime = shortRequest }) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTime)]);
   const start = performance.now();
   const elapsedMs = () => performance.now() - start;
-  const none = (reason, data) => {
+  const none = (reason, marks, data) => {
     trace('error', 'TinyFish', 'Source pages · Not read', { reason, ...data, elapsedMs: elapsedMs() });
-    return urls.map(() => ({ reason }));
+    return urls.map(() => ({ reason, ...marks }));
   };
   trace('search', 'TinyFish', 'Source pages · Request', { urls, format: 'markdown', per_url_timeout_ms: pageTime });
   let data;
@@ -37,11 +40,12 @@ export async function fetchPages({ key, urls, fetcher, signal, trace }) {
       headers: { 'X-API-Key': key, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ urls, format: 'markdown', per_url_timeout_ms: pageTime }) });
     if (!response.ok) {
       if (response.body) void response.body.cancel().catch(() => {});
-      return none(statusReasons[response.status] ?? 'TinyFish could not read pages right now.', { httpStatus: response.status });
+      return none(statusReasons[response.status] ?? 'TinyFish could not read pages right now.', response.status >= 500 ? { passing: true } : { stop: true }, { httpStatus: response.status });
     }
     data = await boundedJson(response, responseLimit);
   } catch (error) {
-    return none(deadline.aborted || error?.name === 'TimeoutError' ? 'The pages took too long.' : error instanceof TypeError ? 'The connection to TinyFish failed.' : 'TinyFish sent an unreadable or oversized answer.');
+    const late = deadline.aborted || error?.name === 'TimeoutError', lost = error instanceof TypeError;
+    return none(late ? 'The pages took too long.' : lost ? 'The connection to TinyFish failed.' : 'TinyFish sent an unreadable or oversized answer.', late || lost ? { passing: true } : {});
   }
   const pages = Array.isArray(data?.results) ? data.results : [], errors = Array.isArray(data?.errors) ? data.errors : [];
   trace('search', 'TinyFish', 'Source pages · Response', { httpStatus: 200, pages: pages.length, errors: errors.length, elapsedMs: elapsedMs() });
@@ -51,8 +55,9 @@ export async function fetchPages({ key, urls, fetcher, signal, trace }) {
     if (typeof page?.text === 'string' && page.text.trim()) {
       return { text: page.text, finalUrl: page.final_url, published: page.published_date, latencyMs: Number.isFinite(page.latency_ms) ? page.latency_ms : undefined };
     }
-    const code = errors.find((item) => same(item?.url, url))?.error;
-    return { reason: typeof code === 'string' && /^[a-z_]{3,40}$/.test(code) ? code : page ? 'empty_content' : 'no answer for this page' };
+    const { error: code, status } = errors.find((item) => same(item?.url, url)) ?? {};
+    return { reason: typeof code === 'string' && /^[a-z_]{3,40}$/.test(code) ? code : page ? 'empty_content' : 'no answer for this page',
+      ...(passingCodes.has(code) || (code === 'target_http_error' && status >= 500) ? { passing: true } : {}) };
   });
 }
 

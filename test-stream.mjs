@@ -10,7 +10,8 @@ import { detectArticleLanguage } from './FlipShorts/article-language.js';
 import { fitCard } from './FlipShorts/card-fit.js';
 import { earlierDate, historyText, newRecord, readableDate, searchHistory, testResults } from './FlipShorts/checks.js';
 import { commonWords, copyOf, likelyPairs, namesCentral, touches, toldBefore } from './FlipShorts/compare.js';
-import { approvedSearches, continueFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
+import { approvedSearches, continueFollowUp, finishFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
+import { createRetries } from './FlipShorts/retries.js';
 import { timeLimit } from './FlipShorts/model-turn.js';
 import { continueComments, fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
 import { aboutArticle, checkQuestions, checkTheme, coveredPoints, lockedQuestions, questionKinds, questionsPrompt, questionsSchema, themePrompt, usableSearches } from './FlipShorts/searches.js';
@@ -917,6 +918,7 @@ function follow({ tiny = (query) => found(query), open = () => assert.fail('no p
   const run = { bodies: [], reviews: [], sent: [], models: new Set(), queries: [], opened: [], events: [], waits: [] };
   const queue = [...answers];
   const shared = { key: noted.key, tinyFishKey: noted.tinyFishKey, article: story, signal: new AbortController().signal, emit: (event) => run.events.push(event), sleep: async (ms) => { run.waits.push(ms); },
+    retries: createRetries({ sleep: async () => {} }),
     fetcher: async (address, { body }) => {
       const url = new URL(address);
       if (url.hostname === 'api.search.tinyfish.ai') {
@@ -926,7 +928,7 @@ function follow({ tiny = (query) => found(query), open = () => assert.fail('no p
       const request = JSON.parse(body);
       if (url.hostname === 'api.fetch.tinyfish.ai') {
         run.opened.push(request.urls);
-        const all = request.urls.map((url) => open(url, run.opened.length));
+        const all = await Promise.all(request.urls.map((url) => open(url, run.opened.length)));
         return all.find((item) => item instanceof Response) ?? Response.json({ results: all.flatMap((item, i) => item.error ? [] : [{ url: request.urls[i], final_url: request.urls[i], published_date: null, latency_ms: 900, format: 'markdown', ...item }]),
           errors: all.flatMap((item, i) => item.error ? [{ url: request.urls[i], ...item }] : []) });
       }
@@ -943,6 +945,8 @@ function follow({ tiny = (query) => found(query), open = () => assert.fail('no p
       return answer instanceof Response ? answer : say([{ text: typeof answer === 'string' ? answer : JSON.stringify(request.tools ? answer : inFull(answer, JSON.parse(request.contents[0].parts[0].text))), thoughtSignature: mark }]);
     } };
   run.start = () => runWorkflow({ ...noted, ...shared, kind: 'catchup', searches, theme: about.theme, specifics: ['Northwind', 'Not in the text'], questions: locked, ...options });
+  run.retries = shared.retries;
+  run.finish = (state, more) => finishFollowUp(state, { ...shared, automatic: options.automatic, ...more });
   run.again = (state) => continueFollowUp(JSON.parse(JSON.stringify(state)), { ...shared, automatic: options.automatic });
   // The state goes through JSON, as it does in extension storage while the reader decides.
   run.resume = (state, { edit = (search) => search, how = 'button' } = {}) => {
@@ -1412,13 +1416,168 @@ test('Gemini and the reviewer get the pages that could be read, and the search r
 test('when no page can be read, the run ends as it does without pages', async () => {
   const answers = () => [{ cards: [update('S1', { copy: 'Northwind reviewed the pilot.' })] }, plan({ checks: fine(['T1'], { quote: 'Northwind pilot reviewed' }) })];
   const { record: { pages: off, ...record }, ...plainRun } = await follow({ ...half, pages: false, answers: answers() }).start();
+  // The last two can be over a moment later, so each of the three pages is asked for twice more.
   const broken = [() => new Response(null, { status: 429 }), () => new Response('{"error":{"code":"INVALID_API_KEY"}}', { status: 401 }), () => new Response('<html>'), () => Response.json({ results: 'none' }), () => ({ error: 'timeout' }), () => { throw new TypeError('offline'); }];
-  for (const open of broken) {
+  for (const [i, open] of broken.entries()) {
     const run = follow({ ...half, open, answers: answers() });
-    const { record: { pages, ...other }, ...end } = await run.start();
-    assert.deepEqual([end, other, pages, run.opened.length], [plainRun, record, { on: true, asked: 3, read: 0 }, 1], 'asked once, not repeated');
+    const { state, ...first } = await run.start(), { record: { pages, ...other }, ...end } = state ? await run.finish(state) : first;
+    assert.deepEqual([end, other, pages, run.opened.length], [plainRun, record, { on: true, asked: 3, read: 0 }, i < 4 ? 1 : 7]);
   }
   assert.equal(off.on, false);
+});
+
+// Failures that pass, with made-up answers. The cards never wait for a page or a search that is tried again.
+const byName = (url) => url.split('/').at(-1);
+const settledNow = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+const lateRun = (more) => follow({ ...half, automatic: true, answers: [{ cards: [update('S1', { copy: 'Northwind said the pilot covered three offices.' })] }, plan({ checks: fine(['T1'], { quote: 'No other customer pilot orders were lost.' }) }),
+  { cards: [update('S3', { copy: 'Northwind said the survey covered three offices.' })] }, { answers: [], missed: [], checks: fine(['T2'], { quote: 'No other customer survey orders were lost.' }) }], ...more });
+
+test('a page that loads on a later try joins the extra round, or comes in as one last batch', async () => {
+  const tries = {};
+  const flaky = (name) => (url) => byName(url) === name && !(tries[name] = (tries[name] ?? 0) + 1, tries[name] > 1) ? { error: 'timeout' } : pageFor(url);
+  // In time: the reviewer and the writer get the page, and nothing is left to do afterwards.
+  const soon = follow({ ...half, open: flaky('survey'), automatic: true, answers: [{ cards: [update('S1', { copy: 'Northwind said the pilot covered three offices.' })] },
+    plan({ checks: fine(['T1'], { quote: 'No other customer pilot orders were lost.' }), unused: [{ source: 'S3', question: '' }] }), { cards: [update('S3', { copy: 'Northwind said the survey covered three offices.' })] }, { answers: [], missed: [], checks: fine(['T2'], { quote: 'No other customer survey orders were lost.' }) }] });
+  const joined = await soon.start();
+  assert.deepEqual(soon.opened.map((urls) => urls.map(byName)), [['pilot', 'ruling', 'survey'], ['survey']]);
+  assert.deepEqual([joined.more, joined.state, joined.cards.map(({ sourceId, added }) => [sourceId, added]), joined.record.pages], [undefined, undefined, [['S1', undefined], ['S3', 'review']], { on: true, asked: 3, read: 3 }]);
+  assert.match(JSON.stringify(soon.bodies[5].contents.at(-1)), /No other customer survey orders were lost/);
+  assert.equal(soon.events.find(({ stage }) => stage === 'later-request').data.per_url_timeout_ms, 10000, 'with more time than the first try');
+
+  // Too late for that: the cards are complete without it, and it is added in the order of the dates, after the same review.
+  let arrive;
+  const slow = new Promise((resolve) => { arrive = resolve; });
+  const late = lateRun({ open: (url, n) => byName(url) !== 'survey' ? pageFor(url) : n === 1 ? { error: 'timeout' } : slow });
+  const { state, ...first } = await late.start();
+  assert.deepEqual([first.cards.length, first.more, first.message, late.sent.length], [1, { sources: 1, searches: 0, step: false }, '1 update from 3 dated sources.', 5]);
+  const finishing = late.finish(state);
+  arrive({ ...pageFor('https://paper.example.com/survey'), published_date: '2026-09-05' });
+  const { state: rest, ...end } = await finishing;
+  assert.deepEqual([rest, end.more, end.message, late.sent.length], [undefined, undefined, '2 updates from 3 dated sources.', 7], 'two more calls');
+  assert.deepEqual(end.cards.map(({ sourceId, added, sourceDate }) => [sourceId, added, sourceDate]), [['S3', 'late', '2026-09-05'], ['S1', undefined, '2026-10-01']]);
+  assert.deepEqual([end.record.pages.read, verdict(end, 'claims').result, verdict(end, 'repeat').result], [3, 'Passed', 'Passed']);
+  assert.equal(late.events.filter(({ type }) => type === 'cards').length, 2, 'nothing is shown before it was checked');
+  assert.doesNotMatch(JSON.stringify([late.events, state]), /dummy-/);
+
+  // A last batch that can't be checked leaves the cards alone.
+  for (const from of [6, 7]) {
+    const broken = lateRun({ open: (url, n) => byName(url) === 'survey' && n === 1 ? { error: 'timeout' } : pageFor(url), fail: (number) => number >= from ? new Response(null, { status: 429 }) : undefined });
+    const start = await broken.start(), after = await broken.finish(start.state);
+    assert.deepEqual([start.cards.length, after.cards, after.message, after.again], [1, start.cards, start.message, undefined]);
+  }
+});
+
+test('later tries end after two, and only failures that pass are tried again', async () => {
+  const play = async (failure) => {
+    const run = lateRun({ open: (url) => byName(url) === 'survey' ? failure() : pageFor(url) });
+    const { state, ...first } = await run.start(), end = state ? await run.finish(state) : first;
+    return [run.opened.length, end.cards.length, end.message, end.record.pages.read, run.sent.length];
+  };
+  const same = [1, '1 update from 3 dated sources.', 2, 5];
+  for (const failure of [{ error: 'timeout' }, { error: 'target_unreachable' }, { error: 'target_http_error', status: 502 }]) assert.deepEqual(await play(() => failure), [3, ...same], failure.error);
+  for (const failure of [{ error: 'bot_blocked' }, { error: 'login_required' }, { error: 'page_not_found', status: 404 }, { error: 'target_http_error', status: 403 }]) assert.deepEqual(await play(() => failure), [1, ...same], failure.error);
+  // A rejected key or a used up allowance ends every other try.
+  for (const status of [401, 429]) {
+    const run = lateRun({ open: (url, n) => n > 1 ? new Response(null, { status }) : byName(url) === 'pilot' ? pageFor(url) : { error: 'timeout' } });
+    const { state } = await run.start();
+    if (state) await run.finish(state);
+    await settledNow();
+    assert(run.opened.length <= 3, `${status}: ${run.opened.length} requests`);
+  }
+});
+
+test('a search that works on a later try counts, and its results get cards', async () => {
+  let calls = 0;
+  const answers = [{ cards: [update('S1')] }, plan({ unused: [{ source: 'S11', question: '' }] }), { cards: [update('S11')] }, { answers: [], missed: [], checks: fine(['T2']) }];
+  const run = follow({ answers, automatic: true, tiny: (query) => query === searches[1] && ++calls === 1 ? down() : found(query) });
+  const end = await run.start();
+  assert.deepEqual([run.queries.length, end.message, end.kind, end.record.questions[1].tried], [3, '2 updates from 14 dated sources.', 'detail', [{ search: searches[1] }]], 'up to four more sources');
+  // Nothing at all was found at first, so there is nothing to show, and only then does the run wait.
+  const none = follow({ answers: [{ cards: [update('S1')] }, plan()], tiny: (query, n) => n <= 2 ? down() : found(query) });
+  const waited = await none.start();
+  assert.equal(waited.cards.length, 1);
+  await assert.rejects(follow({ answers, tiny: down }).start(), /HTTP 503/);
+});
+
+test('an important result whose page never loads gets its headline as a card, unless something speaks against it', async () => {
+  const headline = 'Harbor city sues Northwind over its AI agents';
+  const play = async ({ title = headline, missed = [], cards = [], pages = true, first = update('S1'), covered: facts } = {}) => {
+    const run = follow({ tiny: news([{ title: 'Northwind report', snippet: quote, url: 'report' }, { title, url: 'sues' }]), ids: ['S1', 'S2'], open: (url) => byName(url) === 'report' ? { text: 'A later report. Northwind report says more.' } : { error: 'timeout' }, pages, automatic: true, ...(facts ? { covered: facts } : {}),
+      answers: [{ cards: [first] }, plan({ answers: [{ question: 'Q1', answeredBy: 'T1' }, { question: 'Q2', answeredBy: 'none' }], unused: [{ source: 'S2', question: 'Q2' }] }), { cards }, { answers: [], missed, checks: cards.length ? fine(['T2'], { quote: title }) : [] }] });
+    const { state, ...start } = await run.start();
+    return { run, end: state ? await run.finish(state) : start };
+  };
+  const { run, end } = await play();
+  assert.deepEqual(end.cards.map(({ heading, copy, headline: only, quoted, story }) => [heading, copy, only, quoted, story]).at(-1), [headline, '', true, true, 'related']);
+  assert.deepEqual([end.cards.length, end.record.questions[1].answeredBy, verdict(end, 'missed').result], [2, end.cards[1].id, 'Fixed'], 'its question leads to it');
+  const told = JSON.parse(run.reviews[1].contents[0].parts[0].text);
+  assert.deepEqual(told.sourcesWithoutCard.map(({ id, important }) => [id, important]), [['S2', true]]);
+  assert.match(run.reviews[1].systemInstruction.parts[0].text, /A source marked important was found to matter before/);
+  assert.doesNotMatch(run.reviews[0].systemInstruction.parts[0].text, /marked important/);
+  const verdictOfGemini = { source: 'S2', question: 'none', titleSaysIt: true, storyQuote: '' };
+  for (const [name, more] of Object.entries({ 'not new, says Gemini': { missed: [{ ...verdictOfGemini, isNew: false }] }, 'a headline that breaks off': { title: 'Harbor city sues Northwind over its AI…' }, 'an old day': { title: 'Harbor city sued Northwind over AI agents on July 1, 2026' },
+    'a covered fact': { covered: [`${headline}, court papers say.`] }, 'nothing about the main point': { title: 'Harbor city opens a new swimming pool this winter' }, 'the same event as a card': { first: update('S1', { heading: 'Harbor city takes Northwind to court', copy: 'A later report says that it sues.' }) }, 'pages turned off': { pages: false } })) {
+    assert.equal((await play(more)).end.cards.length, 1, name);
+  }
+});
+
+test('a step that Gemini could not finish is tried once more in the background, with the cards on screen', async () => {
+  const answers = () => [{ cards: [update('S1')] }, plan()];
+  const calm = await follow({ answers: answers() }).start();
+  const run = follow({ answers: answers(), fail: (number) => number >= 5 && number <= 7 ? down() : undefined });
+  const { state, ...first } = await run.start();
+  assert.deepEqual([first.cards.length, first.kind, first.message, first.again, first.more], [1, 'detail', '1 update from 10 dated sources.', undefined, { sources: 0, searches: 0, step: true }], 'no warning while it is still being tried');
+  assert.match(first.stopped, /The review could not finish\. .+tried 3 times/);
+  const { state: rest, ...end } = await run.finish(state);
+  assert.deepEqual([rest, end.cards, end.message, end.record, run.waits.at(-1), run.queries.length], [undefined, calm.cards, calm.message, calm.record, 30000, 2]);
+  // Still down: then Try again, as before, and never a third time by itself.
+  const down2 = follow({ answers: answers(), fail: (number) => number >= 5 ? down() : undefined });
+  const start = await down2.start(), last = await down2.finish(start.state);
+  assert.deepEqual([last.again, last.more, last.kind, last.cards.length, down2.sent.length], [true, undefined, 'notice', 1, 10]);
+  assert.match(last.message, /The review could not finish\..+tried 3 times/);
+  // A quota, a rejected key or a blocked answer is not over in half a minute.
+  for (const failure of [() => new Response(null, { status: 429 }), () => new Response(null, { status: 401 })]) {
+    const stopped = await follow({ answers: answers(), fail: (number) => number === 5 ? failure() : undefined }).start();
+    assert.deepEqual([stopped.again, stopped.more, stopped.kind], [true, undefined, 'notice']);
+  }
+  const blocked = await follow({ answers: [answers()[0], new Response(`data: ${JSON.stringify({ promptFeedback: { blockReason: 'OTHER' } })}\n\n`)] }).start();
+  assert.deepEqual([blocked.again, blocked.more], [undefined, undefined]);
+  // The late review finds something to search for, and the reader decides as always.
+  const asks = follow({ answers: [answers()[0], openQ2(better)], fail: (number) => number >= 5 && number <= 7 ? down() : undefined });
+  const offered = await asks.finish((await asks.start()).state);
+  assert.deepEqual([offered.offered.map(({ search }) => search), asks.queries.length], [[better], 2]);
+});
+
+test('Cancel, Skip and Pause end or hold the later tries', async () => {
+  let tried = 0;
+  const canceling = new AbortController(), never = new Promise(() => {});
+  const run = lateRun({ open: (url, n) => byName(url) !== 'survey' ? pageFor(url) : n === 1 ? { error: 'timeout' } : (tried++, never) });
+  const { state } = await run.start(), calls = run.sent.length, finishing = run.finish(state, { signal: canceling.signal });
+  canceling.abort();
+  run.retries.stop();
+  await assert.rejects(finishing);
+  await settledNow();
+  assert.deepEqual([tried, run.sent.length, state.cards.length], [1, calls, 1]);
+
+  // Skip promises that nothing more goes to TinyFish. What had already arrived is still used.
+  const skipping = follow({ ...half, open: (url, n) => byName(url) === 'pilot' ? pageFor(url) : n === 1 ? { error: 'timeout' } : byName(url) === 'ruling' ? pageFor(url) : never,
+    answers: [{ cards: [update('S1', { copy: 'Northwind said the pilot covered three offices.' })] }, openQ2(better, { checks: fine(['T1'], { quote: 'No other customer pilot orders were lost.' }) }),
+      { cards: [update('S2', { copy: 'Northwind said the ruling covered three offices.' })] }, { answers: [], missed: [], checks: fine(['T2'], { quote: 'No other customer ruling orders were lost.' }) }] });
+  const asked = await skipping.start();
+  await settledNow();
+  const sent = [skipping.opened.length, skipping.queries.length];
+  assert.equal(asked.offered.length, 1);
+  const skipped = await skipping.resume(asked.state, { how: 'skipped' });
+  assert.deepEqual([[skipping.opened.length, skipping.queries.length], skipped.more, skipped.cards.map(({ sourceId }) => sourceId)], [sent, undefined, ['S1', 'S2']]);
+  assert(skipping.retries.stopped);
+
+  const attempts = [], held = createRetries({ sleep: async () => {} });
+  held.add('page', 'S1', async (n) => { attempts.push(n); held.hold(); return { passing: true }; });
+  await settledNow();
+  assert.deepEqual([attempts, held.open()], [[1], 1], 'paused: no new try starts');
+  held.release();
+  await settledNow();
+  assert.deepEqual([attempts, held.open()], [[1, 2], 0]);
 });
 
 test('with the switch off no page is opened, and Gemini gets nothing new', async () => {
@@ -1506,7 +1665,9 @@ test('Try again goes on from any failed call with the whole history, and repeats
       ({ state } = error);
     } else {
       ({ state, ...first } = await run.start());
-      assert.deepEqual([first.again, first.kind, first.cards.length], [true, 'notice', call === 8 ? 3 : 1], 'the cards stay');
+      assert.deepEqual([first.again, first.more.step, first.kind, first.cards.length], [undefined, true, 'detail', call === 8 ? 3 : 1], 'the cards stay, and the step gets a last try in the background');
+      // The reader closes the panel before that. Try again then starts from here.
+      Object.assign(first, { message: first.stopped });
       assert.match(first.message, /tried 3 times/);
       assert.equal(verdict(first, 'questions').result, call === 5 ? 'Not run' : 'Warning');
     }

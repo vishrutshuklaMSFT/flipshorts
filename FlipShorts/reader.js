@@ -16,7 +16,7 @@ const embedded = window.parent !== window && Boolean(globalThis.chrome?.runtime?
 const extension = Boolean(globalThis.chrome?.runtime?.id);
 const unavailable = extension && !embedded && new URLSearchParams(location.search).get('notice') === 'unsupported';
 const debug = embedded ? createDebugView({ simulateFailure: (event) => runSummary(event, true),
-  beforeOpen: () => showTransparency(false), article: () => article, other: () => workflows?.debugRun() }) : null;
+  beforeOpen() { showTransparency(false); workflows?.leaving(); }, afterClose: () => workflows?.returned(), article: () => article, other: () => workflows?.debugRun() }) : null;
 const shortsNote = createNote($('shorts-note'));
 const locale = {
   en: { beat: 'CARD', next: 'COMING UP', end: 'END OF STORY', done: 'You’ve reached the last card.' },

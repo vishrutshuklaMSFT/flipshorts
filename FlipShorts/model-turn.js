@@ -25,6 +25,8 @@ const lasting = new Set([400, 401, 403, 404, 429]);
 const maxAttempts = 3;
 const retryWaits = [2000, 6000];
 const longestWait = 15;
+// A step that still fails after that gets one more try in the background, after this many seconds.
+export const stepWait = 30;
 const blockedFinish = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
 const blockedAnswer = 'Gemini blocked this response.', blockedAdvice = ' Start a new run, or choose another public article.';
 const recognizedFinish = (value) => finishReasons.has(value) ? value : 'unavailable';
@@ -95,7 +97,8 @@ export function timeLimit(ms, outer, pause = sleep) {
   } };
 }
 
-// `again` marks a failure after which the same call may work, by itself or once a key was replaced. `temporary` marks one that FlipShorts repeats by itself.
+// `again` marks a failure after which the same call may work, by itself or once a key was replaced. `temporary` marks one that FlipShorts repeats by itself,
+// and `passing` one that can be over half a minute later: not a quota, a key or a blocked answer.
 const problem = (head, tail, marks) => Object.assign(failure(head + tail), { head, tail, ...marks });
 
 async function providerFailure(response, { headersMs }) {
@@ -133,7 +136,7 @@ async function providerFailure(response, { headersMs }) {
     return problem(`${message} ${check}`, wait || ' Try again later.', { step, again: true });
   }
   if (response.status >= 500) {
-    return problem(`Gemini is temporarily unavailable (HTTP ${response.status}).`, wait || ' Try again later.', { step, again: passing, temporary: passing, retryAfter: retryAfterSeconds });
+    return problem(`Gemini is temporarily unavailable (HTTP ${response.status}).`, wait || ' Try again later.', { step, again: passing, temporary: passing, passing: passing && retryAfterSeconds <= stepWait, retryAfter: retryAfterSeconds });
   }
   return problem(httpFailure(response.status), '', { step, again: [401, 403].includes(response.status) });
 }
@@ -224,7 +227,7 @@ export async function turn({ wait = (ms) => sleep(ms, options.signal), wrong, ..
       if (!(error instanceof SummaryError) || error.lost) {
         const { reason, message } = connectionProblem(error, signal);
         const [head] = message.split(/(?<=\.) /);
-        failed = problem(head, message.slice(head.length), { again: true, temporary: reason !== 'timeout' && !seen.output, step: { title: 'Connection interrupted', data: { reason } } });
+        failed = problem(head, message.slice(head.length), { again: true, passing: true, temporary: reason !== 'timeout' && !seen.output, step: { title: 'Connection interrupted', data: { reason } } });
       }
       const again = failed.temporary && attempt < maxAttempts && !(failed.retryAfter >= longestWait);
       const delay = again ? Math.max(retryWaits[attempt - 1], (failed.retryAfter ?? 0) * 1000) * (1 + Math.random() * .08) : 0;
@@ -232,7 +235,7 @@ export async function turn({ wait = (ms) => sleep(ms, options.signal), wrong, ..
         trace('error', 'Gemini', `${name} · ${failed.step.title}`, { ...failed.step.data, ...(failed.temporary ? { attempt, of: maxAttempts } : {}),
           ...(again ? { retryInSeconds: Math.round(delay / 1000) } : {}) }, again ? { stage: 'retry' } : {});
       }
-      if (!again) throw failed.temporary && attempt > 1 ? problem(`${failed.head} FlipShorts tried ${attempt} times.`, failed.tail, { again: true }) : failed;
+      if (!again) throw failed.temporary && attempt > 1 ? problem(`${failed.head} FlipShorts tried ${attempt} times.`, failed.tail, { again: true, passing: failed.passing }) : failed;
       await wait(delay);
       trace('model', 'Gemini', `${name} · Attempt ${attempt + 1} of ${maxAttempts}`, { request: 'The same request as before.' }, { stage: 'retry-start' });
     }
@@ -292,7 +295,7 @@ async function oneAttempt({ model, key, signal, fetcher, contents, instructions,
         elapsedMs: performance.now() - start } };
       if (code === 429) throw problem('Gemini reports that a quota was reached, but did not identify which limit.', ' Try again later.', { step, again: true });
       if (lasting.has(code)) throw problem(httpFailure(code), '', { step, again: [401, 403].includes(code) });
-      throw problem(begun ? 'Gemini stopped in the middle of its answer.' : `Gemini is temporarily unavailable${code ? ` (HTTP ${code})` : ''}.`, ' Try again later.', { step, again: true, temporary: true });
+      throw problem(begun ? 'Gemini stopped in the middle of its answer.' : `Gemini is temporarily unavailable${code ? ` (HTTP ${code})` : ''}.`, ' Try again later.', { step, again: true, temporary: true, passing: true });
     }
     if ((data.candidates?.length ?? 0) > 1) throw unusable('Gemini returned more than one answer. Try again.');
     usage = data.usageMetadata ?? usage;

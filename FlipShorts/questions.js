@@ -14,7 +14,7 @@ const countOf = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one 
 // editable before a run, showing the state of every question during it, and one line when it is done. Searches for questions that
 // are still open are approved here too. They run when the countdown ends, unless the reader steps in. The countdown moves only
 // while `watching()` says that it can be seen, in the block or in the slim bar that stands in for it.
-export function createQuestions(parent, { describedBy, retry, jump, watching, approve, skip }) {
+export function createQuestions(parent, { describedBy, retry, jump, watching, approve, skip, hold: onHold = () => {} }) {
   const box = add(parent, 'section', '', 'questions');
   box.id = 'catchup-questions';
   const bar = add(box, 'div', '', 'questions-bar');
@@ -244,6 +244,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   }
   function pause(message = 'Paused. Nothing is sent until you select Search now.', kind = 'info') {
     stop();
+    onHold();
     // The buttons stay in place, so keyboard focus is not lost.
     for (const control of [hold, slimHold]) {
       control.setAttribute('aria-disabled', 'true');

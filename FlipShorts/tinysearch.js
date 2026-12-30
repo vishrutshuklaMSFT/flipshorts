@@ -1,6 +1,8 @@
 import { SummaryError } from './gemini.js';
 
 const endpoint = 'https://api.search.tinyfish.ai/';
+// If TinyFish asks for a longer wait, in seconds, the search is not repeated in the background.
+const longestWait = 15;
 export const sourceLimit = 10;
 
 const sensitiveFocus = /(?:www\.|[\p{L}\p{N}]\.[\p{L}]{2,}|\b(?:AIza[\w-]{25,}|sk-[\w-]{12,}|gh[pousr]_[\w-]+|github_pat_[\w-]+|AKIA[A-Z0-9]{16})|\b(?:api[ -]?key|access token|private key|password|social security|home address|account number|medical record|employee id|personal email|client secret)\b|\d(?:[ .-]*\d){6,})/iu;
@@ -171,11 +173,13 @@ function printable(value, size) {
     ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, size) : '';
 }
 
-export async function searchTinyFish({ key, topic, since, today, originalUrl, articleLinks = [], fetcher, signal, trace: record, redact, name = '', report = () => {} }) {
+// An error is `passing` if the same search can work a moment later, and `stop` if every other request would fail too.
+export async function searchTinyFish({ key, topic, since, today, originalUrl, articleLinks = [], fetcher, signal, trace: record, redact, name = '', report = () => {}, limit = 15000 }) {
+  const failed = (message, marks) => Object.assign(new SummaryError(message), marks);
   const trace = (kind, actor, title, ...rest) => record(kind, actor, name ? `${name} · ${title}` : title, ...rest);
   const request = new URL(endpoint);
   request.search = new URLSearchParams({ query: topic, after_date: since, before_date: nextDate(today), domain_type: 'news' });
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
   const start = performance.now();
   trace('search', 'TinyFish', 'Request', { topic, originalDateExclusive: since, lastDateInclusive: today,
     after_date: since, before_date: request.searchParams.get('before_date'), domain_type: 'news' }, { stage: 'search-request' });
@@ -188,8 +192,8 @@ export async function searchTinyFish({ key, topic, since, today, originalUrl, ar
     signal.throwIfAborted();
     const timeout = deadline.reason?.name === 'TimeoutError' || error?.name === 'TimeoutError';
     trace('error', 'TinyFish', 'Connection interrupted', { reason: timeout ? 'timeout' : 'network', elapsedMs: performance.now() - start });
-    throw new SummaryError(timeout ? 'TinyFish Search timed out. Wait a moment and try again.'
-      : 'Could not connect to TinyFish Search. Check your internet connection and try again.');
+    throw failed(timeout ? 'TinyFish Search timed out. Wait a moment and try again.'
+      : 'Could not connect to TinyFish Search. Check your internet connection and try again.', { passing: true });
   }
   trace(response.ok ? 'search' : 'error', 'TinyFish', 'Response status', { httpStatus: response.status, headersMs: performance.now() - start });
   if (!response.ok) {
@@ -205,15 +209,16 @@ export async function searchTinyFish({ key, topic, since, today, originalUrl, ar
     const retryAfter = response.headers.get('Retry-After');
     const wait = (response.status === 429 || response.status === 503) && /^\d{1,7}$/.test(retryAfter) && Number(retryAfter) > 0 ? Number(retryAfter) : null;
     if (wait) trace('search', 'TinyFish', 'Retry guidance', { retryAfterSeconds: wait });
-    throw new SummaryError((messages[response.status] ?? `TinyFish Search could not complete this request (HTTP ${response.status}). Try again later.`) +
-      (wait ? ` TinyFish says to wait at least ${wait} ${wait === 1 ? 'second' : 'seconds'} before retrying.` : ''));
+    throw failed((messages[response.status] ?? `TinyFish Search could not complete this request (HTTP ${response.status}). Try again later.`) +
+      (wait ? ` TinyFish says to wait at least ${wait} ${wait === 1 ? 'second' : 'seconds'} before retrying.` : ''),
+    { passing: response.status >= 500 && !(wait > longestWait), stop: [401, 402, 403, 429].includes(response.status) });
   }
   let data;
   try { data = await boundedJson(response, 192 * 1024); }
-  catch {
+  catch (error) {
     signal.throwIfAborted();
-    if (deadline.aborted) throw new SummaryError('TinyFish Search timed out. Wait a moment and try again.');
-    throw new SummaryError('TinyFish returned an unreadable or oversized result. Try another public topic.');
+    if (deadline.aborted) throw failed('TinyFish Search timed out. Wait a moment and try again.', { passing: true });
+    throw failed('TinyFish returned an unreadable or oversized result. Try another public topic.', { passing: error instanceof TypeError });
   }
   if (!Array.isArray(data?.results)) throw new SummaryError('TinyFish returned an unexpected result format. Try the search again.');
   const original = publicSource(originalUrl?.replace(/^http:/, 'https:'));

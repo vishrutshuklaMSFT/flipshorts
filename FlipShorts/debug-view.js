@@ -124,7 +124,7 @@ function createPromptView(section, attempt, simulated) {
 }
 
 // Shorts keeps its own run here. The other tabs hand over theirs through `other`, which is empty while Shorts is selected.
-export function createDebugView({ simulateFailure, beforeOpen, article, other }) {
+export function createDebugView({ simulateFailure, beforeOpen, afterClose, article, other }) {
   const panel = $('debug-panel');
   const bar = $('debug-bar');
   const reader = $('reader-body');
@@ -294,6 +294,7 @@ export function createDebugView({ simulateFailure, beforeOpen, article, other })
       return;
     }
     reader.scrollTop = readerScroll;
+    afterClose();
     if (revealError && !$('request-status').hidden) $('request-status').focus();
     else trigger.focus({ preventScroll: true });
     revealError = false;
