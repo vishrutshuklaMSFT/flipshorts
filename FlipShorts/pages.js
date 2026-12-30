@@ -1,6 +1,6 @@
 import { namedDates, readableDate } from './checks.js';
 import { copyOf } from './compare.js';
-import { endsWhole, plainWords, splitSentences, unspaced } from './evidence.js';
+import { endsWhole, plainWords, splitSentences, unspaced, wholeTitle } from './evidence.js';
 import { boundedJson, exactAddress, instructionText, linkedPage, publicSource, sourceIdentity, subjectWord, topicKey } from './tinysearch.js';
 
 // Opens the pages behind the search results Gemini chose, with TinyFish's TinyFetch, and keeps the parts that matter for this run.
@@ -55,7 +55,7 @@ export async function fetchPages({ key, urls, fetcher, signal, trace, pageTime =
   return urls.map((url) => {
     const page = pages.find((item) => same(item?.url, url));
     if (typeof page?.text === 'string' && page.text.trim()) {
-      return { text: page.text, finalUrl: page.final_url, published: page.published_date, latencyMs: Number.isFinite(page.latency_ms) ? page.latency_ms : undefined };
+      return { text: page.text, title: page.title, finalUrl: page.final_url, published: page.published_date, latencyMs: Number.isFinite(page.latency_ms) ? page.latency_ms : undefined };
     }
     const { error: code, status } = errors.find((item) => same(item?.url, url)) ?? {};
     return { reason: typeof code === 'string' && /^[a-z_]{3,40}$/.test(code) ? code : page ? 'empty_content' : 'no answer for this page',
@@ -227,5 +227,6 @@ export function usePage(page, source, { since, today, originalUrl, articleText, 
   const facts = { ...dates, charactersFound: total, charactersUsed: passages.join('').length, latencyMs };
   if (published && published <= since) return { result: 'read', leave: 'date', reason: 'the page says it was published on or before the article’s date', ...facts };
   const date = published && published <= today && published !== source.publicationDate ? published : undefined;
-  return { result: 'read', passages, lead, ...(date ? { date } : {}), ...facts };
+  const own = typeof page.title === 'string' ? redact(plainLine(page.title.slice(0, longestLine))) : '', title = instructionText.test(own) || /https?:\/\//i.test(own) ? '' : wholeTitle(source.title, own);
+  return { result: 'read', passages, lead, ...(title ? { title } : {}), ...(date ? { date } : {}), ...facts };
 }

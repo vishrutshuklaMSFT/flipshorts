@@ -9,14 +9,14 @@ import { recordCadence } from './FlipShorts/card-replay.js';
 import { detectArticleLanguage } from './FlipShorts/article-language.js';
 import { fitCard } from './FlipShorts/card-fit.js';
 import { earlierDate, historyText, newRecord, readableDate, searchHistory, testResults } from './FlipShorts/checks.js';
-import { commonWords, copyOf, likelyPairs, namesCentral, touches, toldBefore, varied } from './FlipShorts/compare.js';
+import { commonWords, copyOf, likelyPairs, namesCentral, opensWithStory, touches, toldBefore, varied } from './FlipShorts/compare.js';
 import { approvedSearches, continueFollowUp, finishFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
 import { createRetries } from './FlipShorts/retries.js';
 import { runText, timesLine } from './FlipShorts/steps.js';
 import { timeLimit } from './FlipShorts/model-turn.js';
 import { continueComments, fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
 import { aboutArticle, checkQuestions, checkTheme, coveredPoints, latestSearch, latestWindow, lockedQuestions, questionKinds, questionsPrompt, questionsSchema, themePrompt, usableSearches } from './FlipShorts/searches.js';
-import { finished, numbered, ownWords, sentenceById, wholeSentences } from './FlipShorts/evidence.js';
+import { finished, numbered, ownWords, sentenceById, wholeSentences, wholeTitle } from './FlipShorts/evidence.js';
 import { firstOf, pointAt, pointedCheck, pointedMiss } from './replay/point-at.mjs';
 import { pageShare, usePage } from './FlipShorts/pages.js';
 import { articleSearchFocus, linkedPage, mixSources, publicSearchFocus, resultDate, searchTinyFish, sourceDate, sourceIdentity } from './FlipShorts/tinysearch.js';
@@ -882,8 +882,8 @@ test('only whole sentences of a search result count as evidence', () => {
     ['The council approved the plan.', 'It says training pauses for a second time.', '', '', 'Done.'], 'a full stop is added only where the source ends too');
   assert.deepEqual(ownWords(source, { heading: 'Register', copy: 'It lists it' }), { heading: source.title, copy: 'A register lists it.', keyword: 'Agents escape again…' });
   assert.equal(ownWords({ ...source, snippet: '' }, { heading: 'a', copy: 'b' }), undefined);
-  const long = ownWords({ title: 'Word '.repeat(30).trim(), snippet: `The ${'council '.repeat(60)}met.` }, { heading: 'a', copy: 'b' });
-  assert(long.heading.length <= 82 && long.copy.length <= 350 && /(?:Word|council)…$/.test(long.heading) && /council…$/.test(long.copy), 'cut at a word');
+  const headline = 'Word '.repeat(30).trim(), long = ownWords({ title: headline, snippet: `The ${'council '.repeat(60)}met.` }, { heading: 'a', copy: 'b' });
+  assert(long.heading === headline && long.copy.length <= 350 && /council…$/.test(long.copy), 'the whole headline, and a text cut at a word');
 });
 
 const quote = 'A later report.';
@@ -1693,6 +1693,78 @@ test('a result without a card can answer an open question, also if it is about s
   assert.deepEqual([both.left.length, new Set(both.answeredBy).size, both.end.cards.find(({ sourceId }) => sourceId === both.left[0]).also.length], [1, 1, 1]);
   // What is not new gets no card, whatever it answers.
   assert.deepEqual((await play([{ source: 'S5', question: 'Q2', news: 'Kestrel robot clerks left the test hall in few cases.', isNew: false, storyQuote: '' }], [])).left, []);
+});
+
+test('the last check has to say something about the latest news, which goes before older results', async () => {
+  const latest = 'Northwind', older = ['Northwind closes a hall', 'Northwind hires a guard', 'Northwind sells a depot'];
+  const recent = [{ title: 'Northwind chief steps down', snippet: 'The chief of Northwind left on Monday.' }, { title: 'Northwind pauses its tests', snippet: 'Northwind paused all tests of its clerks.' }, { title: 'Northwind says little', snippet: 'Northwind gave no comment.' }];
+  const hit = (item, i) => ({ date: '2026-12-01', url: `https://paper.example.com/${item.title.replaceAll(' ', '-')}`, ...item });
+  const tiny = (query) => Response.json({ results: (query === latest ? recent : query === searches[0] ? [{ title: 'Northwind report', snippet: quote, date: '2026-10-01' }, ...older.map((title, i) => ({ title, snippet: `The staff heard of it in week ${i + 40}.`, date: '2026-09-01' }))] : []).map(hit) });
+  // S1 to S3 are the latest news, S4 the report, and S5 to S7 what the first review wants to use.
+  const unused = ['S5', 'S6', 'S7'].map((source) => ({ source, question: 'none' })), miss = (source, news, more) => ({ source, question: 'none', news, storyQuote: '', ...more });
+  const olderOnes = ['S5', 'S6', 'S7'].map((source, i) => miss(source, `The staff heard of it in week ${i + 40}.`));
+  const play = async (missed, first = {}) => {
+    const run = follow({ tiny, searches: [searches[0], latest], latest, ids: ['S4'], automatic: true, answers: [{ cards: [update('S4')] }, plan({ unused, ...first }), { cards: [] }, { answers: [], missed, checks: [] }] });
+    const end = await run.start();
+    return { run, end, left: end.cards.map(({ sourceId }) => sourceId).sort(), why: Object.fromEntries((run.events.find(({ title }) => title === 'Latest news without a card')?.data.results ?? []).map(({ id, reason }) => [id, reason])) };
+  };
+  const one = await play([...olderOnes, miss('S1', 'The chief of Northwind left on Monday.'), miss('S2', 'Northwind paused all tests of its clerks.', { isNew: false })]);
+  assert.deepEqual(one.run.bodies.at(-1).contents.at(-1).parts[0].functionResponse.response.sourcesToUse.map(({ id }) => id), ['S5', 'S6', 'S7', 'S1', 'S2', 'S3'], 'offered to the turn that writes');
+  assert(JSON.parse(one.run.reviews[1].contents[0].parts[0].text).sourcesWithoutCard.every(({ important }) => important === true));
+  assert.match(one.run.reviews[1].systemInstruction.parts[0].text, /is from the search for the latest news\. List every one of them/);
+  assert.deepEqual([one.left, one.why], [['S1', 'S4', 'S5', 'S6'], { S2: 'not new, says Gemini', S3: 'Gemini was asked about it, but did not list it' }], 'three more cards at most, and the latest news goes first');
+  // An older result that tells the same event is linked from that card.
+  const both = await play([miss('S5', olderOnes[0].news), miss('S1', 'The chief of Northwind left on Monday.', { sameEvent: 'S5' })]);
+  assert.deepEqual([both.left, both.end.cards.find(({ sourceId }) => sourceId === 'S1').also.length], [['S1', 'S4'], 1]);
+  // It is no reason for another call. Then Debug says that nothing looked at it.
+  const none = await play([], { unused: [] });
+  assert.deepEqual([none.run.reviews.length, none.run.bodies.length, new Set(Object.values(none.why)).size, none.why.S1], [1, 4, 1, 'no card was written for it, and there was no last check']);
+});
+
+test('a card is the same story if its source opens with both main names, whatever Gemini calls it', async () => {
+  const names = ['Kestrel', 'Osprey'], opens = (title, ...sentences) => opensWithStory(names, title, sentences), far = ['One.', 'Two.', 'Three.', 'Four.'], both = 'Osprey raided the shop of Kestrel in July.';
+  assert.deepEqual([opens('Town sues Osprey over raid on Kestrel'), opens('Town sues Osprey', 'The suit is long.', both), opens('Osprey pays', ...far.slice(1), both)], [true, true, true]);
+  // Only one of them, only further down, neither in the title, or another event.
+  assert.deepEqual([opens('Shops use Kestrel', 'Kestrel sells lamps.'), opens('Osprey pays', ...far, both), opens('Robot raids in six hours', both), opens('Osprey raids a shop again', both), opens('A second Osprey raid', both)], Array(5).fill(false));
+  assert.equal(opensWithStory(['Kestrel'], 'Kestrel pays', [both]), false, 'one main name is not enough');
+  const article = { ...story, title: 'How Osprey raided Kestrel', text: `${both} Kestrel closed. Osprey said nothing. ${story.text}` };
+  const items = [{ title: 'Town sues Osprey', snippet: `The town filed a suit on Monday. ${both}`, url: 'suit' }, { title: 'Robots raid a bank', snippet: `A gang used robots. The raid took an hour. The bank closed. It opened again. ${both}`, url: 'bank' }];
+  const run = follow({ article, specifics: names, tiny: news(items), ids: ['S1', 'S2'], answers: [{ cards: [update('S1', { heading: 'Osprey sued', copy: 'The town filed a suit on Monday.', story: 'related' }), update('S2', { heading: 'Gang raids like Osprey', copy: 'A gang used robots.', story: 'related' })] },
+    plan({ checks: [...fine(['T1'], { quote: 'The town filed a suit on Monday.', story: 'related', storyQuote: '' }), ...fine(['T2'], { quote: 'A gang used robots.', story: 'related', storyQuote: '' })] })] });
+  const end = await run.start();
+  assert.deepEqual(end.cards.map(({ sourceId, story: label }) => [sourceId, label]).sort(), [['S1', 'same'], ['S2', 'related']]);
+  assert.match(verdict(end, 'story').action, /Code labelled card 1 as the same story/);
+});
+
+test('a headline that is cut off is completed from its page, or is no heading', async () => {
+  const cut = 'Northwind clerk plan draws questions from ...', whole = 'Northwind clerk plan draws questions from three towns';
+  assert.deepEqual([`${whole} | Harbor Post`, whole, `${whole} - Harbor Post`, 'Harbor Post', `${cut}`, 'Northwind clerk plan draws praise from three towns', undefined].map((title) => wholeTitle(cut, title)), [whole, whole, whole, '', '', '', '']);
+  assert.equal(wholeTitle(whole, `${whole} and a city`), '', 'a whole one stays as it is');
+  assert.equal(wholeTitle('Northwind clerk plan draws quest…', whole), whole, 'cut inside a word');
+  assert.equal(ownWords({ title: cut, snippet: 'The town asked for a plan.' }, { heading: 'Plan', copy: 'The town asked.' }), undefined);
+  const items = [{ title: 'Northwind report', snippet: quote, url: 'report' }, { title: cut, snippet: 'Three towns asked Northwind for a plan.', url: 'plan', found: better }];
+  const play = async (title) => {
+    const run = follow({ tiny: news(items), pages: true, automatic: true, open: async (url) => byName(url) === 'plan' ? { title, text: 'Three towns asked Northwind for a plan. The plan of Northwind draws questions about its clerks.' } : { text: 'A later report. Northwind report says more.' },
+      answers: [{ cards: [update('S1')] }, openQ2(better), { cards: [] }, { answers: [], missed: [{ source: 'S2', question: 'none', news: 'Three towns asked Northwind for a plan.', storyQuote: '' }], checks: [] }] });
+    const end = await run.start();
+    return [end.cards.find(({ sourceId }) => sourceId === 'S2')?.heading, run.events.find(({ stage }) => stage === 'recheck-done').data.resultsWithoutCard?.[0].reason];
+  };
+  assert.deepEqual(await play(`${whole} | Harbor Post`), [whole, undefined]);
+  assert.deepEqual(await play(null), [undefined, 'its headline is cut off, and its page gave no whole one']);
+});
+
+test('the last check is pointed to the new card that may answer an open question, and Gemini decides', async () => {
+  const items = [{ title: 'Northwind report', snippet: quote, url: 'report' }, { title: 'Depot reopens with human staff', snippet: 'The depot rehired forty people for customer service.', url: 'depot', found: better }, { title: 'A lamp shop opens', snippet: 'The town opened a shop for lamps.', url: 'lamps', found: 'other' }];
+  const card = update('S2', { heading: 'Northwind depot rehires staff', copy: 'The depot rehired forty people for customer service.' });
+  const play = async (answer) => {
+    const run = follow({ tiny: news(items), automatic: true, questions: locked.map((item) => item.id === 'Q2' ? { ...item, question: 'Did Northwind rehire people for customer service?' } : item),
+      answers: [{ cards: [update('S1')] }, openQ2(better), { cards: [card] }, { answers: [answer], missed: [], checks: fine(['T2'], { quote: items[1].snippet }) }] });
+    const end = await run.start();
+    return { end, told: JSON.parse(run.reviews[1].contents[0].parts[0].text), prompts: run.reviews.map(({ systemInstruction }) => /likelyCard/.test(systemInstruction.parts[0].text)) };
+  };
+  const yes = await play({ question: 'Q2', answeredBy: 'T2', answerFrom: items[1].snippet }), no = await play({ question: 'Q2', answeredBy: 'none', answerFrom: undefined });
+  assert.deepEqual([yes.told.questions.map(({ id, likelyCard }) => [id, likelyCard]), yes.prompts], [[['Q2', 'T2']], [false, true]]);
+  assert.deepEqual([yes, no].map(({ end }) => end.record.questions[1].answeredBy), ['T2', ''], 'code alone answers nothing');
 });
 
 test('a card that only its headline supports stays, and its page is looked at when it arrives', async () => {

@@ -22,7 +22,7 @@ const byModel = 'Gemini found no problem. Code can’t judge meaning, so this is
 
 export function newRecord({ since, today, links, pages = false }) {
   return { since, today, linksKnown: Array.isArray(links), pages: { on: pages, asked: 0, read: 0 }, redated: 0, proposed: 0, dated: 0, linked: 0, copies: 0, dateConflicts: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
-    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], merged: [], missed: [], flagged: {}, about: [], background: [], pairs: [], weakest: [], questions: [], keptFor: [], unmatched: [], answersRefused: [], comparedAgain: [], locked: false, gap: '' };
+    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], sameByNames: [], merged: [], missed: [], flagged: {}, about: [], background: [], pairs: [], weakest: [], questions: [], keptFor: [], unmatched: [], answersRefused: [], comparedAgain: [], locked: false, gap: '' };
 }
 
 const monthNames = Array.from({ length: 12 }, (_, month) => ['long', 'short'].map((style) =>
@@ -189,6 +189,7 @@ export function testResults(record, cards = []) {
     fresh(),
     byGemini('claims', `${all} Every proof is a sentence of its source. Whether it proves the card is Gemini’s judgment.`),
     byGemini('story', '', sentence(`${cards.filter(({ story }) => story === 'same').length} same story, ${cards.filter(({ story }) => story === 'related').length} related.`,
+      numbers(record.sameByNames ?? []).length && `Code labelled ${named(record.sameByNames)} as the same story, because the source names both of the article’s main names right at the start.`,
       numbers(record.keptFor ?? []).length && `Kept ${named(record.keptFor)} for a question, although ${numbers(record.keptFor).length === 1 ? 'it names' : 'they name'} nothing the article is mainly about.`)),
     questions(),
     missed(),

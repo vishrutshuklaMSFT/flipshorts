@@ -202,10 +202,13 @@ function generalSearch(wanted, { theme, specifics }, article) {
 // part in it. In a live trial, this brought four of four later events, and with a plain word more or a shorter window fewer. The names that the
 // headline has come first, and then those the article has most often. Without a name that stands out, there is no such search.
 const latestDays = 60, clearly = 3;
-export function latestSearch(about, article, { earlier = [], secrets = [] } = {}) {
-  const { main, counts } = aboutArticle(about, article), headline = (name) => Number(namesIt(article.title, name));
+export function centralNames({ title, main, counts }) {
+  const headline = (name) => Number(namesIt(title, name));
   const names = main.filter((name) => headline(name) || counts[name] >= clearly).sort((a, b) => headline(b) - headline(a) || counts[b] - counts[a] || a.localeCompare(b));
-  const chosen = names.filter((name, i) => !names.slice(0, i).some((other) => namesIt(other, name) || namesIt(name, other))).slice(0, 2);
+  return names.filter((name, i) => !names.slice(0, i).some((other) => namesIt(other, name) || namesIt(name, other))).slice(0, 2);
+}
+export function latestSearch(about, article, { earlier = [], secrets = [] } = {}) {
+  const chosen = centralNames(aboutArticle(about, article));
   const search = chosen.length ? publicSearchFocus(chosen.join(' '), secrets) : '';
   return search && !earlier.some((other) => fold(other) === fold(search)) ? { search, names: chosen } : undefined;
 }

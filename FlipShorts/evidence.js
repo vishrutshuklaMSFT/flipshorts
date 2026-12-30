@@ -31,6 +31,8 @@ export function splitSentences(text) {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
+// A search result often has only the start of a long title.
+export const cutOff = (title) => trailingOff.test(title);
 export const endsWhole = (text) => terminator.test(text) && !trailingOff.test(text);
 
 // Whether a snippet's first words can start a sentence. When that can't be told, as in scripts without capitals, the answer is no.
@@ -60,6 +62,21 @@ function afterTitle(text, title, marked) {
     }
   }
   return null;
+}
+
+// The whole title of a page, if the search result has only the start of it. The page's own title has to begin with the same words, and the name of the
+// site at its end goes. Otherwise an empty string.
+const longestTitle = 180;
+export function wholeTitle(cut, title) {
+  const start = plainWords(cut);
+  if (!cutOff(cut) || !title || start.join(' ').length < 12) return '';
+  const continues = (text) => {
+    const words = plainWords(text);
+    return start.every((word, i) => i === start.length - 1 ? words[i]?.startsWith(word) : words[i] === word) && words.join(' ').length > start.join(' ').length;
+  };
+  let whole = title.trim();
+  for (const name of [siteName, /\s+[|·]\s+[^|·]+$/]) if (continues(whole.replace(name, ''))) whole = whole.replace(name, '');
+  return continues(whole) && !cutOff(whole) && whole.length <= longestTitle ? whole : '';
 }
 
 // The complete sentences of a snippet, in their own words.
@@ -143,11 +160,12 @@ function quoteAt(sentences, at, before = false) {
   while (before && from > 0 && text(from - 1).length <= longestCopy) from--;
   return text(from);
 }
-const inOwnWords = ({ title }, copy, limit) => ({ heading: shorten(title, 82), copy: shorten(copy, limit), keyword: shorten(title, 24) });
+const inOwnWords = ({ title }, copy, limit) => ({ heading: title, copy: shorten(copy, limit), keyword: shorten(title, 24) });
 
 // A card in the source's own words: its title, and the complete sentence closest to what the card said. Nothing in it is Gemini's.
 // `keep` is something the source says that must be on the card, such as a denial. Then the sentences right before it come along.
 export function ownWords(source, { heading, copy }, keep = '') {
+  if (cutOff(source.title)) return undefined;
   const card = new Set(plainWords(`${heading} ${copy}`));
   const passages = said(source).map(splitSentences);
   const as = (text) => text === undefined ? undefined : inOwnWords(source, text, longestWithDenial);
@@ -167,8 +185,9 @@ export function ownWords(source, { heading, copy }, keep = '') {
 }
 
 // The card for a result that had none: the sentence the reviewer named as the news, word for word. Without one, the headline, if the reviewer
-// says that it tells the news by itself.
+// says that it tells the news by itself. A title that is cut off can't be the heading of a card.
 export function newsCard(source, id, titleSaysIt) {
+  if (cutOff(source.title)) return undefined;
   const found = sentenceById(source, id);
   if (!found?.sentences) return found || titleSaysIt ? headlineCard(source) : undefined;
   const text = quoteAt(found.sentences, found.at);
@@ -177,7 +196,7 @@ export function newsCard(source, id, titleSaysIt) {
 
 // A headline that states the news in full, by itself.
 function headlineCard({ title }) {
-  const whole = !trailingOff.test(title) && (unspaced.test(title) ? title.length >= 8 : plainWords(title).length >= 5);
+  const whole = !cutOff(title) && (unspaced.test(title) ? title.length >= 8 : plainWords(title).length >= 5);
   return whole ? { heading: title, copy: '', keyword: shorten(title, 24), headline: true } : undefined;
 }
 
