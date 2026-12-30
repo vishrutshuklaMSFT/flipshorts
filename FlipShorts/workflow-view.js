@@ -2,7 +2,7 @@ import { historyText, searchHistory, testResults, testsText } from './checks.js'
 import { add, seconds, showMessage, showStart } from './messages.js';
 import { createNote } from './notes.js';
 import { createQuestions } from './questions.js';
-import { addUsage, createSteps, legend, notesOff, runText } from './steps.js';
+import { addUsage, createSteps, legend, notesOff, runText, timesLine } from './steps.js';
 import { createTests } from './tests-view.js';
 import { publicSource } from './tinysearch.js';
 
@@ -166,6 +166,7 @@ function activityText({ stage, data }) {
     case 'later-done': return `TinyFish · Later tries: ${[data.pages && `${data.pages.loaded} of ${pagesText(data.pages.of)} loaded`, data.searches && `${data.searches.loaded} of ${searchesText(data.searches.of)} finished`].filter(Boolean).join(', ')}.`;
     case 'laststep-start': return `Gemini · Trying the step that failed once more in ${data.seconds} seconds…`;
     case 'laststep-done': return 'Gemini · Tried the step that failed once more.';
+    case 'late-skip': return `FlipShorts · Left out ${data.skipped.length} late ${data.skipped.length === 1 ? 'source' : 'sources'} that would add nothing.`;
     case 'late-start': return 'Gemini · Writing cards for sources that arrived later…';
     case 'late-done': return `FlipShorts · ${data.retainedCards ? `Wrote ${cardsText(data.retainedCards)}` : 'No more cards'} for them.`;
     case 'latecheck-start': return 'Reviewer · Checking them…';
@@ -489,9 +490,10 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       more.hidden = true;
       add(more, 'summary', 'About this timeline');
       const basis = add(more, 'p', '', 'hint workflow-basis');
+      const times = add(more, 'p', '', 'hint workflow-times');
       // The slim countdown bar sticks to the end of the panel.
       panel.append(panel.querySelector('.approval-slim'));
-      Object.assign(reading, { head, intro, more, basis, disclosure, controls, settings, checking });
+      Object.assign(reading, { head, intro, more, basis, timing: times, disclosure, controls, settings, checking });
     }
     const debugGroup = document.createElement('section');
     const tests = kind === 'catchup' ? createTests(debugGroup) : undefined;
@@ -501,13 +503,14 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const debugStatus = add(debugGroup, 'p');
     showMessage(debugStatus, 'info', 'No workflow run yet.');
     const debugTime = add(debugGroup, 'p');
+    const debugTimes = add(debugGroup, 'p', '', 'hint workflow-times');
     const debugNotes = add(debugGroup, 'p');
     const debugReplay = button(debugGroup, 'Replay recorded workflow', () => play(views[kind], true));
     debugReplay.hidden = true;
     legend(debugGroup);
     const trace = createSteps(debugGroup);
     views[kind] = { ...reading, kind, start, cancel, saved, restored, editor, play: playButton, status, brief, preview, results, debug: debugGroup,
-      debugStatus, debugTime, debugNotes, debugReplay, trace, note, tests, notes: [], sentSearches: [] };
+      debugStatus, debugTime, debugTimes, times: {}, debugNotes, debugReplay, trace, note, tests, notes: [], sentSearches: [] };
     if (editor) start.disabled = true;
   }
   // What the reader needs changes with the run. Before it: what this is, the questions and what gets sent. Afterwards the timeline comes
@@ -668,12 +671,18 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           : message)));
     };
     steady(view, draw);
+    if (result.cards.length) reached(view, 'first');
     const card = (id) => [...view.results.querySelectorAll('[data-card]')].find((item) => item.dataset.card === id);
     if (before.size) for (const [id, text] of texts()) card(id).toggleAttribute('data-changed', before.get(id) !== text);
     if (focused) (controls(card(focused))[spot] ?? controls(card(focused))[0])?.focus({ preventScroll: true });
     else if (jump) [...view.results.querySelectorAll('[data-jump]')].find(({ dataset }) => dataset.jump === jump)?.focus({ preventScroll: true });
     view.saved.hidden = false;
     view.start.textContent = 'Run again';
+  }
+  // When the reader of a timeline had something to read, from the start of the run and without the time spent waiting for them. Each moment counts
+  // once, when it is reached: `first` when a card of this run is on the page, and `ready` when the run gives back control with its cards.
+  function reached(view, moment) {
+    if (view.editor) view.times[moment] ??= { ms: performance.now() - view.started - view.waited, waited: view.waited };
   }
   function record(view, value, cards) {
     if (!view.tests || !value) return;
@@ -684,7 +693,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   }
   // What the timeline rests on, and how much was left out.
   function showBasis(view) {
-    const { record: basis } = view.fresh ? view : view.savedResult ?? view;
+    const { record: basis, times } = view.fresh ? view : view.savedResult ?? view;
+    view.timing.textContent = timesLine(times);
     const removed = basis?.settled.filter(({ how }) => how === 'removed').length ?? 0;
     view.basis.textContent = `Cards use ${basis?.pages?.read ? `passages from ${pagesText(basis.pages.read)}, and ` : ''}the titles and short extracts of search results.${removed ? ` ${removed} ${removed === 1 ? 'result was' : 'results were'} left out because ${removed === 1 ? 'it' : 'they'} could not be confirmed or had nothing new.` : ''}`;
   }
@@ -717,6 +727,9 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.info.duration = performance.now() - view.started - view.waited;
     view.info.waited = view.waited;
     view.info.outcome = message;
+    // A run that stopped can go on with Try again, and is ready only after that.
+    if (view.fresh && view.cards?.length && !ticket && outcome !== 'error' && outcome !== 'cancelled') reached(view, 'ready');
+    if (view.editor) view.debugTimes.textContent = timesLine(view.times);
     const title = more ? 'Cards ready' : ticket ? 'Run stopped' : 'Run ended';
     trace(view, { ...(more ? {} : { stage: 'outcome' }), kind: outcome === 'error' ? 'error' : 'plugin', actor: 'FlipShorts', title, group: 'Result',
       label: `FlipShorts · ${title}`, ms: performance.now() - view.started, data: { message, ...(more ? { stillTrying: more } : {}) } });
@@ -725,7 +738,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (saved) {
       view.savedRecords = view.trace.events;
       view.savedNote = { notes: view.notes, missing: view.missing };
-      view.savedResult = { record: view.record, cards: view.cards };
+      view.savedResult = { record: view.record, cards: view.cards, times: view.times };
     }
     showNote(view);
     if (late && view.shown) {
@@ -748,13 +761,13 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   // The cards are there, and what failed for a moment is still being tried. The same connection brings what comes of it, and nothing blocks the
   // reader or another run in the meantime. Without a result, the cards stay as they are, and a step that failed can be repeated.
   function goOn(view, connection, { message, stopped = message }, ticket) {
-    const late = view.late = { drop() {
+    const late = view.late = { since: performance.now(), drop() {
       if (view.late !== late) return false;
       view.late = undefined;
       connection.disconnect();
       return true;
     }, stop() {
-      if (late.drop()) finishLate(view, stopped, ticket ? 'notice' : view.final.kind, ticket);
+      if (late.drop()) finishLate(view, late, stopped, ticket ? 'notice' : view.final.kind, ticket);
     } };
     connection.onDisconnect.addListener(late.stop);
     connection.onMessage.addListener((event) => {
@@ -769,12 +782,14 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       } else if (event.type === 'late') {
         const { result, ticket: next } = event;
         if (!result) late.stop();
-        else if (late.drop()) finishLate(view, result.message, result.kind, next, result);
+        else if (late.drop()) finishLate(view, late, result.message, result.kind, next, result);
       }
     });
   }
-  function finishLate(view, message, outcome, ticket, result) {
+  function finishLate(view, late, message, outcome, ticket, result) {
     if (replay?.view === view) stopReplay();
+    // Before the first cards, nothing was in the background for the reader.
+    if (view.times.ready) view.times.background = (view.times.background ?? 0) + performance.now() - late.since;
     steady(view, () => {
       const seen = ({ cards, record: found }) => JSON.stringify([cards, found?.questions]);
       if (result?.cards.length && seen(result) !== seen(view)) {
@@ -799,7 +814,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (view.fresh) {
       view.savedRecords = view.trace.events;
       view.savedNote = { notes: view.notes, missing: false };
-      view.savedResult = { record: view.record, cards: view.cards };
+      view.savedResult = { record: view.record, cards: view.cards, times: view.times };
     }
     view.checking.hidden = true;
     showNote(view);
@@ -958,6 +973,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.sent = view.editor ? view.editor.signature : '';
     view.started = performance.now();
     view.waited = 0;
+    view.times = {};
+    view.debugTimes.textContent = '';
     view.fresh = false;
     view.record = undefined;
     view.tests?.show();
@@ -996,7 +1013,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       usage = addUsage(usage, data.usage);
       cost += data.estimatedUsd === null ? NaN : data.estimatedUsd * 1e9;
     }
-    return runText({ tab: tabNames[kind], ...view.info, started: view.info.startedAt, usage, cost: Object.keys(usage).length ? cost : NaN,
+    return runText({ tab: tabNames[kind], ...view.info, started: view.info.startedAt, times: view.times, busy: Boolean(view.late), usage, cost: Object.keys(usage).length ? cost : NaN,
       steps: view.trace.export(), dropped: view.trace.dropped, retries: [automatic && `${automatic} automatic`, later && `${later} of pages and searches in the background`, last && `${last} of a Gemini step in the background`, asked && `${asked} with Try again`].filter(Boolean).join(', ') || 'None',
       pages: on === undefined ? '' : !on ? 'Off' : opened ? `On, ${read} of ${opened} read` : 'On, none opened', tests: view.record ? [testsText(testResults(view.record, view.cards)), ...(view.record.questions.length ? ['', historyText(searchHistory(view.record, view.cards))] : [])].join('\n') : '' });
   }

@@ -11,7 +11,7 @@ const tests = {
   event: ['One card per event', 'No two cards report the same event, even from different sources. Code looks for likely pairs, and Gemini decides about each.', 'gemini'],
   fresh: ['Every card tells something new', 'Gemini has to name the source sentence that tells what is new since the article. Code checks that the source has it, and that it does not put its news on an earlier day. Without one, the card goes.', 'proof'],
   claims: ['Every sentence is proven by the source', 'Gemini has to name the source sentence that proves each sentence of a card, and code checks that its source has that sentence. Something asked for, alleged or judged is not reported as done, and a denial is not left out.', 'proof'],
-  story: ['Same story or related', 'Each card says which it is. “Same story” needs a sentence of the source that shows it, no card claims a link that its source does not make, and a related card names what the article is mainly about.', 'proof'],
+  story: ['Same story or related', 'Each card says which it is. “Same story” needs a sentence of the source that shows it, no card claims a link that its source does not make, and a related card names what the article is mainly about, or answers a question.', 'proof'],
   questions: ['Important questions are linked to a card', 'Gemini links each question written before the search to the card that comes closest. Nothing checks whether that card answers it in full.', 'proof'],
   missed: ['No important result was left out', 'After the last round, no result without a card reports a major development or answers an open question.', 'gemini'],
   earlier: ['Source is not about an earlier event', 'A source that names a date on or before the article’s is checked for what it is really about.', 'both']
@@ -22,7 +22,7 @@ const byModel = 'Gemini found no problem. Code can’t judge meaning, so this is
 
 export function newRecord({ since, today, links, pages = false }) {
   return { since, today, linksKnown: Array.isArray(links), pages: { on: pages, asked: 0, read: 0 }, redated: 0, proposed: 0, dated: 0, linked: 0, copies: 0, dateConflicts: 0, unknown: 0, repeats: 0, claimed: [], refused: [],
-    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], merged: [], missed: [], flagged: {}, about: [], background: [], pairs: [], weakest: [], questions: [], unmatched: [], answersRefused: [], comparedAgain: [], locked: false, gap: '' };
+    review: 'none', last: '', checked: [], settled: [], relabelled: [], unproven: [], merged: [], missed: [], flagged: {}, about: [], background: [], pairs: [], weakest: [], questions: [], keptFor: [], unmatched: [], answersRefused: [], comparedAgain: [], locked: false, gap: '' };
 }
 
 const monthNames = Array.from({ length: 12 }, (_, month) => ['long', 'short'].map((style) =>
@@ -188,7 +188,8 @@ export function testResults(record, cards = []) {
     events(),
     fresh(),
     byGemini('claims', `${all} Every proof is a sentence of its source. Whether it proves the card is Gemini’s judgment.`),
-    byGemini('story', '', `${cards.filter(({ story }) => story === 'same').length} same story, ${cards.filter(({ story }) => story === 'related').length} related.`),
+    byGemini('story', '', sentence(`${cards.filter(({ story }) => story === 'same').length} same story, ${cards.filter(({ story }) => story === 'related').length} related.`,
+      numbers(record.keptFor ?? []).length && `Kept ${named(record.keptFor)} for a question, although ${numbers(record.keptFor).length === 1 ? 'it names' : 'they name'} nothing the article is mainly about.`)),
     questions(),
     missed(),
     earlier()

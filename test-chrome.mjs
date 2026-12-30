@@ -1634,7 +1634,8 @@ try {
     await first.read(`navigator.clipboard.writeText=async(text)=>{globalThis.copied=text}`);
     await first.click('#debug-copy');
     const history = await until(() => first.read('globalThis.copied'), 'full run copied');
-    assert.match(history, /Duration: [\d.]+ s \(not counting [\d.]+ s waiting for you\)[^]*\nTESTS\n\[PASSED\] Source came from the results \| Checked by code\n[^]*\| Theme call · Request JSON[^]*\| Questions call · Request JSON[^]*\| Questions, locked before the search\n-+\n\{\n  "from": "theme call"[^]*\| What the article already covers\n-+\n\{\n  "from": "theme call"[^]*\| Reviewer call · Request JSON[^]*\| Review result\n[^]*\| Waiting for approval\n[^]*\| Extra searches approved\n-+\n\{\n  "how": "countdown"[^]*\| Search 4 · Request\n[^]*\| TOOL RESULT \| FlipShorts \| [^|]*\| read_review\n[^]*\| Review of the new cards\n/);
+    assert.match(await first.text('.workflow-more .workflow-times'), /^First card in [\d.]+ s · Cards ready in [\d.]+ s, without the countdown$/);
+    assert.match(history, /\nFirst card in [\d.]+ s\nCards ready in [\d.]+ s \(not counting [\d.]+ s waiting for you, such as the countdown\)\nDuration: [\d.]+ s \(not counting [\d.]+ s waiting for you\)[^]*\nTESTS\n\[PASSED\] Source came from the results \| Checked by code\n[^]*\| Theme call · Request JSON[^]*\| Questions call · Request JSON[^]*\| Questions, locked before the search\n-+\n\{\n  "from": "theme call"[^]*\| What the article already covers\n-+\n\{\n  "from": "theme call"[^]*\| Reviewer call · Request JSON[^]*\| Review result\n[^]*\| Waiting for approval\n[^]*\| Extra searches approved\n-+\n\{\n  "how": "countdown"[^]*\| Search 4 · Request\n[^]*\| TOOL RESULT \| FlipShorts \| [^|]*\| read_review\n[^]*\| Review of the new cards\n/);
     assert.doesNotMatch(history, /fixture-(?:gemini|tinyfish)-secret/);
     await first.click('#debug-toggle');
     await cdp('Emulation.setEmulatedMedia', { features: [] }, first.session);
@@ -1772,10 +1773,15 @@ try {
     const oldCard = `[...document.querySelectorAll('.workflow-card')].find(n=>n.querySelector('h2').textContent==='Costs published')`;
     const startSlow = async () => {
       await evaluate(service, `globalThis.slow=[];globalThis.chosen=['S1','S3'];queries.length=0;opened.length=0;runCalls=0`);
+      // When the first card of this run is really on the page. The cards of the run before stay until then.
+      await first.read(`globalThis.drawn=undefined;globalThis.begun=performance.now();globalThis.watch?.disconnect();globalThis.watch=new MutationObserver(()=>{drawn??=performance.now()-begun});watch.observe(document.querySelector('#catchup-panel .workflow-results'),{childList:true});0`);
       await first.click('#catchup-start');
       await status('/^1 update from 4 dated sources\\.$/', 'the cards are ready without the slow page');
       await until(() => evaluate(service, 'slow.length===1'), 'the page is asked for again');
       assert.deepEqual([await line(), await headings(), await first.read(`document.querySelector('#catchup-status').dataset.kind`)], ['Still checking 1 source…', ['Costs published'], 'detail']);
+      const [, card, ready] = (await first.text('.workflow-more .workflow-times')).match(/^First card in ([\d.]+) s · Cards ready in ([\d.]+) s$/) ?? [];
+      assert(Math.abs(card * 1000 - await first.read('drawn')) < 250, `first card in ${card} s, but on the page after ${await first.read('drawn')} ms`);
+      assert(Number(ready) >= Number(card));
     };
     const goSlow = () => evaluate(service, 'for(const go of slow.splice(0)) go()');
     await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 480, deviceScaleFactor: 1, mobile: false }, first.page);
@@ -1792,8 +1798,11 @@ try {
     await first.click('#debug-toggle');
     await first.read(`globalThis.copied=undefined`);
     await first.click('#debug-copy');
-    assert.match(await until(() => first.read('globalThis.copied'), 'run with a late card copied'), /\nRetries: 1 of pages and searches in the background\nSource pages: On, 2 of 2 read\n[^]*\nOutcome: 2 updates from 4 dated sources\.\n[^]*Source page[^\n]*Request · Second try[^]*Cards ready[^]*Run ended/);
+    assert.match(await until(() => first.read('globalThis.copied'), 'run with a late card copied'), /\nFirst card in [\d.]+ s\nCards ready in [\d.]+ s\nIn the background after that: [\d.]+ s\nDuration: [\d.]+ s in total, including the background work\nRetries: 1 of pages and searches in the background\nSource pages: On, 2 of 2 read\n[^]*\nOutcome: 2 updates from 4 dated sources\.\n[^]*Source page[^\n]*Request · Second try[^]*Cards ready[^]*Run ended/);
+    const timing = /^First card in [\d.]+ s · Cards ready in [\d.]+ s · [\d.]+ s more in the background$/;
+    assert.match(await first.text('#workflow-debug .workflow-times'), timing);
     await first.click('#debug-toggle');
+    assert.match(await first.text('.workflow-more .workflow-times'), timing);
 
     // With Debug or another tab in front, the place among the cards is found again on the way back.
     for (const [away, back] of [['#debug-toggle', '#debug-toggle'], ['#tab-comments', '#tab-catchup']]) {

@@ -8,7 +8,7 @@ import { actionWords, askTwice, canceled, connectionProblem, failure, idList, ne
 import { fetchPages, pageShare, roundShare, usePage } from './pages.js';
 import { createRetries } from './retries.js';
 import { aboutArticle, coveredPoints, listedFacts, lockedQuestions, maxFirst, maxGapSearches, maxQuestions, namedInArticle, plainTheme, questionProblem, usableSearches } from './searches.js';
-import { fold, mixSources, nextDate, publicSearchFocus, searchTinyFish, sourceDate } from './tinysearch.js';
+import { fold, mixSources, nextDate, publicSearchFocus, searchTinyFish, sourceDate, sourceIdentity } from './tinysearch.js';
 
 const firstLimit = 120000;
 const gapLimit = 90000;
@@ -278,11 +278,38 @@ function leaveOut(card, reason, state, detail) {
 // Gemini may call a card related that has only the subject in common with the article. So a related card has to name what the article is mainly
 // about. Without such a name to look for, nothing is left out.
 const tooFar = ({ story, heading, copy }, { about }) => about.main.length && story !== 'same' && !namesCentral(`${heading} ${copy}`, about) ? `it is only related, and names nothing the article is mainly about: ${about.main.join(', ')}` : '';
+// One that Gemini names as the answer to a question written before the search stays all the same: that is what the question asked for. A question
+// has one card at most, and two such cards about one event become one. This runs after the answers of a review were read.
+const lockedOnes = ({ locked, questions }) => locked ? questions.filter(({ added }) => !added) : [];
 function dropDistant(state) {
+  const { record } = state;
+  let kept = [];
   for (const card of [...state.cards]) {
     const reason = tooFar(card, state);
-    if (reason) leaveOut(card, 'distant', state, reason);
+    if (!reason) continue;
+    if (!lockedOnes(record).some(({ answeredBy }) => answeredBy === card.id)) {
+      leaveOut(card, 'distant', state, reason);
+      continue;
+    }
+    const twin = kept.find((other) => sameName(card, other, state));
+    if (twin) merge(card, twin, state);
+    kept = [...kept, card].filter((item) => state.cards.includes(item));
   }
+  record.keptFor = kept.map(({ id }) => id);
+  for (const question of record.questions) if (question.answeredBy && !state.cards.some(({ id }) => id === question.answeredBy)) clearAnswer(question);
+}
+const clearAnswer = (question) => {
+  question.answeredBy = '';
+  for (const name of ['answerFrom', 'late', 'again', 'near']) delete question[name];
+};
+// Whether two cards share a name that the article does not have, and at least three words that its subject does not explain. A name is a word that
+// neither card nor its source ever writes without a capital.
+function sameName(one, other, state) {
+  const sourceOf = ({ sourceId }) => state.sources.find(({ id }) => id === sourceId), own = (card) => `${card.heading} ${card.copy}`;
+  const subject = contentWords([state.title, ...state.about.main].join(' ')), known = contentWords([state.title, state.theme, ...state.specifics, ...state.covered].join(' ')), words = contentWords(own(other));
+  const shared = [...contentWords(own(one))].filter((word) => words.has(word) && !subject.has(word));
+  const small = contentWords([one, other].map((card) => `${own(card)} ${sourceOf(card).title} ${allText(sourceOf(card))}`).join(' ').split(/\s+/).filter((word) => !/^[^\p{L}\p{N}]*\p{Lu}/u.test(word)).join(' '));
+  return shared.length > 2 && shared.some((word) => word.length > 2 && /^\p{Script=Latin}/u.test(word) && !known.has(word) && !small.has(word));
 }
 
 // What Gemini pointed at, spelled out, so that nobody has to look up an ID in Debug.
@@ -340,7 +367,6 @@ export function applyChecks({ checks, pairs, weakest }, cards, state, asked = []
   record.pairs.push(...asked.map(({ id, ...pair }) => ({ ...pair, same: same.some((item) => item.id === id) })));
   mergeEvents(checks, cards, state, same.map(({ between }) => between));
   dropWeakest(weakest, state);
-  dropDistant(state);
 }
 
 // Of a likely pair, one can be a source without a card. Returns the card that Gemini confirmed for it. One page can hold more than one piece of
@@ -707,6 +733,7 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
       // Only whole sentences go on from here. What TinyFish returned stays in Debug.
       const added = mixSources(lists, state.sources, most).map((source) => ({ ...source, snippet: wholeSentences(source).join(' '), original: source.snippet }));
       state.sources = [...state.sources, ...added];
+      noteFound(state, lists);
       run.trace('plugin', 'FlipShorts', 'Retained public sources', { searches: phrases, sources: added,
         ...(failures.length ? { failed: failures.map(({ search, reason }) => ({ search, message: reason instanceof SummaryError ? reason.message : 'The search did not finish.' })) } : {}) });
       return { lists, failures, added, results: added.map(({ id, title, snippet, publicationDate }) => ({ id, title, snippet, publicationDate })) };
@@ -760,6 +787,15 @@ const within = (promise, signal) => new Promise((resolve, reject) => {
   promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
 });
 
+// Which searches found a source. Several can, but the list of sources names only the first.
+function noteFound(state, lists) {
+  const at = ({ url }) => sourceIdentity(new URL(url));
+  for (const { search, sources } of lists) for (const source of sources) {
+    const known = state.sources.find((item) => at(item) === at(source));
+    if (known) state.foundBy[known.id] = [...new Set([...state.foundBy[known.id] ?? [], search])];
+  }
+}
+
 // Takes what later tries brought since the last time. Only called where no answer of Gemini is on its way, because the IDs of a source's sentences
 // change once its page is there. A source that got a card in the meantime keeps the text its card was checked against.
 function takeArrived(state, run) {
@@ -777,6 +813,7 @@ function takeArrived(state, run) {
     }
     const added = mixSources([{ search, sources }], state.sources, ...(state.sources.length ? [lateSources] : [])).map((source) => ({ ...source, snippet: wholeSentences(source).join(' '), original: source.snippet }));
     state.sources = [...state.sources, ...added];
+    noteFound(state, [{ search, sources }]);
     state.arrived.push(...added.map(({ id }) => id));
     run.trace('plugin', 'FlipShorts', 'Public sources from a later try', { searches: [search], sources: added });
   }
@@ -847,6 +884,9 @@ const comparedIn = ({ pairs, weakest, answersRefused, comparedAgain }, from = {}
   ...(answersRefused.length > (from.answers ?? 0) ? { answersNotShown: answersRefused.slice(from.answers) } : {}),
   ...(comparedAgain.length > (from.again ?? 0) ? { openQuestionsComparedAgain: comparedAgain.slice(from.again) } : {}) });
 
+// Related cards that stayed only because they answer a question.
+const keptIn = ({ keptFor, questions }) => keptFor.length ? { relatedCardsKeptForAQuestion: keptFor.map((id) => ({ card: id, questions: questions.filter(({ answeredBy }) => answeredBy === id).map(({ question }) => question) })) } : {};
+
 async function review(state, run) {
   const { record, covered } = state;
   takeArrived(state, run);
@@ -862,11 +902,12 @@ async function review(state, run) {
   const proof = proofShown(answer.checks, state.cards, state);
   applyChecks(answer, state.cards, state, pairs);
   const better = applyAnswers(answer.answers, state), found = compareAgain(answer, state);
+  dropDistant(state);
   const rejected = applyPlan({ ...answer, unused: [...found, ...list(answer.unused)] }, state, better, run);
   Object.assign(record, { review: 'done', gap: '', last: state.unused.length ? '' : 'done' });
   run.trace('plugin', 'FlipShorts', 'Review result', { questions: record.questions.map(({ id, question, answeredBy, answerFrom, added }) => ({ id, question, answeredBy: answeredBy || 'unanswered', ...(answerFrom ? { answerFrom } : {}), ...(added ? { added } : {}) })),
     questionsWrittenBeforeTheSearch: record.locked, ...(record.unmatched.length ? { answersThatFitNoQuestion: record.unmatched } : {}), unusedSourcesToUse: state.unused, checked: record.checked,
-    proof, cardsSettled: record.settled, relabelled: record.relabelled, ...(record.unproven.length ? { sameStoryNotProven: record.unproven } : {}), ...(record.merged.length ? { mergedEvents: record.merged } : {}), earlierEvents: record.about, ...comparedIn(record), searchesOffered: state.offered, ...(rejected.length ? { rejected } : {}) }, { stage: 'review-done' });
+    proof, cardsSettled: record.settled, relabelled: record.relabelled, ...(record.unproven.length ? { sameStoryNotProven: record.unproven } : {}), ...(record.merged.length ? { mergedEvents: record.merged } : {}), earlierEvents: record.about, ...comparedIn(record), ...keptIn(record), searchesOffered: state.offered, ...(rejected.length ? { rejected } : {}) }, { stage: 'review-done' });
 }
 
 const count = (total, one, many) => `${total} ${total === 1 ? one : many}`;
@@ -926,20 +967,21 @@ async function lastLook(state, run, ids, stage) {
   // An answer goes with the claim it rested on, and with its card.
   for (const question of record.questions) {
     if (question.answeredBy && !(corrected.some(({ id }) => id === question.answeredBy) ? holds(state, current(question.answeredBy, record)) : state.cards.some(({ id }) => id === current(question.answeredBy, record)))) {
-      question.answeredBy = '';
-      delete question.answerFrom;
+      clearAnswer(question);
     }
   }
   applyAnswers(answer.answers, state, true);
   // A source that answers an open question gets a card in its own words, like any other result that matters.
   state.judged.push(...list(answer.missed).map((item) => item?.source).filter((id) => important.includes(id)));
-  const found = compareAgain(answer, state, true), named = list(answer.missed).filter((item) => idOf(item?.newsFrom));
+  const found = compareAgain(answer, state, true);
+  dropDistant(state);
+  const named = list(answer.missed).filter((item) => idOf(item?.newsFrom));
   // If both steps point at the same sentence, the second one also said what it tells about the question.
   const missed = list(answer.missed).map((item) => ({ ...item, tells: undefined, ...found.find(({ source, newsFrom }) => source === item?.source && newsFrom === item.newsFrom) }));
   const left = addMissed([...missed, ...found.filter(({ source }) => !named.some((item) => item.source === source)).map((item) => ({ ...item, titleSaysIt: false, isNew: true, sameEvent: 'none', storyFrom: 'none' }))], state);
   linkNear(state);
   run.trace('plugin', 'FlipShorts', 'Review of the new cards', { checked: ids.filter((id) => record.checked.includes(id)), proof, cardsSettled: record.settled.filter((item) => !settled.has(item)),
-    ...(record.merged.length > merged ? { mergedEvents: record.merged.slice(merged) } : {}), ...(record.missed.length ? { importantWithoutCard: record.missed } : {}), ...(left.length ? { resultsWithoutCard: left } : {}), ...comparedIn(record, before),
+    ...(record.merged.length > merged ? { mergedEvents: record.merged.slice(merged) } : {}), ...(record.missed.length ? { importantWithoutCard: record.missed } : {}), ...(left.length ? { resultsWithoutCard: left } : {}), ...comparedIn(record, before), ...keptIn(record),
     ...(record.unmatched.length ? { answersThatFitNoQuestion: record.unmatched } : {}), stillUnanswered: record.questions.filter(({ answeredBy, unclear }) => !answeredBy && !unclear).map(({ question }) => question) }, { stage: `${stage}-done` });
 }
 
@@ -1169,6 +1211,18 @@ async function retriesChange(retries, ms, signal) {
   finally { clearTimeout(timer); }
 }
 
+// Why a source that arrived late can't become a card that stays, or an empty string. A related card has to name what the article is mainly about, or
+// answer a question that has no card yet. If its question has one, a single name further down does not make the page one about the main story.
+function addsNothing(source, state) {
+  const { about, record, foundBy } = state, sentences = numbered(source).passages.flat();
+  if (!about.main.length || namesCentral(source.title, about)) return '';
+  const searches = foundBy[source.id] ?? [], naming = sentences.filter(({ text }) => namesCentral(text, about));
+  const questions = lockedOnes(record).filter(({ search, tried }) => [search, ...tried.map((item) => item.search)].some((phrase) => searches.some((other) => fold(other) === fold(phrase ?? ''))));
+  if (!questions.length) return naming.length ? '' : `it names nothing the article is mainly about, and no search for a question found it: ${about.main.join(', ')}`;
+  if (questions.some(({ answeredBy }) => !answeredBy) || naming.length > 1 || (naming.length && sentences.indexOf(naming[0]) < 2)) return '';
+  return `it is not about the article’s main story, and ${questions.length === 1 ? 'the question it was found for has a card' : 'the questions it was found for have cards'}: ${questions.map(({ id, answeredBy }) => `${id} has ${answeredBy}`).join(', ')}`;
+}
+
 // The last batch: written from what arrived late, and then checked like every other card. If that can't be finished, none of it stays.
 async function addLate(state, options, until) {
   const before = structuredClone(state), run = open(state, { ...options, until }, gapLimit);
@@ -1176,9 +1230,14 @@ async function addLate(state, options, until) {
     takeArrived(state, run);
     const found = byId(state.sources, state.arrived);
     await run.read(found, 'latepages');
-    const spare = spareSources(state), use = usable(found).filter((source) => spare.includes(source));
+    const { record } = state, spare = spareSources(state), use = [], skipped = [];
+    for (const source of usable(found).filter((item) => spare.includes(item))) {
+      const reason = addsNothing(source, state);
+      if (reason) skipped.push({ id: source.id, title: source.title, reason });
+      else use.push(source);
+    }
+    if (skipped.length) run.trace('plugin', 'FlipShorts', 'Late sources that would add nothing', { skipped, ...(use.length ? { used: use.map(({ id }) => id) } : { note: 'Gemini was not asked about them.' }) }, { stage: 'late-skip' });
     if (use.length) {
-      const { record } = state;
       run.tell({ task: 'These sources could only be read now. Write cards for them, by the same rules as before.', questions: record.questions.map(({ id, question, answeredBy }) => ({ id, question, answeredBy: answeredBy || 'unanswered' })),
         cards: state.cards.map(({ id, heading, sourceId }) => ({ id, heading, sourceId })), sourcesToUse: evidence(use),
         note: 'Write cards only for sourcesToUse. Do not repeat or change the earlier cards. Leave out a source about the same event as an earlier card. Return an empty cards list if none of these sources adds something.' });
@@ -1201,7 +1260,7 @@ export async function runFollowUp({ pages = false, searches: requested, general,
   const { article, key, tinyFishKey } = given;
   const since = sourceDate(article.date), today = now.toISOString().slice(0, 10);
   const state = { startedAt: Date.now(), since, today, title: article.title, model, notes: includeReasoning === true, pages, theme: plainTheme(givenTheme, article),
-    specifics: namedInArticle(givenSpecifics, article), covered: coveredPoints(givenCovered).points, about: {}, general: '', coveredFrom: coveredFrom === 'shorts' ? 'Shorts please!' : 'theme call', searches: [], contents: [], sources: [], cards: [], offered: [], unused: [], important: [], judged: [], arrived: [], dropped: [], wanted: [], checked: [], toolsDone: 0, wrote: false, written: 0, ran: 0, failed: 0,
+    specifics: namedInArticle(givenSpecifics, article), covered: coveredPoints(givenCovered).points, about: {}, general: '', coveredFrom: coveredFrom === 'shorts' ? 'Shorts please!' : 'theme call', searches: [], contents: [], sources: [], cards: [], offered: [], unused: [], important: [], judged: [], arrived: [], foundBy: {}, dropped: [], wanted: [], checked: [], toolsDone: 0, wrote: false, written: 0, ran: 0, failed: 0,
     record: newRecord({ since, today, links: article.links, pages }) };
   const options = withRetries(state, given), run = open(state, options, firstLimit);
   const { trace, secrets } = run;

@@ -155,13 +155,18 @@ export function createSteps(parent) {
 const version = () => globalThis.chrome?.runtime?.getManifest?.().version ?? 'unknown';
 const rule = (mark) => mark.repeat(72);
 
+// How long a reader waited, on one line. What did not happen in this run is left out.
+export const timesLine = ({ first, ready, background } = {}) => [first && `First card in ${seconds(first.ms)}`, ready && `Cards ready in ${seconds(ready.ms)}${ready.waited > 0 ? ', without the countdown' : ''}`, background && `${seconds(background)} more in the background`].filter(Boolean).join(' · ');
+
 // The whole run as plain text, holding the same redacted content as the screen.
-export function runText({ tab, title, url, model, started, duration, usage, cost, outcome, notes, steps, dropped = 0, waited = 0, tests = '', retries, pages = '' }) {
+export function runText({ tab, title, url, model, started, duration, usage, cost, outcome, notes, steps, dropped = 0, waited = 0, tests = '', retries, pages = '', times: { first, ready, background } = {}, busy = false }) {
   const counts = Object.entries(usageFields).flatMap(([key, label]) => Number.isInteger(usage?.[key]) ? [`${label} ${usage[key].toLocaleString('en-US')}`] : []);
+  const reached = (moment) => `${seconds(moment.ms)}${moment.waited > 0 ? ` (not counting ${seconds(moment.waited)} waiting for you, such as the countdown)` : ''}`;
   const head = ['FLIPSHORTS RUN HISTORY', '', `FlipShorts version: ${version()}`,
     `Tab: ${tab}`, `Article: ${title}`, `URL: ${url}`, `Model: ${model ?? 'Not reached'}`,
     `Started: ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' }).format(started)}`,
-    `Duration: ${Number.isFinite(duration) ? seconds(duration) : 'In progress'}${waited > 0 ? ` (not counting ${seconds(waited)} waiting for you)` : ''}`,
+    ...(first ? [`First card in ${reached(first)}`] : []), ...(ready ? [`Cards ready in ${reached(ready)}`] : []), ...(background ? [`In the background after that: ${seconds(background)}`] : []),
+    `Duration: ${Number.isFinite(duration) ? seconds(duration) : 'In progress'}${busy ? ' so far, with work still going on in the background' : background ? ' in total, including the background work' : ''}${waited > 0 ? ` (not counting ${seconds(waited)} waiting for you)` : ''}`,
     ...(retries ? [`Retries: ${retries}`] : []),
     ...(pages ? [`Source pages: ${pages}`] : []),
     `Tokens: ${counts.length ? counts.join(', ') : 'Not reported'}`,

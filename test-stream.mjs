@@ -12,6 +12,7 @@ import { earlierDate, historyText, newRecord, readableDate, searchHistory, testR
 import { commonWords, copyOf, likelyPairs, namesCentral, touches, toldBefore } from './FlipShorts/compare.js';
 import { approvedSearches, continueFollowUp, finishFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
 import { createRetries } from './FlipShorts/retries.js';
+import { runText, timesLine } from './FlipShorts/steps.js';
 import { timeLimit } from './FlipShorts/model-turn.js';
 import { continueComments, fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
 import { aboutArticle, checkQuestions, checkTheme, coveredPoints, lockedQuestions, questionKinds, questionsPrompt, questionsSchema, themePrompt, usableSearches } from './FlipShorts/searches.js';
@@ -1578,6 +1579,81 @@ test('Cancel, Skip and Pause end or hold the later tries', async () => {
   held.release();
   await settledNow();
   assert.deepEqual([attempts, held.open()], [[1, 2], 0]);
+});
+
+test('a related card stays if Gemini names it as the answer to a question written before the search', async () => {
+  const items = [{ title: 'Northwind report', snippet: quote, url: 'report' }, { title: 'Robot clerk raids Kestrel', snippet: 'Kestrel stopped a robot clerk that raided its stock lists.', url: 'raid', found: better },
+    { title: 'How Kestrel stopped a robot clerk', snippet: 'A robot clerk raided the stock lists of Kestrel in autumn.', url: 'stopped', found: better }, { title: 'Osprey opens a shop', snippet: 'Osprey opened a shop for robot parts.', url: 'shop', found: better }];
+  const raid = update('S2', { heading: 'Robot clerk raids Kestrel', copy: 'Kestrel stopped a robot clerk that raided its stock lists.', story: 'related' }), again = update('S3', { heading: 'Kestrel stops robot clerk', copy: 'A robot clerk raided the stock lists of Kestrel in autumn.', story: 'related' });
+  const shop = update('S4', { heading: 'Osprey opens shop', copy: 'Osprey opened a shop for robot parts.', story: 'related' });
+  const checks = { T2: 'Kestrel stopped a robot clerk', T3: 'A robot clerk raided', T4: 'Osprey opened a shop' };
+  const play = async (cards, answers, { first = [{ question: 'Q1', answeredBy: 'T1' }], questions = locked, added = [] } = {}) => {
+    answers = answers.map((answer) => ({ tells: 'A rival was raided.', ...answer }));
+    const ids = cards.map((_, i) => `T${i + 2}`), bySource = { S2: 'T2', S3: 'T3', S4: 'T4' };
+    const run = follow({ tiny: news(items), questions, automatic: true, answers: [{ cards: [update('S1')] }, plan({ answers: [...first, { question: 'Q2', answeredBy: '', search: better }], added }), { cards },
+      { answers, missed: [], checks: ids.flatMap((id, i) => fine([id], { quote: checks[bySource[cards[i].sourceId]], story: 'related' })) }] });
+    const end = await run.start();
+    return { end, run, left: end.cards.map(({ id, sourceId }) => [id, sourceId]), gone: end.record.settled.map(({ id, reasons }) => [id, ...reasons]), answeredBy: end.record.questions.map(({ answeredBy }) => answeredBy) };
+  };
+  // The rule still takes the related card that answers nothing.
+  const one = await play([raid, shop], [{ question: 'Q2', answeredBy: 'T2' }]);
+  assert.deepEqual([one.left, one.gone, one.answeredBy], [[['T1', 'S1'], ['T2', 'S2']], [['T3', 'distant']], ['T1', 'T2']]);
+  assert.match(verdict(one.end, 'story').action, /Kept card 2 for a question, although it names nothing the article is mainly about\.$/);
+  assert.deepEqual(one.run.events.find(({ stage }) => stage === 'recheck-done').data.relatedCardsKeptForAQuestion, [{ card: 'T2', questions: [locked[1].question] }]);
+  assert.equal(searchHistory(one.end.record, one.end.cards).find(({ question }) => question === locked[1].question).result, 'See card 2');
+  // One card for a question. A second one about the same event goes, although it is as good.
+  const both = await play([raid, again], [{ question: 'Q2', answeredBy: 'T3' }]);
+  assert.deepEqual([both.left, both.gone, both.answeredBy[1]], [[['T1', 'S1'], ['T3', 'S3']], [['T2', 'distant']], 'T3']);
+  // Two questions that lead to the same event share one card, which links to both sources.
+  const open = [{ question: 'Q1', answeredBy: '' }];
+  const shared = await play([raid, again], [{ question: 'Q1', answeredBy: 'T2' }, { question: 'Q2', answeredBy: 'T3' }], { first: open });
+  assert.deepEqual([shared.left, shared.answeredBy, shared.end.cards[1].also.map(({ url }) => url), shared.end.record.merged.map(({ id, into }) => [id, into])], [[['T1', 'S1'], ['T2', 'S2']], ['T2', 'T2'], ['https://paper.example.com/stopped'], [['T3', 'T2']]]);
+  const apart = await play([raid, shop], [{ question: 'Q1', answeredBy: 'T2' }, { question: 'Q2', answeredBy: 'T3' }], { first: open });
+  assert.deepEqual([apart.left.length, apart.answeredBy], [3, ['T2', 'T3']], 'two events stay two cards');
+  // An answer that says nothing, and a question the reviewer wrote itself, keep nothing.
+  const empty = await play([raid], [{ question: 'Q2', answeredBy: 'T2', tells: 'nothing' }]);
+  assert.deepEqual([empty.left.length, empty.answeredBy], [1, ['T1', '']]);
+  const own = await play([raid], [{ question: 'Q3', answeredBy: 'T2' }], { added: [{ question: 'Which Northwind rivals were raided?', answeredBy: '', search: 'Northwind rivals raided' }] });
+  assert.deepEqual([own.left.length, own.answeredBy], [1, ['T1', '', '']]);
+});
+
+test('a late page is left out before any call to Gemini if its card could not stay', async () => {
+  const general = 'Northwind digital workers news', title = 'How Kestrel stopped a robot clerk';
+  const text = (more = '') => `A robot clerk raided the stock lists of Kestrel in autumn. Kestrel changed its locks within hours.\n\nKestrel also counted its shelves again${more}. No goods were lost in the raid.`;
+  const play = async ({ foundBy = searches[1], page = text(), review = plan(), name = title } = {}) => {
+    let tries = 0;
+    const run = follow({ general, searches: [general, ...searches], tiny: news([{ title: 'Northwind report', snippet: quote, url: 'report' }, { title: name, url: 'raid', found: foundBy }]), ids: ['S1', 'S2'], pages: true, automatic: true,
+      open: async (url) => byName(url) !== 'raid' ? { text: 'A later report. Northwind report says more.' } : ++tries === 1 ? { error: 'timeout' } : (await gate, { text: page }),
+      answers: [{ cards: [update('S1')] }, review, { cards: [update('S2', { heading: 'Robot clerk raids Kestrel', copy: 'Kestrel changed its locks within hours.', story: 'related' })] }, { answers: [{ question: 'Q2', answeredBy: 'T2', tells: 'Kestrel changed its locks.' }], missed: [], checks: fine(['T2'], { quote: 'Kestrel changed its locks', story: 'related' }) }] });
+    let arrive;
+    const gate = new Promise((resolve) => { arrive = resolve; });
+    const { state, ...first } = await run.start(), before = run.sent.length, finishing = run.finish(state);
+    arrive();
+    const { state: rest, ...end } = await finishing;
+    return { calls: run.sent.length - before, cards: end.cards.length - first.cards.length, answeredBy: end.record.questions[1].answeredBy, rest, skipped: run.events.find(({ stage }) => stage === 'late-skip')?.data };
+  };
+  const has = await play();
+  assert.deepEqual([has.calls, has.cards, has.rest], [0, 0, undefined]);
+  assert.deepEqual(has.skipped, { skipped: [{ id: 'S2', title, reason: 'it is not about the article’s main story, and the question it was found for has a card: Q2 has T1' }], note: 'Gemini was not asked about them.' });
+  assert.equal((await play({ page: text(', as Northwind and others do') })).calls, 0, 'one name in passing changes nothing');
+  const nowhere = await play({ foundBy: general });
+  assert.deepEqual([nowhere.calls, nowhere.skipped.skipped[0].reason], [0, 'it names nothing the article is mainly about, and no search for a question found it: Northwind']);
+  // An open question, or a page about the main story, is worth the two calls.
+  const open = plan({ answers: [{ question: 'Q1', answeredBy: 'T1' }, { question: 'Q2', answeredBy: '' }] });
+  assert.deepEqual(await play({ review: open }), { calls: 2, cards: 1, answeredBy: 'T2', rest: undefined, skipped: undefined }, 'and its card stays, because it answers the question');
+  for (const more of [{ name: 'Northwind and Kestrel hit by a robot clerk' }, { page: `Northwind warned others about it. ${text()}` }]) assert.equal((await play(more)).calls, 2);
+});
+
+test('the time until the first card, until all cards and in the background are three values', () => {
+  const head = (more) => runText({ tab: 't', title: 'a', url: 'u', started: new Date(0), duration: 88800, waited: 7000, steps: [], ...more }).split('\n').filter((line) => /^(First|Cards|In the|Duration)/.test(line));
+  const first = { ms: 18600, waited: 0 }, ready = { ms: 50900, waited: 7000 };
+  assert.deepEqual(head({ times: { first, ready, background: 37900 } }), ['First card in 18.6 s', 'Cards ready in 50.9 s (not counting 7.0 s waiting for you, such as the countdown)', 'In the background after that: 37.9 s',
+    'Duration: 88.8 s in total, including the background work (not counting 7.0 s waiting for you)']);
+  assert.equal(timesLine({ first, ready, background: 37900 }), 'First card in 18.6 s · Cards ready in 50.9 s, without the countdown · 37.9 s more in the background');
+  // What did not happen is left out.
+  assert.deepEqual(head({ waited: 0, times: { first, ready: { ms: 50900, waited: 0 } } }), ['First card in 18.6 s', 'Cards ready in 50.9 s', 'Duration: 88.8 s']);
+  assert.deepEqual([head({ waited: 0, times: {} }), timesLine({}), timesLine()], [['Duration: 88.8 s'], '', '']);
+  assert.match(head({ times: { first, ready }, busy: true }).at(-1), /^Duration: 88\.8 s so far, with work still going on in the background/);
 });
 
 test('with the switch off no page is opened, and Gemini gets nothing new', async () => {
