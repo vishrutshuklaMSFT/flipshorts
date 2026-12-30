@@ -3,7 +3,7 @@ import { usableCards } from './card-fit.js';
 import { conflictingDates, isEarlier, noDate, runFollowUp } from './followup.js';
 import { SummaryError } from './gemini.js';
 import { actionWords, askTwice, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, runTools, sanitized, str, timeLimit, turn, unusable } from './model-turn.js';
-import { aboutArticle, checkQuestions, checkTheme, listedFacts, questionsPrompt, questionsSchema, themePrompt } from './searches.js';
+import { aboutArticle, checkQuestions, checkTheme, latestSearch, listedFacts, questionsPrompt, questionsSchema, themePrompt } from './searches.js';
 import { articleSearchFocus, fold, looksPrivate, sourceDate } from './tinysearch.js';
 
 function emptyDiscussion(empty) {
@@ -127,10 +127,15 @@ export async function suggestSearches({ article, key, tinyFishKey, model, includ
   }
   // The search for the whole story came with the theme. It goes first, and it can run without any question.
   const { search } = about, same = found.searches.some((other) => fold(other) === fold(search));
-  if (search || found.searches.length) return { ...about, questions: found.questions, searches: search && !same ? [search, ...found.searches] : found.searches, ...(found.searches.length ? {} : { problem }) };
+  // The one for the latest news comes next, before those for the questions.
+  const withLatest = (first, others) => {
+    const latest = latestSearch(about, article, { earlier: [...first, ...others], secrets });
+    return { searches: [...first, ...(latest ? [latest.search] : []), ...others], ...(latest ? { latest } : {}) };
+  };
+  if (search || found.searches.length) return { ...about, questions: found.questions, ...withLatest(search && !same ? [search] : [], found.searches), ...(found.searches.length ? {} : { problem }) };
   const guess = articleSearchFocus(article, secrets);
   trace('plugin', 'FlipShorts', 'On-device guess used instead', { guess: guess || null, reason: problem });
-  return { ...about, questions: found.questions, searches: guess ? [guess] : [], guess: true, problem };
+  return { ...about, questions: found.questions, ...withLatest(guess ? [guess] : [], []), guess: true, problem };
 }
 
 export function runWorkflow({ kind, ...options }) {

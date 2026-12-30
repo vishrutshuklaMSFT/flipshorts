@@ -197,8 +197,9 @@ export function testResults(record, cards = []) {
 }
 
 // What was searched for each question, in both rounds, and what came of it. The tab only shows whether a question has an answer.
-export function searchHistory({ general, questions, review }, cards = []) {
-  const whole = general ? [{ question: 'Anything new about this story', result: 'Searched for every article', searches: [`Searched: “${general.search}”${general.failed ? ' (did not finish)' : ''}`] }] : [];
+export function searchHistory({ general, latest, questions, review }, cards = []) {
+  const whole = [['Anything new about this story', 'Searched for every article', general], [`Latest news about ${latest?.names?.join(' and ')}`, latest && `Searched from ${latest.from} on`, latest]]
+    .flatMap(([question, result, item]) => item ? [{ question, result, searches: [`Searched: “${item.search}”${item.failed ? ' (did not finish)' : ''}`] }] : []);
   return [...whole, ...questions.map(({ question, answeredBy, unclear, tried }) => {
     const card = cards.findIndex(({ id }) => id === answeredBy) + 1, fromReview = cards[card - 1]?.added === 'review';
     const result = card ? `See card ${card}${fromReview ? ', from a result that was already found' : ''}` : review !== 'done' ? 'Not checked' : unclear ? 'Not clear if a card is about this' : 'Nothing found';

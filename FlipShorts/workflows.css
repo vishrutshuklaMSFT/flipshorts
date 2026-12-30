@@ -73,6 +73,9 @@
 [data-state="unclear"] > .question-mark::before { content: "?" / ""; }
 [data-state="asked"] > .question-mark::before { content: "➜" / ""; color: var(--cp-accent); }
 .app .question-mark button { min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--cp-link); font-size: 12px; font-weight: 650; text-decoration: underline; }
+.question-answer { margin: 4px 0 2px 15px; padding-inline-start: 9px; border-inline-start: 2px solid var(--cp-border-strong); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.question-answer p { margin: 0; }
+.question-answer .question-from { margin-top: 1px; color: var(--cp-text-muted); font-size: 11.5px; }
 .questions { margin-top: 14px; }
 .questions-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .questions-bar h2 { flex: 1 1 150px; min-width: 0; font-size: 1rem; line-height: 1.25; }
@@ -93,8 +96,8 @@
 }
 .questions:not([data-phase="before"]) .questions-body { padding: 0 6px 10px; }
 .questions-body[hidden], .approval[hidden], .approval-slim[hidden], .approval-clock[hidden] { display: none; }
-/* While the reader decides, only the questions that are searched next keep a field. The others step back. */
-.questions[data-phase="waiting"] :is(.question-edit, .search-actions, .question-group) { display: none; }
+/* While the reader decides, only the questions that are searched next keep a field, and one that is being typed in. The others step back. */
+.questions[data-phase="waiting"] :is(.question-edit:not(:focus-within), .search-actions, .question-group) { display: none; }
 .questions[data-phase="waiting"] li:not([data-state="asked"]) { padding-inline: 10px; }
 .questions[data-phase="waiting"] li:not([data-state="asked"]) :is(label, .question-text) { font-weight: 450; color: var(--cp-text-muted); }
 .questions [data-state="asked"] { padding: 8px 10px 10px; border: 2px solid var(--cp-accent); border-radius: .625rem; background: var(--cp-highlight); }
@@ -208,6 +211,13 @@
   background: var(--cp-surface);
 }
 .approval .message { margin-top: 0; }
+.approval-next { margin: 0; color: var(--cp-text-muted); font-size: 12px; }
+.approval-list { margin: 1px 0 0; padding: 0; list-style: none; font-size: 13px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.questions[data-open="true"] :is(.approval-next, .approval-list) { display: none; }
+.questions[data-open="false"] #approval-status { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.questions[data-open="false"] .approval { margin: 2px 4px 8px; }
+[data-motion="on"] .approval { animation: approval-in .2s ease-out; }
+@keyframes approval-in { from { opacity: 0; transform: translateY(-6px); } }
 .approval-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .approval-slim {
   position: sticky;

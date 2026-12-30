@@ -1580,10 +1580,9 @@ try {
     await first.toolbar();
     await first.tab('catchup');
     assert.deepEqual(await first.fields(), ['reading room evening opening hours', asked[1]]);
-    await first.click('.search-actions button:first-child');
-    await first.click('.search-actions button:first-child');
+    for (let i = 0; i < 3; i++) await first.click('.search-actions button:first-child');
     assert.deepEqual(await first.read(`[document.querySelectorAll('.search-list:not(.later-list) > li').length,document.querySelector('.search-actions button').disabled,document.querySelector('.search-list li:last-child .search-remove').ariaLabel]`),
-      [4, true, 'Remove search 4'], 'four searches at most, with the one for the whole story');
+      [5, true, 'Remove search 5'], 'five searches at most, with those for the whole story and the latest news');
     await first.click('.search-actions button:nth-child(2)');
     assert.deepEqual(await first.fields(), asked);
     assert.deepEqual([(await counts()).theme, (await counts()).questions], [2, 1], 'none of this asks Gemini again');
@@ -1659,6 +1658,7 @@ try {
     await evaluate(service, 'queries.length=0');
     await first.click('#catchup-start');
     await until(boxed, 'asked again');
+    await first.click('.questions-toggle');
     await first.read(`(() => { const field=document.querySelector('.question-next textarea');field.focus();field.value='https://evil.example.com/?key=1';field.dispatchEvent(new Event('input')); })()`);
     assert.deepEqual(await first.read(`[document.querySelector('.approval-clock').getClientRects().length,document.querySelector('#approval-status').textContent,document.querySelector('.approval-actions button:nth-child(2)').textContent]`),
       [0, 'Paused. Nothing is sent until you select Search now.', 'Paused']);
@@ -1694,6 +1694,63 @@ try {
     assert.match(await first.read(`document.querySelector('[data-test="questions"]').textContent`), /Without a card.*You skipped the extra searches/);
     await evaluate(service, 'unused=false');
 
+    // The first cards take the place of the questions, and the countdown fits into the closed box. The box opens and closes by itself only as long as
+    // the reader has not touched it in this run.
+    const boxOpen = () => first.read(`!document.querySelector('#questions-body').hidden && document.querySelector('.questions-toggle').ariaExpanded==='true'`);
+    const countdown = () => until(boxed, 'the countdown is there');
+    const skip = async () => { await first.click('.approval-actions button:nth-child(3)'); await status('/^1 update from 4 dated sources\\. You skipped the extra searches\\.$/', 'skipped'); };
+    await evaluate(service, 'gaps=true;hold=true;queries.length=0;runCalls=0');
+    await first.click('#catchup-start');
+    await until(async () => await evaluate(service, 'waiting.length') === 1, 'the run is on its way');
+    assert.equal(await boxOpen(), true, 'open while there is nothing to read');
+    await evaluate(service, 'release()');
+    await countdown();
+    assert.equal(await boxOpen(), false, 'closed for the first cards');
+    assert.deepEqual(await first.read(`(() => { const card=document.querySelector('.workflow-card').getBoundingClientRect(),box=document.querySelector('.approval');
+      return [card.top>0&&card.top+80<innerHeight,[...box.querySelectorAll('.approval-list li')].map(n=>n.textContent),[...box.querySelectorAll('button')].map(n=>n.textContent),document.querySelector('#catchup-questions').contains(box),document.querySelectorAll('.question-next').length,document.activeElement===document.body,box.querySelector('.approval-next').textContent,box.querySelector('#approval-status').getBoundingClientRect().width]; })()`),
+      [true, ['reading room evening opening hours'], ['Search now', 'Pause', 'Skip'], true, 1, true, 'TinyFish searches next:', 1], 'the card is in view, and the closed box shows what is searched next');
+    // Opening it to edit keeps it open, with the field next to its question, and the edited search is the one that counts.
+    await first.click('.approval-actions button:nth-child(2)');
+    await first.click('.questions-toggle');
+    assert.deepEqual([await boxOpen(), await first.read(`document.querySelector('.approval-list').getClientRects().length`)], [true, 0]);
+    await first.read(`(() => { const field=document.querySelector('.question-next textarea');field.value='reading room weekend hours';field.dispatchEvent(new Event('input')); })()`);
+    await first.click('.questions-toggle');
+    assert.deepEqual(await first.read(`[...document.querySelectorAll('.approval-list li')].map(n=>n.textContent)`), ['reading room weekend hours']);
+    await first.click('.questions-toggle');
+    await first.click('.approval .primary');
+    await status('/^2 updates from 6 dated sources\\.$/', 'the edited search ran');
+    assert.deepEqual([(await sent()).at(-1), await boxOpen()], ['reading room weekend hours', true], 'a box the reader opened stays open');
+    // Closed by the reader before the cards: it stays closed. Opened again: it is left alone.
+    for (const [clicks, open] of [[1, false], [2, true]]) {
+      await evaluate(service, 'hold=true');
+      await first.click('#catchup-start');
+      await until(async () => await evaluate(service, 'waiting.length') === 1, 'the next run is on its way');
+      for (let i = 0; i < clicks; i++) await first.click('.questions-toggle');
+      await evaluate(service, 'release()');
+      await countdown();
+      assert.equal(await boxOpen(), open, `${clicks} clicks`);
+      await skip();
+      assert.equal(await boxOpen(), open, 'also at the end');
+    }
+    // Busy in a field: nothing closes, and the cursor stays.
+    await evaluate(service, 'hold=true');
+    await first.click('#catchup-start');
+    await until(async () => await evaluate(service, 'waiting.length') === 1, 'one more run');
+    await first.read(`document.querySelector('#catchup-search-1').focus()`);
+    await evaluate(service, 'release()');
+    await countdown();
+    assert.deepEqual([await boxOpen(), await first.read('document.activeElement.id')], [true, 'catchup-search-1']);
+    await first.read('document.activeElement.blur()');
+    await skip();
+
+    // The sentence that answers a question stands under it, as a quote, unless the card says the same.
+    assert.deepEqual(await first.read(`import('./questions.js').then(({createQuestions})=>{ const box=document.createElement('div');document.body.append(box);
+      const item=createQuestions(box,{describedBy:'x',retry(){},jump(){},watching:()=>false,approve(){},skip(){}}),card={id:'T1',heading:'City closes the depot',copy:'The city closed the old depot on Monday.'};
+      item.show({searches:['a','b','c'],questions:[{id:'Q1',question:'One?',search:'a'},{id:'Q2',question:'Two?',search:'b'},{id:'Q3',question:'Three?',search:'c'}],from:'gemini'});
+      item.start();item.mark({review:'done',gap:'',questions:[{id:'Q1',question:'One?',answeredBy:'T1',answerFrom:'Two hundred volunteers are repairing the roof <b>again</b>.'},{id:'Q2',question:'Two?',answeredBy:'T1',answerFrom:'On Monday the city closed the old depot.'},{id:'Q3',question:'Three?',answeredBy:'T1',answerFrom:'Volunteers repair windows '.repeat(12)+'today.'}]},[card]);
+      const out=[...box.querySelectorAll('li')].map(n=>[...n.querySelectorAll('blockquote p')].map(p=>p.textContent));box.remove();return out; })`).then((rows) => rows.map((row) => row.map((text) => text.length > 120 ? [text.length <= 182, /[a-z]…”$/.test(text)] : text))),
+      [['“Two hundred volunteers are repairing the roof <b>again</b>.”', 'From the source of card 1'], [], [[true, true], 'From the source of card 1']]);
+
     // Skipping and closing both keep the first card and send nothing more.
     await evaluate(service, 'queries.length=0');
     await first.click('#catchup-start');
@@ -1718,6 +1775,13 @@ try {
     await until(boxed, 'asked while the reader is at the top');
     assert.equal(await first.read(`document.querySelector('.approval-slim').hidden`), true, 'the block itself is in sight');
     const lastCard = `document.querySelector('.workflow-card').getBoundingClientRect().top`;
+    // What is below the questions slides to its new place, and the panel may scroll. A position counts only once both have ended.
+    const still = async () => {
+      await until(() => first.read(`document.getAnimations().every(({constructor:{name}})=>name!=='Animation')`), 'the slide ends');
+      let at;
+      await until(async () => at === (at = await first.read(`document.querySelector('#reader-body').scrollTop`)), 'the panel stands still');
+    };
+    await still();
     await first.read(`document.querySelector('.workflow-card').scrollIntoView({block:'start'})`);
     await until(() => first.read(`document.querySelector('.approval-slim').getClientRects().length>0`), 'the slim bar appears');
     const spot = await first.read(lastCard);
@@ -1725,7 +1789,7 @@ try {
       return [bar.querySelector('.approval-slim-text').textContent,[...bar.querySelectorAll('button')].map(n=>n.textContent).join(),box.bottom<=innerHeight&&box.top>0,/^[1-7]$/.test(bar.querySelector('.approval-clock').textContent)]; })()`),
       ['1 more search in', 'Pause,Skip,Questions', true, true]);
     await status('/^2 updates from 6 dated sources\\.$/', 'the countdown ends behind the bar');
-    await sleep(300);
+    await still();
     const moved = await first.read(lastCard) - spot;
     assert(Math.abs(moved) <= 2, `the card stays where it was, although the block above it closed: ${moved}`);
     assert.deepEqual([await first.read(`document.querySelector('.approval-slim').hidden`), await first.read(`document.querySelector('#questions-body').hidden`), await title()], [true, true, 'Questions']);
@@ -1802,12 +1866,13 @@ try {
     const goSlow = () => evaluate(service, 'for(const go of slow.splice(0)) go()');
     await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 480, deviceScaleFactor: 1, mobile: false }, first.page);
     await startSlow();
+    await still();
     await first.read(`document.querySelector('.workflow-more').open=true;${oldCard}.scrollIntoView({block:'start'});${oldCard}.querySelector('a').focus({preventScroll:true})`);
     await sleep(100);
     const place = () => first.read(`${oldCard}.getBoundingClientRect().top`), wasAt = await place();
     await goSlow();
     await status('/^2 updates from 4 dated sources\\.$/', 'the late card is there');
-    await sleep(200);
+    await still();
     assert.deepEqual([await headings(), await line(), await saved(), await evaluate(service, 'runCalls')], [['Inspection date set', 'Costs published'], '', 0, 7], 'in the order of the dates, with two more calls');
     assert.deepEqual(await first.read(`[[...document.querySelectorAll('.workflow-card')].map(n=>n.querySelector('.new-tag')?.textContent??''),document.activeElement===${oldCard}.querySelector('a'),document.querySelector('.workflow-more').open,document.querySelector('#questions-body').hidden]`), [['New', ''], true, true, true]);
     assert(Math.abs(await place() - wasAt) <= 2, 'the card being read stays where it was');
@@ -1824,6 +1889,7 @@ try {
     // With Debug or another tab in front, the place among the cards is found again on the way back.
     for (const [away, back] of [['#debug-toggle', '#debug-toggle'], ['#tab-comments', '#tab-catchup']]) {
       await startSlow();
+      await still();
       await first.read(`${oldCard}.scrollIntoView({block:'start'})`);
       await sleep(100);
       const seen = await place();

@@ -592,7 +592,7 @@ chrome.runtime.onConnect.addListener((port) => {
           stopLater(tabId);
           useTries(tabId);
         }
-        ({ state, ...result } = await runWorkflow({ ...shared, retries: tries, kind: message.kind, searches: message.searches, general: message.general, theme: message.theme, specifics: message.specifics,
+        ({ state, ...result } = await runWorkflow({ ...shared, retries: tries, kind: message.kind, searches: message.searches, general: message.general, latest: message.latest, theme: message.theme, specifics: message.specifics,
           questions: message.questions, covered: message.covered, coveredFrom: message.coveredFrom, model, includeReasoning: notes, pages, automatic: await searchesAutomatic(), readComments: () => readDiscussion(tabId, snapshot, controller.signal) }));
       }
       const samePage = async () => !controller.signal.aborted && await launchedTab(url, sender) === tabId &&

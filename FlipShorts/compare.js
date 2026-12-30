@@ -44,6 +44,7 @@ function lastAlone(name, text) {
 const themeNames = (theme) => (theme ?? '').split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/['’]s$/, ''))
   .filter((word) => /^\p{Lu}/u.test(word) && word.length > 3 && subjectWord(word)).map((word) => spaced(word));
 const names = (list, text) => list.some((name) => formsOf(name).some((form) => contains(text, form)));
+export const namesIt = (text, name) => names([name], spaced(text));
 export const namesMain = (text, { main, theme }) => names(main, spaced(text)) || themeNames(theme).some((name) => contains(spaced(text), name));
 
 const letters = (text) => spaced(text).replaceAll(' ', '');
@@ -114,6 +115,18 @@ export function onlyFinds(search, text, about) {
   return wanted.length >= 3 && wanted.filter((word) => has.has(word)).length >= wanted.length * .8;
 }
 
+// Search results in an order that spreads over different news: one whose title has many words of an earlier title goes to the back. The words that
+// every result has, because they are what was searched for, don't count.
+export function varied(sources, subject) {
+  const known = contentWords(subject), front = [], back = [];
+  for (const source of sources) {
+    const words = without(contentWords(source.title), known);
+    const again = front.some((other) => { const has = contentWords(other.title), common = shared(words, has).length; return common > 1 && common >= words.size * .4; });
+    (again ? back : front).push(source);
+  }
+  return [...front, ...back];
+}
+
 // Runs of words long enough not to be shared by chance. Scripts without spaces are compared letter by letter.
 function longRuns(text) {
   const units = plainWords(text).flatMap((word) => unspaced.test(word) ? [...word] : [word]), length = unspaced.test(text) ? 16 : 8;
@@ -145,18 +158,21 @@ const mostPairs = 8;
 const likely = 3;
 // Pairs that may tell the same news: they share rare names or numbers, one names the day the other was published, or their titles have the
 // same words. `items` are cards and results, with the rest of a source in `more`, where only dates count. `known` is what the article says itself,
-// which proves nothing. Gemini decides about each pair.
+// which proves nothing. Two cards can also tell the same news in their own words: then one rare name is enough if a good part of the shorter card is
+// on the other one too. `said` are the words of a card without the article's main names. Gemini decides about each pair.
+const sameWords = 5, samePart = .25;
 export function likelyPairs(items, known, wanted = () => true) {
   const knownWords = contentWords(known.join(' ')), knownNumbers = numbers(known.join(' '));
-  const all = items.map(({ id, title, text, more = '', date }) => ({ id, date, names: rareNames([title, ...splitSentences(text)], known), numbers: without(numbers(`${title} ${text}`), knownNumbers),
+  const all = items.map(({ id, title, text, more = '', date, said }) => ({ id, date, said, names: rareNames([title, ...splitSentences(text)], known), numbers: without(numbers(`${title} ${text}`), knownNumbers),
     words: without(contentWords(title), knownWords), days: new Set([...namedDates(`${title}. ${text} ${more}`)].filter(({ day }) => day).map((item) => item.date)) }));
   const pairs = [];
   for (const [i, a] of all.entries()) {
     for (const b of all.slice(i + 1)) {
       if (!wanted(a.id, b.id)) continue;
       const words = shared(a.words, b.words), found = [...shared(a.names, b.names), ...shared(a.numbers, b.numbers)], day = [a, b].find(({ date }, at) => [b, a][at].days.has(date));
-      const score = found.length * 2 + (day ? 3 : 0) + (words.length >= 3 ? 2 : 0);
-      if (score >= likely) pairs.push({ between: [a.id, b.id], shared: [...new Set([...found, ...(words.length >= 3 ? words : []), ...(day ? [`${(day === a ? b : a).id} names ${day.date}, the day ${day.id} was published`] : [])])].slice(0, 6), score });
+      const both = a.said && b.said ? a.said.filter((word) => b.said.includes(word)) : [], alike = found.length > 0 && both.length >= sameWords && both.length >= Math.min(a.said.length, b.said.length) * samePart;
+      const score = found.length * 2 + (day ? 3 : 0) + (words.length >= 3 ? 2 : 0) + (alike ? 1 : 0);
+      if (score >= likely) pairs.push({ between: [a.id, b.id], shared: [...new Set([...found, ...(words.length >= 3 ? words : []), ...(alike ? both.slice(0, 4) : []), ...(day ? [`${(day === a ? b : a).id} names ${day.date}, the day ${day.id} was published`] : [])])].slice(0, 6), score });
     }
   }
   return pairs.sort((a, b) => b.score - a.score).slice(0, mostPairs).map(({ between, shared: both }, i) => ({ id: `P${i + 1}`, between, shared: both }));

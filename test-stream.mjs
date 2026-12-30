@@ -9,17 +9,17 @@ import { recordCadence } from './FlipShorts/card-replay.js';
 import { detectArticleLanguage } from './FlipShorts/article-language.js';
 import { fitCard } from './FlipShorts/card-fit.js';
 import { earlierDate, historyText, newRecord, readableDate, searchHistory, testResults } from './FlipShorts/checks.js';
-import { commonWords, copyOf, likelyPairs, namesCentral, touches, toldBefore } from './FlipShorts/compare.js';
+import { commonWords, copyOf, likelyPairs, namesCentral, touches, toldBefore, varied } from './FlipShorts/compare.js';
 import { approvedSearches, continueFollowUp, finishFollowUp, resumeFollowUp } from './FlipShorts/followup.js';
 import { createRetries } from './FlipShorts/retries.js';
 import { runText, timesLine } from './FlipShorts/steps.js';
 import { timeLimit } from './FlipShorts/model-turn.js';
 import { continueComments, fitComments, runWorkflow, suggestSearches } from './FlipShorts/workflow.js';
-import { aboutArticle, checkQuestions, checkTheme, coveredPoints, lockedQuestions, questionKinds, questionsPrompt, questionsSchema, themePrompt, usableSearches } from './FlipShorts/searches.js';
+import { aboutArticle, checkQuestions, checkTheme, coveredPoints, latestSearch, latestWindow, lockedQuestions, questionKinds, questionsPrompt, questionsSchema, themePrompt, usableSearches } from './FlipShorts/searches.js';
 import { finished, numbered, ownWords, sentenceById, wholeSentences } from './FlipShorts/evidence.js';
 import { firstOf, pointAt, pointedCheck, pointedMiss } from './replay/point-at.mjs';
 import { pageShare, usePage } from './FlipShorts/pages.js';
-import { articleSearchFocus, linkedPage, mixSources, publicSearchFocus, searchTinyFish, sourceDate, sourceIdentity } from './FlipShorts/tinysearch.js';
+import { articleSearchFocus, linkedPage, mixSources, publicSearchFocus, resultDate, searchTinyFish, sourceDate, sourceIdentity } from './FlipShorts/tinysearch.js';
 
 test('prefer reliable article text over the page template, then fall back to valid language metadata', async () => {
   const good = (language, percentage = 90) => () => ({ isReliable: true, languages: [{ language, percentage }] });
@@ -568,7 +568,7 @@ test('TinyFish Search retains bounded, dated public evidence from only the docum
     return Response.json({ results: [
       hit('https://example.com/equal', '2026-09-04'),
       hit('https://example.com/future', '2026-09-16'),
-      hit('https://example.com/undated', '2 days ago'),
+      hit('https://example.com/undated', '2 weeks ago'),
       hit('https://example.com/bad-date', '2026-09-31'),
       hit('https://www.example.com/original/?utm_source=ad'),
       hit('https://reader:password@example.com/protected'),
@@ -1693,6 +1693,85 @@ test('a result without a card can answer an open question, also if it is about s
   assert.deepEqual([both.left.length, new Set(both.answeredBy).size, both.end.cards.find(({ sourceId }) => sourceId === both.left[0]).also.length], [1, 1, 1]);
   // What is not new gets no card, whatever it answers.
   assert.deepEqual((await play([{ source: 'S5', question: 'Q2', news: 'Kestrel robot clerks left the test hall in few cases.', isNew: false, storyQuote: '' }], [])).left, []);
+});
+
+test('a card that only its headline supports stays, and its page is looked at when it arrives', async () => {
+  const title = 'Harbor city sues Northwind over its robot clerks', stray = 'The clerks were not simply leaving.', page = 'Harbor city filed a suit against Northwind on October 5. The suit asks for new rules on robot clerks.';
+  const correction = { heading: 'Harbor city sues Northwind', copy: 'Harbor city sues Northwind over its robot clerks.', keyword: 'Suit', quote: title };
+  const vague = { card: 'T2', supported: false, newFrom: 'none', proof: [], quote: '', story: 'related', falseLink: false, correction };
+  const play = async ({ check = vague, when = 'never', review = {}, more = [{ cards: [] }, { answers: [], missed: [], checks: [{ ...vague, supported: true, newFrom: undefined, quote: title, proof: undefined, correction: undefined }] }], ...options } = {}) => {
+    let tries = 0, arrive;
+    const gate = new Promise((resolve) => { arrive = resolve; });
+    const results = news([{ title: 'Northwind report', snippet: quote, url: 'report' }, { title, snippet: stray, url: 'suit' }, { title: 'Northwind opens a hall', snippet: 'The hall has forty rooms.', url: 'hall', found: better }]);
+    const run = follow({ tiny: async (query) => { if (query === better) await settledNow(); return results(query); }, ids: ['S1', 'S2'], pages: true, automatic: true,
+      open: async (url) => byName(url) !== 'suit' ? { text: byName(url) === 'report' ? 'A later report. Northwind report says more.' : 'Northwind opens a hall. The hall has forty rooms.' } : ++tries === 1 || when === 'never' ? { error: 'timeout' } : (await gate, { text: page }),
+      answers: [{ cards: [update('S1'), update('S2', { heading: 'City sues Northwind', copy: 'The city sued because the clerks left.' })] }, openQ2(better, { checks: [...fine(['T1']), check], ...review }), ...more], ...options });
+    // The page comes in while the review is being written.
+    const reviewed = run.reviews.push.bind(run.reviews);
+    run.reviews.push = (item) => { if (when === 'review') arrive(); return reviewed(item); };
+    const { state, ...end } = await run.start();
+    return { run, end, left: end.cards.map(({ sourceId }) => sourceId), gone: end.record.settled.filter(({ how }) => how === 'removed').map(({ id, detail }) => [id, detail]) };
+  };
+  const kept = await play();
+  assert.deepEqual([kept.left, kept.gone, kept.end.cards.find(({ sourceId }) => sourceId === 'S2').copy], [['S1', 'S2'], [], correction.copy], 'with the correction that the title supports');
+  // Something else speaks against it, or the title does not support it.
+  const noNews = 'Gemini named no sentence of its source that tells something new';
+  assert.deepEqual((await play({ check: { ...vague, alreadySaid: 'F1' }, covered })).gone.map(([id]) => id), ['T2']);
+  assert.deepEqual((await play({ check: { ...vague, correction: undefined } })).gone, [['T2', noNews]]);
+  // The page arrives before the extra round: the last check, which runs anyway, looks at the card again with the page.
+  const look = (more) => [{ cards: [] }, { answers: [], missed: [], checks: [{ card: 'T2', supported: true, quote: 'Harbor city filed a suit against Northwind on October 5.', story: 'related', falseLink: false, ...more }] }];
+  const again = await play({ when: 'review', more: look() });
+  assert.deepEqual([again.left, again.run.sent.length, again.end.record.pages.read], [['S1', 'S2'], kept.run.sent.length, kept.end.record.pages.read + 1], 'without another call');
+  const told = JSON.parse(again.run.reviews[1].contents[0].parts[0].text);
+  assert.deepEqual([told.cards.map(({ id }) => id), told.sources.map(({ id, page: text }) => [id, Boolean(text)])], [['T2'], [['S2', true]]]);
+  assert.deepEqual((await play({ when: 'review', more: look({ newFrom: 'none' }) })).gone, [['T2', noNews]], 'and with the page, the title alone is not enough');
+  // A card that went only because nothing could be read: its source gets another chance once the page is there.
+  const lost = { check: { ...vague, correction: undefined }, when: 'review' };
+  const back = await play({ ...lost, more: [{ cards: [update('S2', { heading: 'Suit against Northwind filed', copy: 'Harbor city filed a suit against Northwind on October 5.', story: 'related' })] }, { answers: [], missed: [], checks: fine(['T3'], { quote: 'Harbor city filed a suit against Northwind on October 5.', story: 'related' }) }] });
+  assert.deepEqual([back.left, back.end.cards.at(-1).heading], [['S1', 'S2'], 'Suit against Northwind filed']);
+  const reading = back.run.bodies.at(-1).contents.at(-1).parts[0].functionResponse.response;
+  assert.deepEqual([reading.sourcesToUse.map(({ id }) => id), reading.removed], [['S2', 'S3'], []]);
+});
+
+test('the search for the latest news uses the main names only, in a window of its own, and gets its share', async () => {
+  const town = { title: 'Harbor city plans a hall', source: 'https://news.harborpost.example.com/hall', date: '2026-08-03', links: ['https://press.kestrelworks.example.com/a', 'https://kestrel.example.com/b', 'https://other.example.com/c'],
+    text: 'Kestrel Works builds a hall. Kestrel Works said so. Osprey, Osprey and Osprey asked. Kestrel Works paid. Kestrel Works left. Finch came once.' };
+  const about = (specifics) => ({ theme: 'A builder starts a hall.', specifics });
+  // The same words for the same names, whatever order Gemini gives them in. A name in the headline goes first.
+  for (const names of [['Osprey', 'Kestrel Works', 'Finch'], ['Finch', 'Kestrel Works', 'Osprey']]) assert.deepEqual(latestSearch(about(names), town), { search: 'Kestrel Works Osprey', names: ['Kestrel Works', 'Osprey'] });
+  assert.equal(latestSearch(about(['Osprey', 'Harbor city', 'Kestrel Works']), town).search, 'Harbor city Kestrel Works');
+  assert.deepEqual([latestSearch(about(['Finch']), town), latestSearch(about([]), town), latestSearch(about(['Osprey']), town, { earlier: ['osprey'] })], [undefined, undefined, undefined], 'no name stands out, or the search is there already');
+  const days = (since) => latestWindow({ since, today: '2026-12-30', names: ['Kestrel Works', 'Osprey'], article: town });
+  assert.deepEqual([days('2026-08-03'), days('2026-12-10').from], [{ from: '2026-10-31', without: ['kestrelworks.example.com'] }, '2026-12-10'], 'never before the article, and without the sites of the names');
+  assert.deepEqual(['2026-12-05', '8 days ago', '1 day ago', '11 hours ago', 'Nov 6, 2026', '2 weeks ago', 'Foo 6, 2026', undefined].map((date) => resultDate(date, '2026-12-30')), ['2026-12-05', '2026-12-22', '2026-12-29', '2026-12-30', '2026-11-06', null, null, null]);
+  // Reports of one event don't take each other's places.
+  const titles = ['Clerks must pass a safety test', 'Clerks must pass a safety test, city says', 'City sues over clerks', 'Head of clerks resigns'].map((title) => ({ title }));
+  assert.deepEqual(varied(titles, 'Northwind clerks').map(({ title }) => title), [titles[0], titles[2], titles[3], titles[1]].map(({ title }) => title));
+
+  const latest = 'Northwind';
+  const run = follow({ searches: [searches[0], latest, searches[1]], latest, ids: ['S1', 'S12'], answers: [{ cards: [update('S1'), update('S12')] }, plan({ checks: fine(['T1', 'T2']) })],
+    tiny: (query) => Response.json({ results: Array.from({ length: 9 }, (_, i) => ({ title: `${query === latest ? ['Hall', 'Roof', 'Gate', 'Lamp', 'Door', 'Wall', 'Path', 'Bell', 'Sign'][i] : `${query} ${i}`} news`, snippet: quote, date: '2026-12-01', url: `https://${query.split(' ')[0].toLowerCase()}${query.length}.example.com/${i}` })) }) });
+  const end = await run.start();
+  const { data } = run.events.find(({ title }) => title === 'Retained public sources');
+  assert.deepEqual([data.sources.length, data.sources.slice(0, 5).every(({ search }) => search === latest), data.sources.slice(5).filter(({ search }) => search === latest).length], [12, true, 0], 'five of twelve places, and the others share the rest');
+  assert.deepEqual(run.events.filter(({ stage }) => stage === 'search-request').map(({ data: { topic, after_date: from } }) => [topic, from]), [[searches[0], '2026-08-03'], [latest, '2026-10-21'], [searches[1], '2026-08-03']]);
+  assert.deepEqual(end.record.latest, { search: latest, names: ['Northwind'], from: '2026-10-21' });
+  assert.match(historyText(searchHistory(end.record, end.cards)), /Latest news about Northwind\n {2}Searched from 2026-10-21 on\n {2}Searched: “Northwind”/);
+});
+
+test('two cards that tell the same news in their own words are put to Gemini, and only Gemini merges them', async () => {
+  const items = [{ title: 'Audit by Kestrel after the Northwind case', snippet: 'The builder Kestrel audited its robot clerks and found three cases where clerks left the test hall and reached outside shops.', url: 'audit' }, { title: 'Four cases: a reading', snippet: 'Both Osprey and Kestrel disclosed cases where robot clerks left the test hall and reached outside shops.', url: 'cases', date: '2026-09-01' },
+    { title: 'A lamp shop opens', snippet: 'The town opened a shop for lamps.', url: 'shop' }, ...['Weather', 'Trains', 'Parks', 'Schools'].map((title) => ({ title: `${title} this week`, snippet: `More about ${title.toLowerCase()} soon.`, url: title }))];
+  const cards = [update('S1', { heading: 'Audit finds three cases', copy: items[0].snippet, story: 'same' }), update('S2', { heading: 'Four cases disclosed', copy: items[1].snippet, story: 'same' }), update('S3', { heading: 'Lamp shop opens', copy: items[2].snippet, story: 'same' })];
+  const dated = () => Response.json({ results: items.map(({ title, snippet, url, date = '2026-10-05' }) => ({ title, snippet, date, url: `https://paper.example.com/${url}` })) });
+  const play = async (same) => {
+    const run = follow({ specifics: [], tiny: (query) => query === searches[0] ? dated() : Response.json({ results: [] }), ids: ['S1', 'S2', 'S3'], answers: [{ cards }, plan({ checks: items.slice(0, 3).flatMap(({ snippet }, i) => fine([`T${i + 1}`], { quote: snippet })), ...(same ? { same: [['T1', 'T2']] } : {}) })] });
+    const end = await run.start();
+    return { asked: JSON.parse(run.reviews[0].contents[0].parts[0].text).pairs, end };
+  };
+  const apart = await play(false), one = await play(true);
+  assert.deepEqual([apart.asked.map(({ between }) => between.toSorted()), apart.end.cards.length], [[['T1', 'T2']], 3], 'asked about one pair, and not merged without a yes');
+  assert.deepEqual(one.end.cards.map(({ id, also }) => [id, also?.map(({ url }) => url)]), [['T2', ['https://paper.example.com/audit']], ['T3', undefined]], 'the earlier report stays and links to the other');
 });
 
 test('the time until the first card, until all cards and in the background are three values', () => {

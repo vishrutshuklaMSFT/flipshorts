@@ -114,6 +114,16 @@ export function sourceDate(value) {
   return Number.isFinite(+time) && time.toISOString().slice(0, 10) === date ? date : null;
 }
 
+// The date of a search result. TinyFish also writes “Nov 16, 2026” and “8 days ago”. Weeks and months ago are too vague to be shown as a day.
+export function resultDate(value, today) {
+  const exact = sourceDate(value);
+  if (exact || typeof value !== 'string' || value.length > 40) return exact;
+  const [, count, unit] = value.trim().match(/^(\d{1,2}) (minute|hour|day)s? ago$/i) ?? [];
+  if (count) return new Date(Date.parse(`${today}T00:00:00Z`) - (/^day$/i.test(unit) ? Number(count) : 0) * 864e5).toISOString().slice(0, 10);
+  const written = value.trim().match(/^([A-Z][a-z]{2}) (\d{1,2}), (\d{4})$/), month = written ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(written[1]) : -1;
+  return month >= 0 && month % 3 === 0 ? sourceDate(`${written[3]}-${String(month / 3 + 1).padStart(2, '0')}-${written[2].padStart(2, '0')}`) : null;
+}
+
 export function nextDate(date) {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + 1);
@@ -182,15 +192,15 @@ function printable(value, size) {
 }
 
 // An error is `passing` if the same search can work a moment later, and `stop` if every other request would fail too.
-export async function searchTinyFish({ key, topic, since, today, originalUrl, articleLinks = [], fetcher, signal, trace: record, redact, name = '', report = () => {}, limit = 15000 }) {
+export async function searchTinyFish({ key, topic, since, today, originalUrl, articleLinks = [], fetcher, signal, trace: record, redact, name = '', report = () => {}, limit = 15000, from = since, without = [] }) {
   const failed = (message, marks) => Object.assign(new SummaryError(message), marks);
   const trace = (kind, actor, title, ...rest) => record(kind, actor, name ? `${name} · ${title}` : title, ...rest);
   const request = new URL(endpoint);
-  request.search = new URLSearchParams({ query: topic, after_date: since, before_date: nextDate(today), domain_type: 'news' });
+  request.search = new URLSearchParams({ query: topic, after_date: from, before_date: nextDate(today), domain_type: 'news', ...(without.length ? { exclude_domains: without.join(',') } : {}) });
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
   const start = performance.now();
   trace('search', 'TinyFish', 'Request', { topic, originalDateExclusive: since, lastDateInclusive: today,
-    after_date: since, before_date: request.searchParams.get('before_date'), domain_type: 'news' }, { stage: 'search-request' });
+    after_date: from, before_date: request.searchParams.get('before_date'), domain_type: 'news', ...(without.length ? { exclude_domains: without } : {}) }, { stage: 'search-request' });
   let response;
   try {
     deadline.throwIfAborted();
@@ -236,7 +246,7 @@ export async function searchTinyFish({ key, topic, since, today, originalUrl, ar
   const links = articleLinks.map((link) => publicSource(typeof link === 'string' ? link.replace(/^http:/, 'https:') : link)).filter(Boolean);
   const excluded = { date: 0, address: 0, linkedInArticle: 0, duplicate: 0, empty: 0 };
   for (const hit of data.results.slice(0, 60)) {
-    const publicationDate = sourceDate(hit?.date);
+    const publicationDate = resultDate(hit?.date, today);
     if (!publicationDate || publicationDate <= since || publicationDate > today) { excluded.date++; continue; }
     const url = publicSource(hit?.url);
     const decoded = url?.href.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));

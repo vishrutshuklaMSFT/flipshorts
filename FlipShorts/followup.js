@@ -1,18 +1,22 @@
 import { fitCard, usableCards } from './card-fit.js';
 import { cutOffClaim, earlierDate, namedDates, newRecord } from './checks.js';
-import { besideThePoint, commonWords, contentWords, distance, likelyPairs, namesCentral, onlyFinds, overlap, toldBefore, touches } from './compare.js';
+import { besideThePoint, commonWords, contentWords, distance, likelyPairs, namesCentral, onlyFinds, overlap, toldBefore, touches, varied } from './compare.js';
 import { geminiModels, schemaProblem } from './contract.js';
 import { contests, finished, newsCard, numbered, ownWords, repeatsSource, sameWords, sentenceById, splitSentences, wholeSentences, withIds } from './evidence.js';
 import { SummaryError } from './gemini.js';
 import { actionWords, askTwice, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, plain, runTools, sanitized, stepWait, str, timeLimit, turn, unusable } from './model-turn.js';
-import { fetchPages, pageShare, roundShare, usePage } from './pages.js';
+import { fetchPages, leastShare, pageShare, roundShare, usePage } from './pages.js';
 import { createRetries } from './retries.js';
-import { aboutArticle, coveredPoints, listedFacts, lockedQuestions, maxFirst, maxGapSearches, maxQuestions, namedInArticle, plainTheme, questionProblem, usableSearches } from './searches.js';
+import { aboutArticle, coveredPoints, latestSearch, latestWindow, listedFacts, lockedQuestions, maxFirst, maxGapSearches, maxQuestions, namedInArticle, plainTheme, questionProblem, usableSearches } from './searches.js';
 import { fold, mixSources, nextDate, publicSearchFocus, searchTinyFish, sourceDate, sourceIdentity } from './tinysearch.js';
 
 const firstLimit = 120000;
 const gapLimit = 90000;
 const gapSources = 6;
+// With a search for the latest news, the first round has two places more, and this many of them are for it.
+const withLatest = 12, latestPlaces = 5;
+// TinyFetch opens up to this many pages in one request.
+const pagesAtOnce = 10;
 // Pages and searches that failed for a passing reason get longer the next times, in milliseconds.
 const laterPages = [{ pageTime: 10000, requestTime: 14000 }, { pageTime: 15000, requestTime: 19000 }];
 const laterSearches = [20000, 25000];
@@ -173,10 +177,12 @@ const list = (value) => Array.isArray(value) ? value : [];
 const usesCutText = (card, { title, original, page }) => cutOffClaim(card, { title, snippet: original, page });
 // A source leaves the run if its page shows that it is old, or that the article already links to it.
 const usable = (sources) => sources.filter(({ left }) => !left);
-// Sources that no card uses. One whose card made up a link, had nothing new, or reported an event that has a card, stays out.
+// Sources that no card uses. One whose card made up a link, had nothing new, or reported an event that has a card, stays out. If nothing new was found
+// only because its page could not be read, it counts again once the page is there.
+const unread = ({ record, sources }, item) => item.unread && Boolean(sources.find(({ id }) => id === item.sourceId)?.page);
 function spareSources({ sources, cards, record }) {
   const out = new Set([...cards.map(({ sourceId }) => sourceId), ...record.merged.map(({ sourceId }) => sourceId),
-    ...record.settled.filter(({ how, reasons }) => how === 'removed' && reasons.some((reason) => ['story', 'old', 'side', 'distant'].includes(reason))).map(({ sourceId }) => sourceId)]);
+    ...record.settled.filter((item) => item.how === 'removed' && item.reasons.some((reason) => ['story', 'old', 'side', 'distant'].includes(reason)) && !unread({ record, sources }, item)).map(({ sourceId }) => sourceId)]);
   return usable(sources).filter(({ id }) => !out.has(id));
 }
 const idOf = (value) => typeof value === 'string' && value !== 'none' ? value : '';
@@ -253,17 +259,20 @@ function sameFact(id, card, state) {
   const fact = sameFactId(id, state);
   return fact && overlap(fact, `${card.heading} ${card.copy}`) >= mostWords ? fact : '';
 }
+const noSentence = 'Gemini named no sentence of its source that tells something new';
 // The day or month a sentence puts its news on, if that is before the article, or in its month and already told there.
 const oldNews = (text, { since, covered, title, about }) => toldBefore(text, since, { covered, subject: [title, ...about.main].join(' ') });
 // Why a card tells nothing new, or an empty string. Gemini has to point at what is new, and code checks that the sentence it names is there and
 // does not put its news on a day before the article.
 function nothingNew(check, card, source, state) {
   if (check.newFrom === undefined) return '';
-  // Where only the title can be read, Gemini often names nothing, although the title proves the card. That is enough, unless something else speaks
-  // against it.
-  const only = !numbered(source).passages.length && !state.record.flagged[card.id] && !sameFactId(check.alreadySaid, state) && check.proof.some(({ from }) => provenBy(from, source));
-  const found = sentenceById(source, check.newFrom) ?? (only ? numbered(source).title : undefined);
-  if (!found) return 'Gemini named no sentence of its source that tells something new';
+  // As long as the page could not be read, Gemini often names nothing new, although the title proves the card, or the correction that Gemini gives for
+  // it. Then the title is the news, unless something else speaks against it. A stray sentence of the search result changes nothing about that.
+  const { title, passages } = numbered(source), byTitle = [...check.proof, check.correction].some((item) => list(item?.from).includes(title.id));
+  const only = !source.page && !state.record.flagged[card.id] && !sameFactId(check.alreadySaid, state) && (byTitle || (!passages.length && check.proof.some(({ from }) => provenBy(from, source))));
+  const named = sentenceById(source, check.newFrom), found = named ?? (only ? title : undefined);
+  if (!found) return noSentence;
+  if (!named) state.byTitle.push(card.id);
   const day = oldNews(found.text, state);
   if (day) return `the sentence that Gemini named as new is about ${day}`;
   const fact = sameFact(check.alreadySaid, card, state);
@@ -274,7 +283,7 @@ function leaveOut(card, reason, state, detail) {
   const { record } = state, source = state.sources.find(({ id }) => id === card.sourceId);
   state.cards = state.cards.filter((other) => other !== card);
   state.dropped.push(source.id);
-  record.settled = [...record.settled.filter(({ id }) => id !== card.id), { id: card.id, how: 'removed', reasons: [reason], detail, heading: card.heading, copy: card.copy, source: source.title, sourceId: source.id }];
+  record.settled = [...record.settled.filter(({ id }) => id !== card.id), { id: card.id, how: 'removed', reasons: [reason], detail, ...(detail === noSentence && !source.page ? { unread: true } : {}), heading: card.heading, copy: card.copy, source: source.title, sourceId: source.id }];
 }
 
 // Gemini may call a card related that has only the subject in common with the article. So a related card has to name what the article is mainly
@@ -428,7 +437,7 @@ function merge(card, other, state) {
   const { record } = state;
   const weight = (item) => (item.quoted ? 0 : 2) + (state.sources.find(({ id }) => id === item.sourceId).page ? 1 : 0);
   const written = ({ id }) => Number(id.slice(1));
-  const [keep, drop] = [card, other].sort((a, b) => weight(b) - weight(a) || written(a) - written(b));
+  const [keep, drop] = [card, other].sort((a, b) => weight(b) - weight(a) || a.sourceDate.localeCompare(b.sourceDate) || written(a) - written(b));
   linkAlso(keep, state.sources.find(({ id }) => id === drop.sourceId), drop.also);
   state.cards = state.cards.filter((item) => item !== drop);
   state.dropped.push(drop.sourceId);
@@ -670,7 +679,7 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
   const { since, today } = state;
   const redact = (value) => sanitized(value, secrets);
   const laterTrace = (n) => (kind, actor, title, data) => retries.trace(kind, actor, `${title} · ${n === 1 ? 'Second' : 'Third'} try`, redact(data), /Request$/.test(title) ? { stage: 'later-request' } : {});
-  const searchOf = (topic, name, signal) => ({ key: tinyFishKey, topic, since, today, originalUrl: article.source, articleLinks: article.links, fetcher, signal, redact, name });
+  const searchOf = (topic, name, signal) => ({ key: tinyFishKey, topic, since, today, originalUrl: article.source, articleLinks: article.links, fetcher, signal, redact, name, ...(state.latest?.search === topic ? { from: state.latest.from, without: state.latest.without } : {}) });
   function searchLater(topic, name) {
     retries.add('search', topic, async (n, signal) => {
       let left = {};
@@ -749,7 +758,7 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
       for (const { search, name } of later) searchLater(search, name);
       tellLater(0, later.length);
       // Only whole sentences go on from here. What TinyFish returned stays in Debug.
-      const added = mixSources(lists, state.sources, most).map((source) => ({ ...source, snippet: wholeSentences(source).join(' '), original: source.snippet }));
+      const added = placed(lists, state, most).map((source) => ({ ...source, snippet: wholeSentences(source).join(' '), original: source.snippet }));
       state.sources = [...state.sources, ...added];
       noteFound(state, lists);
       run.trace('plugin', 'FlipShorts', 'Retained public sources', { searches: phrases, sources: added,
@@ -761,7 +770,8 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
       const fresh = state.pages ? usable(sources).filter(({ asked }) => !asked) : [];
       if (!fresh.length) return;
       run.trace('plugin', 'FlipShorts', 'Reading source pages', { count: fresh.length }, { stage: `${stage}-start` });
-      const answers = await fetchPages({ key: tinyFishKey, urls: fresh.map(({ url }) => url), fetcher, signal, trace: run.trace });
+      const groups = Array.from({ length: Math.ceil(fresh.length / pagesAtOnce) }, (_, i) => fresh.slice(i * pagesAtOnce, (i + 1) * pagesAtOnce));
+      const answers = (await Promise.all(groups.map((group) => fetchPages({ key: tinyFishKey, urls: group.map(({ url }) => url), fetcher, signal, trace: run.trace })))).flat();
       if (answers.some(({ stop }) => stop)) retries.stop();
       const later = fresh.filter((_, i) => answers[i].passing);
       for (const source of later) pageLater(source);
@@ -771,7 +781,7 @@ function open(state, { article, key, tinyFishKey, signal: outer, emit, fetcher =
     // Takes what is useful from pages that were opened, right away or on a later try.
     settlePages(fresh, answers, { stage, late = false }) {
       const { record } = state;
-      const share = Math.min(pageShare, Math.floor(roundShare / Math.max(1, answers.filter(({ text }) => text).length)));
+      const share = Math.min(pageShare, Math.max(leastShare, Math.floor(roundShare / Math.max(1, answers.filter(({ text }) => text).length))));
       const wanted = [...record.questions.map(({ question }) => question), state.theme, ...state.about.main, state.title].filter(Boolean);
       const results = fresh.map((source, i) => {
         const { passages, lead, date, leave, ...found } = usePage(answers[i], source, { since: state.since, today: state.today, originalUrl: article.source, articleText: article.text, links: article.links, wanted, share, redact });
@@ -805,6 +815,17 @@ const within = (promise, signal) => new Promise((resolve, reject) => {
   promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
 });
 
+// The results of the search for the latest news come first, in an order that spreads over different news, and take up to five places. The others share
+// the rest in turn, as before. What stays free goes to the latest news again.
+const spread = (search, sources, { latest, title, about }) => search === latest?.search ? varied(sources, [title, ...about.main].join(' ')) : sources;
+function placed(lists, state, most) {
+  const newest = lists.find(({ search }) => search === state.latest?.search);
+  if (!newest) return mixSources(lists, state.sources, most);
+  const list = [{ ...newest, sources: spread(newest.search, newest.sources, state) }], others = lists.filter((item) => item !== newest);
+  let added = mixSources(list, state.sources, Math.min(most, latestPlaces));
+  for (const more of [others, list]) added = [...added, ...mixSources(more, [...state.sources, ...added], most - added.length)];
+  return added;
+}
 // Which searches found a source. Several can, but the list of sources names only the first.
 function noteFound(state, lists) {
   const at = ({ url }) => sourceIdentity(new URL(url));
@@ -815,31 +836,38 @@ function noteFound(state, lists) {
 }
 
 // Takes what later tries brought since the last time. Only called where no answer of Gemini is on its way, because the IDs of a source's sentences
-// change once its page is there. A source that got a card in the meantime keeps the text its card was checked against.
-function takeArrived(state, run) {
+// change once its page is there. A source that got a card in the meantime keeps the text its card was checked against, unless a review follows that looks
+// at the card again: the first one looks at all of them, and the last check at those that only their title supports.
+function takeArrived(state, run, again = () => false) {
   const { record } = state, { retries } = run;
   const searches = retries.take('search');
   for (const { id: search, answer: { sources, left } } of searches) {
     record.dated += left.date ?? 0;
     record.linked += left.linkedInArticle ?? 0;
     state.failed--;
-    for (const item of [...record.questions.flatMap(({ tried }) => tried), record.general]) if (item?.search === search) delete item.failed;
+    for (const item of [...record.questions.flatMap(({ tried }) => tried), record.general, record.latest]) if (item?.search === search) delete item.failed;
     if (state.extra?.approved.some((item) => item.search === search)) {
       if (state.extra.gap === 'failed') state.extra.gap = 'ran';
       if (record.gap === 'failed') record.gap = 'ran';
       state.extra.note = '';
     }
-    const added = mixSources([{ search, sources }], state.sources, ...(state.sources.length ? [lateSources] : [])).map((source) => ({ ...source, snippet: wholeSentences(source).join(' '), original: source.snippet }));
+    const added = mixSources([{ search, sources: spread(search, sources, state) }], state.sources, ...(state.sources.length ? [lateSources] : [])).map((source) => ({ ...source, snippet: wholeSentences(source).join(' '), original: source.snippet }));
     state.sources = [...state.sources, ...added];
     noteFound(state, [{ search, sources }]);
     state.arrived.push(...added.map(({ id }) => id));
     run.trace('plugin', 'FlipShorts', 'Public sources from a later try', { searches: [search], sources: added });
   }
-  const spare = spareSources(state);
-  const pages = retries.take('page').filter(({ id }) => spare.some((source) => source.id === id));
+  const spare = spareSources(state), carded = state.cards.filter((card) => again(card)), waits = record.settled.filter((item) => item.unread).map(({ sourceId }) => sourceId);
+  const pages = retries.take('page').filter(({ id }) => spare.some((source) => source.id === id) || carded.some(({ sourceId }) => sourceId === id) || waits.includes(id));
   if (pages.length) {
-    run.settlePages(pages.map(({ id }) => spare.find((source) => source.id === id)), pages.map(({ answer }) => answer), { late: true });
-    state.arrived.push(...pages.map(({ id }) => id));
+    const arrived = byId(state.sources, pages.map(({ id }) => id));
+    run.settlePages(arrived, pages.map(({ answer }) => answer), { late: true });
+    for (const card of carded) {
+      const source = arrived.find(({ id }) => id === card.sourceId);
+      if (source?.left) leaveOut(card, 'old', state, source.left === 'date' ? 'its page was published on or before the article’s date' : 'its page is this article, or one that the article links to');
+      else if (source?.page) state.reread.push(card.id);
+    }
+    state.arrived.push(...arrived.filter(({ id }) => !carded.some(({ sourceId }) => sourceId === id)).map(({ id }) => id));
   }
   state.arrived = usable(byId(state.sources, state.arrived)).filter(({ id, page }) => page || !pages.some((item) => item.id === id)).map(({ id }) => id);
   return searches.map(({ id }) => id);
@@ -858,9 +886,9 @@ function forReview(cards, state) {
 // What a card or a result says, for finding likely pairs. What the article itself says proves nothing about two cards.
 const allText = (source) => numbered(source).passages.flat().map(({ text }) => text).join(' ');
 const knownText = (state) => [state.title, state.theme, ...state.specifics, ...state.covered, ...state.searches, commonWords(usable(state.sources).map((source) => `${source.title} ${allText(source)}`)).join(' ')];
-function asItem({ id, heading, copy, sourceId, sourceDate: date }, { sources }) {
-  const source = sources.find((item) => item.id === sourceId);
-  return { id, title: `${heading} ${source.title}`, text: copy, more: allText(source), date };
+function asItem({ id, heading, copy, sourceId, sourceDate: date }, { sources, about }) {
+  const source = sources.find((item) => item.id === sourceId), main = contentWords(about.main.join(' '));
+  return { id, title: `${heading} ${source.title}`, text: copy, more: allText(source), date, said: [...contentWords(`${heading} ${copy}`)].filter((word) => !main.has(word)) };
 }
 const evidence = (sources) => sources.map(({ id, title, snippet, publicationDate, page }) => ({ id, title, ...(page ? { page } : { snippet }), publicationDate }));
 // The same for the reviewer, with an ID in front of every sentence.
@@ -907,7 +935,8 @@ const keptIn = ({ keptFor, questions }) => keptFor.length ? { relatedCardsKeptFo
 
 async function review(state, run) {
   const { record, covered } = state;
-  takeArrived(state, run);
+  takeArrived(state, run, () => true);
+  state.reread = [];
   const sources = usable(state.sources), spare = spareSources(state).map(({ id }) => id);
   run.group = 'Reviewer';
   run.trace('plugin', 'FlipShorts', 'What the article already covers', covered.length ? { from: state.coveredFrom, points: covered }
@@ -963,12 +992,13 @@ function tried(question, search, failures) {
 // The last look at a round: at its new cards, and at everything that still has none. What it finds important gets a card in the source's own words.
 async function lastLook(state, run, ids, stage) {
   const { record } = state, spare = spareSources(state);
-  // A corrected card was not checked since. It gets a second look here, because this call is made anyway. The last batch leaves the others alone.
-  const written = byId(state.cards, ids), corrected = stage === 'latecheck' ? [] : state.cards.filter(({ id }) => !ids.includes(id) && record.settled.some((item) => item.id === id && item.how === 'corrected'));
+  // A corrected card was not checked since, and the page of another may have arrived after its check. They get a second look here, because this call is
+  // made anyway. The last batch leaves the others alone.
+  const written = byId(state.cards, ids), corrected = stage === 'latecheck' ? [] : state.cards.filter(({ id }) => !ids.includes(id) && (state.reread.includes(id) || record.settled.some((item) => item.id === id && item.how === 'corrected')));
   const looked = [...written, ...corrected], earlier = state.cards.filter((card) => !looked.includes(card));
   const open = record.questions.filter(({ answeredBy }) => !answeredBy);
   run.group = 'Reviewer';
-  run.trace('plugin', 'FlipShorts', written.length ? 'Asking the reviewer about the new cards' : 'Asking the reviewer what is still missing', { cards: written.length, ...(corrected.length ? { correctedCardsAgain: corrected.map(({ id }) => id) } : {}), sourcesWithoutCard: spare.length, openQuestions: open.length }, { stage: `${stage}-start` });
+  run.trace('plugin', 'FlipShorts', written.length ? 'Asking the reviewer about the new cards' : 'Asking the reviewer what is still missing', { cards: written.length, ...(corrected.length ? { earlierCardsAgain: corrected.map(({ id }) => id) } : {}), ...(state.reread.length ? { withTheirPage: state.reread } : {}), sourcesWithoutCard: spare.length, openQuestions: open.length }, { stage: `${stage}-start` });
   // Cards that were checked together before are not compared again.
   const isCard = (id) => id.startsWith('T'), old = new Set(earlier.map(({ id }) => id));
   const known = knownText(state), others = spare.map((source) => ({ id: source.id, title: source.title, text: allText(source), date: source.publicationDate }));
@@ -1027,7 +1057,7 @@ async function addCards(state, options) {
         extra.note = ` The extra searches did not finish. ${message}`;
       }
     }
-    if (!extra.wrote) takeArrived(state, run);
+    if (!extra.wrote) takeArrived(state, run, ({ id }) => state.byTitle.includes(id));
     const found = byId(state.sources, [...new Set([...state.unused.map(({ source }) => source), ...state.arrived, ...extra.sources])]);
     // Skip promises that nothing more goes to TinyFish, so then the pages stay closed too.
     if (extra.how !== 'skipped' && !extra.wrote) await run.read(found, 'morepages');
@@ -1039,7 +1069,7 @@ async function addCards(state, options) {
       const tool = { name: 'read_review', phase: 'read', description: 'Read what a separate reviewer said about the cards, and which sources still need a card.', run: () => ({
         questions: record.questions.map(({ id, question, answeredBy }) => ({ id, question, answeredBy: answeredBy || 'unanswered' })),
         cards: state.cards.map(({ id, heading, sourceId }) => ({ id, heading, sourceId, result: { corrected: 'corrected', quoted: 'now quotes its source' }[record.settled.find((item) => item.id === id)?.how] ?? 'kept' })),
-        ...(state.dropped.length ? { removed: record.settled.filter(({ how }) => how === 'removed').map(({ id, heading }) => ({ id, heading })) } : {}),
+        ...(state.dropped.length ? { removed: record.settled.filter(({ how, sourceId }) => how === 'removed' && !use.some(({ id }) => id === sourceId)).map(({ id, heading }) => ({ id, heading })) } : {}),
         sourcesToUse: evidence(use).map((source) => ({ ...source, answers: state.unused.find((item) => item.source === source.id)?.question || undefined })),
         note: 'Write cards only for sourcesToUse. Do not repeat or change the earlier cards, and do not bring back a removed one. Leave out a source about the same event as an earlier card. If only the title of a source can be read and it states the news in full, a card can say just that. Return an empty cards list if none of these sources adds something.' }) };
       await runTools({ tools: [tool], done: extra.read, finished: () => { extra.read = 1; }, next: (offered, wrong) => run.next({ tools: offered, wrong }), contents: state.contents, memory: state, trace: run.trace, secrets: run.secrets, signal: run.signal });
@@ -1274,11 +1304,11 @@ async function addLate(state, options, until) {
 }
 
 // The first cards, then a separate review of them.
-export async function runFollowUp({ pages = false, searches: requested, general, theme: givenTheme, specifics: givenSpecifics, questions: givenQuestions, covered: givenCovered, coveredFrom, model, includeReasoning, automatic = false, now = new Date(), ...given }) {
+export async function runFollowUp({ pages = false, searches: requested, general, latest, theme: givenTheme, specifics: givenSpecifics, questions: givenQuestions, covered: givenCovered, coveredFrom, model, includeReasoning, automatic = false, now = new Date(), ...given }) {
   const { article, key, tinyFishKey } = given;
   const since = sourceDate(article.date), today = now.toISOString().slice(0, 10);
   const state = { startedAt: Date.now(), since, today, title: article.title, model, notes: includeReasoning === true, pages, theme: plainTheme(givenTheme, article),
-    specifics: namedInArticle(givenSpecifics, article), covered: coveredPoints(givenCovered).points, about: {}, general: '', coveredFrom: coveredFrom === 'shorts' ? 'Shorts please!' : 'theme call', searches: [], contents: [], sources: [], cards: [], offered: [], unused: [], important: [], judged: [], arrived: [], foundBy: {}, dropped: [], wanted: [], checked: [], toolsDone: 0, wrote: false, written: 0, ran: 0, failed: 0,
+    specifics: namedInArticle(givenSpecifics, article), covered: coveredPoints(givenCovered).points, about: {}, general: '', coveredFrom: coveredFrom === 'shorts' ? 'Shorts please!' : 'theme call', searches: [], contents: [], sources: [], cards: [], offered: [], unused: [], important: [], judged: [], arrived: [], byTitle: [], reread: [], foundBy: {}, dropped: [], wanted: [], checked: [], toolsDone: 0, wrote: false, written: 0, ran: 0, failed: 0,
     record: newRecord({ since, today, links: article.links, pages }) };
   const options = withRetries(state, given), run = open(state, options, firstLimit);
   const { trace, secrets } = run;
@@ -1315,6 +1345,11 @@ export async function runFollowUp({ pages = false, searches: requested, general,
   state.wanted = searches;
   state.general = searches.find((search) => typeof general === 'string' && fold(search) === fold(general.trim())) ?? '';
   if (state.general) state.record.general = { search: state.general };
+  const recent = searches.find((search) => search !== state.general && typeof latest === 'string' && fold(search) === fold(latest.trim())), names = latestSearch(state, article)?.names ?? [];
+  if (recent) {
+    state.latest = { search: recent, ...latestWindow({ since, today, names, article }) };
+    state.record.latest = { search: recent, names: names.length ? names : [recent], from: state.latest.from };
+  }
   // The reader saw these searches next to their questions, so that is where they belong.
   for (const question of state.record.questions) {
     const given = givenQuestions.find((item) => item?.id === question.id)?.search;
@@ -1333,7 +1368,7 @@ async function advance(state, options, run, automatic) {
       run: () => ({ publicationDate: state.since, earliestInclusive: nextDate(state.since), latestInclusive: state.today }) },
     { name: 'search_public_updates', actor: 'TinyFish', phase: 'search', description: 'Run the reader’s web searches. The phrases and date bounds are fixed by the extension.',
       async run() {
-        const { lists, failures: all } = await run.search(state.wanted), worked = [];
+        const { lists, failures: all } = await run.search(state.wanted, state.latest ? withLatest : undefined), worked = [];
         // Nothing was found yet, so there is nothing to show. Only then does the run wait for a later try.
         while (!lists.length && !worked.length && (run.retries.open('search') || run.retries.arrived('search'))) {
           if (!run.retries.arrived('search')) await within(run.retries.next(), signal);
@@ -1347,11 +1382,11 @@ async function advance(state, options, run, automatic) {
           const search = state.wanted.find((wanted) => fold(wanted) === fold(question.search));
           if (search) tried(question, search, failures);
         }
-        if (state.general && failures.some((item) => item.search === state.general)) state.record.general.failed = true;
+        for (const item of [state.record.general, state.record.latest]) if (item && failures.some(({ search }) => search === item.search)) item.failed = true;
         return { count: results.length, sources: results, searches: state.wanted.length, ...(failures.length ? { failedSearches: failures.map((item) => item.search) } : {}) };
       } },
     { name: 'inspect_search_evidence', phase: 'evidence', description: 'Select the source IDs that answer a question, move this article’s story forward, or report a related development worth knowing.',
-      parameters: object({ ids: { ...idList, minItems: 0 } }),
+      parameters: object({ ids: { ...idList, minItems: 0, maxItems: withLatest } }),
       async run({ ids }) {
         const chosen = state.sources.filter(({ id }) => ids.includes(id));
         await run.read(chosen, 'pages');
@@ -1365,7 +1400,7 @@ async function advance(state, options, run, automatic) {
   ];
   try {
     await runTools({ tools, done: state.toolsDone, finished: () => { state.toolsDone++; }, next: (offered, wrong) => run.next({ tools: offered, wrong }), contents: state.contents, memory: state, trace, secrets, signal,
-      validId: /^S(?:[1-9]|10)$/, badIds: 'Gemini returned invalid search references. Try searching again.' });
+      validId: /^S(?:[1-9]|1[0-2])$/, badIds: 'Gemini returned invalid search references. Try searching again.' });
     if (state.checked.length && !state.wrote) await writeCards(state, run, state.sources.filter(({ id }) => state.checked.includes(id)), 'write', false);
     state.wrote = true;
     if (state.cards.length) run.show();

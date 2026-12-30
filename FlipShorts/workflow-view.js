@@ -109,9 +109,9 @@ export function renderWorkflow(target, kind, result, highlight) {
 const descriptions = {
   catchup: {
     title: 'What happened next?',
-    help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for anything new about the story and for the first questions. Gemini writes a timeline from the dated results, and a separate review checks it and says which card is closest to each question.',
+    help: 'Gemini works out what this article is about and writes the questions a reader would ask next. When you select Search, TinyFish searches the web for anything new about the story, for the latest news about its main names and for the first questions. Gemini writes a timeline from the dated results, and a separate review checks it and says which card is closest to each question.',
     action: 'Search with TinyFish',
-    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Reader comments below the article are left out if FlipShorts recognizes them. TinyFish gets only searches and dates, when you select Search, and then the addresses of the results it should open. Parts of those pages go to Gemini. You can turn off reading pages in Settings. A page or search that fails for a moment is asked for up to twice more in the background, and a Gemini step that fails once more. If questions were not searched yet or are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
+    disclosure: 'Opening this tab sends the article text to Google Gemini, unless Shorts please! already did. A second, small request then sends its title, date, theme, names and main facts to get the questions. Reader comments below the article are left out if FlipShorts recognizes them. TinyFish gets only searches, dates and, for the latest news, sites to leave out, when you select Search, and then the addresses of the results it should open. Parts of those pages go to Gemini. You can turn off reading pages in Settings. A page or search that fails for a moment is asked for up to twice more in the background, and a Gemini step that fails once more. If questions were not searched yet or are still open, up to 3 more searches follow. They go to TinyFish after 7 seconds unless you pause or skip, or at once if you turned that on in Settings. Each service uses its own key and may charge separately.'
   },
   comments: {
     title: 'What are readers saying?',
@@ -438,6 +438,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
         card?.querySelector('h2').focus({ preventScroll: true });
         card?.scrollIntoView({ block: 'nearest' });
       }, approve: resume, skip: () => views.catchup.waiting?.unused || views.catchup.waiting?.more ? resume([], 'skipped') : decline(),
+      shift: (change) => glide(views.catchup, change),
       hold() {
         if (views.catchup.waiting?.more) chrome.runtime.sendMessage({ type: 'flipshorts:hold-tries' }).catch(() => { /* Without the worker nothing is tried again. */ });
       },
@@ -553,6 +554,28 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     change();
     stay(view, reading);
   }
+  // Lets everything below the questions slide to its new place when they open or close. The layout itself changes at once, so nothing can get lost in
+  // between, and a card that is being read does not move at all.
+  function glide(view, change, then) {
+    const top = () => view.results.getBoundingClientRect().top, before = top();
+    steady(view, change);
+    const moved = before - top();
+    // Whatever measures or scrolls does so before the slide, while everything is in its real place.
+    then?.();
+    if (!motion() || !view.results.childElementCount || Math.abs(moved) < 3) return;
+    for (let part = view.editor.box.nextElementSibling; part; part = part.nextElementSibling) if (!part.classList.contains('approval-slim')) part.animate([{ transform: `translateY(${moved}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+  }
+  // The first cards of a run take the place of the questions. A reader who has scrolled since the run began, and has the questions in view, keeps them.
+  function makeRoom(view) {
+    if (view.placed || !view.results.childElementCount) return;
+    view.placed = true;
+    if (view.scrolled && view.editor.body.getBoundingClientRect().bottom > get('reader-body').getBoundingClientRect().top + 40) return;
+    let tucked;
+    glide(view, () => { tucked = view.editor.tuck(); }, () => {
+      const card = view.results.querySelector('.workflow-card')?.getBoundingClientRect(), { bottom, top } = get('reader-body').getBoundingClientRect();
+      if (tucked && !view.scrolled && selected === view.kind && !debugView.open && card && (card.top < top || card.top + Math.min(card.height, 120) > bottom)) view.status.scrollIntoView({ block: 'start', behavior: motion() ? 'smooth' : 'auto' });
+    });
+  }
   const cardsOf = (view) => [...view.results.querySelectorAll('[data-card]')];
   // The cards on screen and where they are, if the reader has scrolled.
   function inSight(view) {
@@ -607,6 +630,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       Object.assign(views.catchup.info, { duration: themeEvents.at(-1)?.ms ?? 0, outcome: 'No search has run yet. These are the steps that suggested the searches.' });
     }
   }
+  // Whether the reader has scrolled in this run. The panel also scrolls by itself when something above gets shorter, so only what they do counts.
+  const scrolls = () => { if (views[selected]) views[selected].scrolled = true; };
+  for (const type of ['wheel', 'touchmove']) get('reader-body').addEventListener(type, scrolls, { passive: true });
+  get('reader-body').addEventListener('pointerdown', ({ target }) => { if (target === get('reader-body')) scrolls(); });
+  get('reader-body').addEventListener('keydown', ({ key }) => { if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) scrolls(); });
   const nothingKnown = () => ({ theme: '', specifics: [], ...about, searches: [] });
   function suggest(again = false) {
     const view = views.catchup;
@@ -839,7 +867,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.final = { kind: outcome, text: message };
     setStatus(view, outcome, message);
     // Nothing scrolls. If the questions are out of sight, a slim bar carries the countdown.
-    steady(view, () => view.editor.ask(offered, unused));
+    glide(view, () => view.editor.ask(offered, unused));
   }
   function decline(why = 'You skipped the extra searches.', how = 'skipped') {
     const view = views.catchup;
@@ -949,6 +977,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
             view.checking.hidden = !unchecked || !event.cards.length;
             if (unchecked) view.editor.check();
           });
+          if (event.cards.length) makeRoom(view);
           progress(view, event.record.gap === 'unchecked' ? 'New cards added. They are being checked…' : event.record.review === 'none' ? 'The first cards are ready. They are being checked…' : 'Looking for what is still missing…');
         } else if (event.type === 'complete') {
           const { result, ticket } = event;
@@ -991,6 +1020,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.sent = view.editor ? view.editor.signature : '';
     view.started = performance.now();
     view.waited = 0;
+    view.placed = view.scrolled = false;
     view.times = {};
     view.debugTimes.textContent = '';
     if (view.resultTimes) view.resultTimes.textContent = '';
@@ -1015,7 +1045,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       arrange('running');
       view.editor.start();
     });
-    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, general: view.editor.general, theme: about?.theme, specifics: about?.specifics,
+    follow(view, { kind, ...(view.editor ? { searches: view.editor.values, general: view.editor.general, latest: view.editor.latest, theme: about?.theme, specifics: about?.specifics,
       questions: view.editor.questions, covered: about?.covered, coveredFrom: about?.from } : {}) });
   }
   select('shorts');

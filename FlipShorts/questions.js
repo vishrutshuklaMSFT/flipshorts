@@ -1,8 +1,12 @@
+import { overlap } from './compare.js';
+import { shorten } from './evidence.js';
 import { add, showMessage } from './messages.js';
 import { maxFirst } from './searches.js';
 import { showTopic } from './topic.js';
 
 const waitSeconds = 7;
+// How much of an answer is shown under its question, in characters, and when a card says it already.
+const longestAnswer = 180, onTheCard = .6;
 // Where the suggestions come from. The first is next to the questions, and the second is with the theme, in About this timeline.
 const origins = { gemini: 'Suggested by Gemini', shorts: 'Suggested by Gemini', guess: 'FlipShorts’ own guess from the article text, not from Gemini. Check it before you search.' };
 export const topicOrigins = {
@@ -11,13 +15,14 @@ export const topicOrigins = {
   guess: origins.guess
 };
 const wholeStory = 'Anything new about this story';
+const latestNews = (names) => `Latest news about ${names.join(' and ')}`;
 const countOf = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 // The questions of Catch me up since..., from the first suggestion to the last answer. What was searched for each is in Debug. It is one block that changes state: open and
 // editable before a run, showing the state of every question during it, and one line when it is done. Searches for questions that
 // are still open are approved here too. They run when the countdown ends, unless the reader steps in. The countdown moves only
 // while `watching()` says that it can be seen, in the block or in the slim bar that stands in for it.
-export function createQuestions(parent, { describedBy, retry, jump, watching, approve, skip, hold: onHold = () => {} }) {
+export function createQuestions(parent, { describedBy, retry, jump, watching, approve, skip, hold: onHold = () => {}, shift = (change) => change() }) {
   const box = add(parent, 'section', '', 'questions');
   box.id = 'catchup-questions';
   const bar = add(box, 'div', '', 'questions-bar');
@@ -31,16 +36,26 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   toggle.type = 'button';
   toggle.className = 'questions-toggle';
   toggle.setAttribute('aria-controls', body.id);
-  toggle.addEventListener('click', () => { expand(body.hidden); });
+  toggle.addEventListener('click', () => {
+    hand = body.hidden ? 'opened' : 'closed';
+    shift(() => expand(body.hidden));
+  });
 
   const status = add(body, 'p');
   status.id = 'catchup-search-status';
   status.setAttribute('role', 'status');
-  const approval = add(body, 'div', '', 'approval');
+  // Between the title and the questions, so that it is there with the box open or closed.
+  const approval = document.createElement('div');
+  approval.className = 'approval';
   approval.hidden = true;
+  bar.after(approval);
   const notice = add(approval, 'p');
   notice.id = 'approval-status';
   notice.setAttribute('role', 'status');
+  // The closed box has room only for what is searched next. The line above is still read out, and with the box open the searches are next to their
+  // questions.
+  const nextTitle = add(approval, 'p', '', 'approval-next');
+  const nextList = add(approval, 'ul', '', 'approval-list');
   // What is known about the article, in grey and only while Gemini writes the questions. The status line above says what happens, so this is not
   // read out by itself.
   const topic = add(body, 'div', '', 'topic topic-passing');
@@ -90,6 +105,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   const slimHold = button(slim, 'Pause', trusted(() => pause()));
   button(slim, 'Skip', trusted(() => { close(); skip(); }));
   button(slim, 'Questions', () => {
+    hand = 'opened';
     expand(true);
     box.scrollIntoView({ block: 'start' });
     heading.focus({ preventScroll: true });
@@ -107,6 +123,8 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   let suggested = [], known = [], edited = false;
   let marks = [], reviewed = false, pending = new Map(), checking = false;
   let offered = [], timer, left = 0, last = 0, seen = false;
+  // What the reader did with the box in this run: opened or closed. From then on it is theirs.
+  let hand = '';
 
   const rows = () => [...first.children, ...later.children];
   const fieldOf = (row) => row.querySelector('.question-edit textarea');
@@ -131,10 +149,11 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     });
     return input;
   }
-  function addRow(list, { id = '', question = '', search = '', general = false }) {
+  function addRow(list, { id = '', question = '', search = '', general = false, latest }) {
     const row = add(list, 'li');
     row.dataset.question = id;
     if (general) row.dataset.general = 'true';
+    if (latest) row.dataset.latest = latestNews(latest);
     add(row, 'label', question).dir = 'auto';
     const edit = add(row, 'div', '', 'question-edit');
     const input = textField(edit, search, { onInput() {
@@ -160,9 +179,9 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       if (!input) continue;
       input.id = `catchup-search-${i + 1}`;
       label.htmlFor = input.id;
-      const { question: id, general } = row.dataset;
-      if (!id) label.textContent = general ? wholeStory : `Search ${i + 1}`;
-      row.querySelector('.search-remove').setAttribute('aria-label', id ? `Remove question ${i + 1}` : general ? 'Remove the search for the whole story' : `Remove search ${i + 1}`);
+      const { question: id, general, latest } = row.dataset;
+      if (!id) label.textContent = general ? wholeStory : latest ?? `Search ${i + 1}`;
+      row.querySelector('.search-remove').setAttribute('aria-label', id ? `Remove question ${i + 1}` : general ? 'Remove the search for the whole story' : latest ? 'Remove the search for the latest news' : `Remove search ${i + 1}`);
     }
     addSearch.disabled = first.childElementCount >= maxFirst;
     restore.hidden = !suggested.length || !edited || rows().filter(fieldOf).map((row) => fieldOf(row).value.trim()).join('\n') === [...suggested, ...others()].map(({ search }) => search).join('\n');
@@ -192,6 +211,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     firstTitle.hidden = !first.childElementCount || !later.childElementCount;
     for (const row of rows()) {
       row.querySelector('.question-mark')?.remove();
+      row.querySelector('.question-answer')?.remove();
       const { question: id } = row.dataset;
       const mark = marks.find((item) => item.id === id);
       const asked = phase === 'waiting' && offered.some((item) => item.id === id);
@@ -205,6 +225,13 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       row.querySelector('label, .question-text').after(line);
       if (state === 'answered') {
         button(line, `See card ${mark.card}`, () => jump(mark.answeredBy));
+        if (mark.quote) {
+          const quote = document.createElement('blockquote');
+          quote.className = 'question-answer';
+          line.after(quote);
+          add(quote, 'p', `“${mark.quote}”`).dir = 'auto';
+          add(quote, 'p', `From the source of card ${mark.card}`, 'question-from');
+        }
       } else {
         line.textContent = { asked: `${mark?.card ? `See card ${mark.card}` : 'Nothing found yet'}. Searched next:`, searching: checking ? 'Checking the results…' : 'Searching…', later: 'Searched after the first cards',
           open: 'Nothing found yet', unclear: 'Not clear if a card is about this', unchecked: 'Not checked' }[state];
@@ -221,7 +248,12 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     else if (!heading.contains(toggle)) heading.replaceChildren(toggle);
     toggle.setAttribute('aria-expanded', String(!body.hidden));
   }
+  function listNext() {
+    nextList.replaceChildren();
+    for (const { field } of filled()) add(nextList, 'li', field.value.trim()).dir = 'auto';
+  }
   function expand(open) {
+    if (!open) listNext();
     body.hidden = !open;
     box.dataset.open = String(open);
     toggle.setAttribute('aria-expanded', String(open));
@@ -235,7 +267,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   const follows = () => rows().flatMap((row) => nextOf(row) ? [{ id: row.dataset.question, field: nextOf(row) }] : []);
   const filled = () => follows().filter(({ field }) => field.value.trim());
   function showSlim() {
-    slim.hidden = phase !== 'waiting' || (seen && !body.hidden);
+    slim.hidden = phase !== 'waiting' || seen;
   }
   const observer = new IntersectionObserver((entries) => {
     seen = entries.at(-1).isIntersecting;
@@ -255,6 +287,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       control.textContent = 'Paused';
     }
     slimText.textContent = 'Paused. Nothing is sent.';
+    nextTitle.textContent = 'Paused. Not sent yet:';
     showMessage(notice, kind, message);
   }
   function close() {
@@ -293,6 +326,8 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     get values() { return values(); },
     // The search for the story as a whole, if the reader kept it.
     get general() { return fieldOf(first.querySelector('[data-general]') ?? document.createElement('li'))?.value.trim() ?? ''; },
+    // The search for the latest news, if the reader kept it, also with other words.
+    get latest() { return fieldOf(first.querySelector('[data-latest]') ?? document.createElement('li'))?.value.trim() ?? ''; },
     // Everything that would make another run different.
     get signature() { return rows().filter(fieldOf).map((row) => `${row.dataset.question}=${fieldOf(row).value.trim()}`).join('\n'); },
     get open() { return !body.hidden; },
@@ -314,14 +349,14 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     // Gemini is busy, and the same request follows shortly.
     busy(message) { showMessage(status, 'notice', message); },
     // `from` is gemini, shorts or guess. Searches the reader already typed are kept.
-    show({ questions = [], search: general = '', searches, from, problem }) {
+    show({ questions = [], search: general = '', latest, searches, from, problem }) {
       placeholder.hidden = topic.hidden = true;
       known = questions;
-      suggested = searches.map((search) => questions.find((item) => item.search === search) ?? { id: '', search, general: search === general });
+      suggested = searches.map((search) => questions.find((item) => item.search === search) ?? { id: '', search, general: search === general, latest: search === latest?.search ? latest.names : undefined });
       if (!edited) fill();
       // What the reader typed stays first, and Gemini's questions follow it.
       else for (const item of known) if (!rows().some((row) => row.dataset.question === item.id)) addRow(later, item);
-      showMessage(origin, from === 'guess' ? 'notice' : 'info', searches.length ? origins[from] : '');
+      showMessage(origin, from === 'guess' ? 'notice' : 'info', searches.length ? `${origins[from]}${latest ? `${from === 'guess' ? '' : '.'} FlipShorts adds the search for the latest news.` : ''}` : '');
       showMessage(status, searches.length ? 'notice' : 'error', problem ? `Gemini could not ${general ? 'write the questions' : 'suggest searches'}. ${problem}${searches.length ? '' : ' Add your own search, or ask again.'}` : '');
       again.hidden = !problem;
       update();
@@ -338,6 +373,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     },
     // A run starts with the first questions. Everything the last run said about them is cleared.
     start() {
+      hand = '';
       if (phase === 'waiting') close();
       phase = 'running';
       marks = [];
@@ -350,6 +386,12 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     check() {
       checking = true;
       draw();
+    },
+    // The first cards are there, so the box makes room for them, unless the reader opened it or is busy in it. Returns whether it did.
+    tuck() {
+      if (body.hidden || hand || body.contains(document.activeElement)) return false;
+      expand(false);
+      return true;
     },
     // A stopped run goes on. What is known about each question stays.
     resume(cards) {
@@ -370,8 +412,10 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       reviewed = record?.review === 'done';
       if (reviewed && record.gap !== 'unchecked') pending = new Map();
       marks = (record?.questions ?? []).map((item) => {
-        const index = reviewed ? cards.findIndex(({ id }) => id === item.answeredBy) : -1;
-        return { ...item, card: index + 1 };
+        const index = reviewed ? cards.findIndex(({ id }) => id === item.answeredBy) : -1, answer = item.answerFrom ?? '';
+        // The sentence of the source that answers it, unless the card says the same.
+        const repeats = index >= 0 && overlap(answer, `${cards[index].heading} ${cards[index].copy}`) >= onTheCard;
+        return { ...item, card: index + 1, quote: index >= 0 && answer && !repeats ? shorten(answer, longestAnswer) : '' };
       });
       draw();
     },
@@ -398,6 +442,8 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
         control.removeAttribute('aria-disabled');
         control.textContent = 'Pause';
       }
+      listNext();
+      nextTitle.textContent = 'TinyFish searches next:';
       approval.hidden = false;
       for (const { clock, number } of clocks) {
         clock.hidden = false;
@@ -434,7 +480,8 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
       pending = new Map();
       checking = false;
       draw();
-      expand(!fold || typing());
+      // A box that the reader opened or closed in this run stays that way.
+      expand(hand ? hand === 'opened' : !fold || typing());
     },
     // Closes a finished block again, for a result that is shown once more.
     fold() {

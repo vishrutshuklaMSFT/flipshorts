@@ -17,6 +17,8 @@ const longestSentence = 700;
 // What Gemini gets, in characters: up to this much of one page, and of all pages in one round.
 export const pageShare = 2000;
 export const roundShare = 14000;
+// With more than ten pages, each of them still gets this much.
+export const leastShare = 1400;
 
 const statusReasons = { 400: 'TinyFish rejected the request.', 401: 'TinyFish rejected the key.', 402: 'TinyFish reports insufficient wallet credit.',
   403: 'TinyFish does not allow this account to read pages.', 429: 'TinyFish reached a rate limit or daily allowance.' };

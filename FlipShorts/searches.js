@@ -1,10 +1,10 @@
-import { distance, sortNames } from './compare.js';
+import { distance, namesIt, sortNames } from './compare.js';
 import { invalidCardText } from './contract.js';
 import { fold, instructionText, publicSearchFocus, subjectWord, topicKey } from './tinysearch.js';
 
 export const maxSearches = 3;
-// The first round also has one search for the story as a whole, which does not depend on the questions.
-export const maxFirst = maxSearches + 1;
+// The first round also has one search for the story as a whole and one for the latest news. Neither depends on the questions.
+export const maxFirst = maxSearches + 2;
 export const maxGapSearches = 3;
 const longArticle = 6000;
 
@@ -196,6 +196,29 @@ function generalSearch(wanted, { theme, specifics }, article) {
   // The same goes for a last word that only says what kind of text the article is.
   const plain = typeof wanted === 'string' ? wanted.replace(/(?<![\p{L}\p{N}])(?:19|20)\d\d(?![\p{L}\p{N}])/gu, ' ').replace(/(?:\s+(?:timeline|analysis|overview|explainer|interview|details|updates?|news))+\s*$/i, '') : '';
   return usableSearches([plain, [...names, ...rest.slice(0, 3)].join(' '), rest.slice(0, 5).join(' ')], context, 1).kept[0] ?? '';
+}
+
+// The search for the latest news: the one or two names the article is most about, and nothing else, so that it is the same in every run. Gemini has no
+// part in it. In a live trial, this brought four of four later events, and with a plain word more or a shorter window fewer. The names that the
+// headline has come first, and then those the article has most often. Without a name that stands out, there is no such search.
+const latestDays = 60, clearly = 3;
+export function latestSearch(about, article, { earlier = [], secrets = [] } = {}) {
+  const { main, counts } = aboutArticle(about, article), headline = (name) => Number(namesIt(article.title, name));
+  const names = main.filter((name) => headline(name) || counts[name] >= clearly).sort((a, b) => headline(b) - headline(a) || counts[b] - counts[a] || a.localeCompare(b));
+  const chosen = names.filter((name, i) => !names.slice(0, i).some((other) => namesIt(other, name) || namesIt(name, other))).slice(0, 2);
+  const search = chosen.length ? publicSearchFocus(chosen.join(' '), secrets) : '';
+  return search && !earlier.some((other) => fold(other) === fold(search)) ? { search, names: chosen } : undefined;
+}
+// Its window, and the sites it leaves out: those of the names themselves, as far as the article links to them. Their own pages about the story, in many
+// languages, took most of the places in the trial, and the other searches find them.
+export function latestWindow({ since, today, names, article }) {
+  const from = new Date(Date.parse(`${today}T00:00:00Z`) - latestDays * 864e5).toISOString().slice(0, 10), plain = (text) => fold(text).replace(/[^\p{L}\p{N}]+/gu, '');
+  const wanted = names.map(plain).filter((name) => name.length > 3);
+  const own = [article.source, ...article.links ?? []].flatMap((link) => {
+    const labels = URL.canParse(link) ? new URL(link).hostname.split('.') : [], at = labels.findIndex((label) => wanted.includes(plain(label)));
+    return at >= 0 && at < labels.length - 1 ? [labels.slice(at).join('.')] : [];
+  });
+  return { from: from > since ? from : since, without: [...new Set(own)].slice(0, 5) };
 }
 
 // What Gemini says the article is about, from the article call or from the end of a Shorts response, after every check.
