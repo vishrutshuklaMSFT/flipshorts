@@ -133,10 +133,27 @@ const shapes = {
   'trap: story list with comment counts': [`<h1>Harbor news</h1>${[0, 1, 2, 3].map((i) => `${card(i).replace('</div>', `<a href="/story-${i}#comments">1${i} comments</a></div>`)}`).join('')}`, []]
 };
 
+// What Gemini gets as the article. Comments below it go, and everything that only looks like a discussion stays.
+const talk = `<div class="y1"><h3>Community</h3>${[0, 1, 2, 3].map((i) => soup(i)).join('')}<div class="x1" id="e8008"><div class="x2"><a href="/eve">eve</a> <a href="#e8008"><time datetime="2026-09-09">Sep 9</time></a></div>
+  <div class="x3"><div class="x4"><p>${prose[1]}</p><p>See <a href="https://reader.example.com/tip">this page</a>, which explains the renovation budget of a very similar depot in detail.</p></div><button>Reply</button></div></div></div><p>· Sign up or log in to comment</p>`;
+const paragraphs = (texts) => texts.map((text) => `<p>${text}</p>`).join('');
+const interview = ['Why did you choose the old depot?', secondProse[0], 'What did the neighbors say about it?', secondProse[1], 'What happens next with the building?', secondProse[2]];
+const updates = said.map((text, i) => `${text} ${secondProse[i % 3]}`);
+const articles = {
+  'comments beside the article': [`<h1>Harbor plan</h1>${paragraphs(prose)}${talk}`, prose],
+  'interview with profile links, and comments': [`<h1>Harbor plan</h1>${paragraphs(prose)}${interview.map((text, i) => `<div class="qa"><a href="/author/${people[i % 2]}">${people[i % 2]}</a> <b>said:</b><p>${text}</p></div>`).join('')}${talk}`, [...prose, ...interview]],
+  'dated updates with authors, links and a count of comments, and comments': [`<h1>Harbor plan</h1>${paragraphs(prose)}<a href="#talk">245 comments</a>${updates.map((text, i) =>
+    `<div class="u" id="u${i}00"><a href="#u${i}00"><time datetime="2026-09-01T1${i}:00">1${i}:00</time></a> <a href="/staff/${people[i]}">${people[i]}</a><p>${text}</p><button>Share</button></div>`).join('')}<div id="talk">${talk}</div>`, [...prose, ...updates]],
+  'posts quoted in the article, each with a Reply link': [`<h1>Harbor plan</h1><p>${prose[0]}</p><p>${prose[1]}</p>${[0, 1, 2].map((i) => `<div class="post" id="q${i}00"><a href="/@${people[i]}">${people[i]}</a> <a href="#q${i}00"><time datetime="2026-08-0${i + 1}">Aug ${i + 1}</time></a><p>${updates[i]}</p><a href="/reply/${i}">Reply</a></div>`).join('')}
+    <p>${prose[2]}</p><p>${frenchProse[0]}</p><p>${frenchProse[1]}</p><form><textarea></textarea></form>`, [prose[0], prose[1], ...updates.slice(0, 3), prose[2], ...frenchProse.slice(0, 2)]],
+  'nothing but a discussion': [`<h1>Harbor plan</h1><h2>Comments</h2>${updates.map((text, i) => `<div class="x1"><a href="/u/${people[i]}">${people[i]}</a> <time datetime="2026-09-0${i + 1}">Sep ${i + 1}</time><p>${text}</p><button>Reply</button></div>`).join('')}`, updates]
+};
+
 const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html;charset=utf-8');
   if (/^\/(?:linked-beacon|sign-in)/.test(req.url)) linkedRequests.push({ url: req.url });
   if (linkedFixture(req, res)) return;
+  if (req.url.startsWith('/body/')) return res.end(`<title>Harbor plan</title><main>${Object.values(articles)[Number(req.url.slice(6))][0]}</main>`);
   if (req.url.startsWith('/shape/')) return res.end(`<title>Harbor plan</title><main>${Object.values(shapes)[Number(req.url.slice(7))][0]}</main>`);
   if (req.url.includes('denyClipboard')) res.setHeader('Permissions-Policy', 'clipboard-write=()');
   if (req.url.startsWith('/empty')) return res.end('<main><p>Not enough to read.</p></main>');
@@ -1214,10 +1231,15 @@ try {
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
     };
-    for (const [i, [name, [, expected]]] of Object.entries(shapes).entries()) {
+    for (const [i, [name, [html, expected]]] of Object.entries(shapes).entries()) {
       await cdp('Page.navigate', { url: `${base}/shape/${i}` }, page);
       await until(() => evaluate(page, `document.readyState==='complete' && location.pathname==='/shape/${i}'`), name);
       const read = await isolated({ mode: 'comments' });
+      // A heading such as "4 answers" can also belong to a Q&A article, so that thread stays in the text.
+      if (expected.length && html.startsWith(story)) {
+        const { text } = await isolated({}), whole = prose.join('\n\n');
+        if (name === 'text before author and date' ? !text.startsWith(whole) || !text.includes(said[0]) : text !== whole) failures.push({ name, article: text.slice(whole.length) });
+      }
       const texts = read.comments.map(({ text }) => text);
       if (JSON.stringify(texts) !== JSON.stringify(expected)) failures.push({ name, texts, shape: read.shape });
       else if (expected.length) {
@@ -1228,6 +1250,18 @@ try {
       } else if (read.empty?.kind !== 'none') failures.push({ name, empty: read.empty });
     }
     assert.deepEqual(failures, [], JSON.stringify(failures, null, 1));
+    for (const [i, [name, [, expected]]] of Object.entries(articles).entries()) {
+      await cdp('Page.navigate', { url: `${base}/body/${i}` }, page);
+      await until(() => evaluate(page, `document.readyState==='complete' && location.pathname==='/body/${i}'`), name);
+      const { text, links } = await isolated({});
+      const kept = text.split('\n\n').filter((part) => part !== 'Comments');
+      assert.deepEqual(kept, expected, name);
+      if (name.startsWith('nothing')) continue;
+      assert(!links.some((link) => link.includes('reader.example.com')), `${name}: links in comments are not links in the article`);
+      // A comment that repeats a sentence of the article is not marked as its source.
+      assert.equal((await isolated({ mode: 'highlight-article', matches: [prose[1].slice(0, 90)] })).highlighted, 1, name);
+      if (name.includes('comments')) assert.deepEqual((await isolated({ mode: 'comments' })).comments.map((entry) => entry.text).filter((entry) => said.includes(entry)), said, `${name}: Kya bolti public? still reads them`);
+    }
     // More comments than one run reads, one of them long, under an article with links.
     const views = Array.from({ length: 40 }, (_, i) => `View number ${i + 1} on the harbor plan. ${i === 2 ? 'This reader explains the tides, the cranes and the costs at length. '.repeat(40) : 'It is short.'}`.trim());
     await evaluate(page, `document.body.innerHTML=${JSON.stringify(`<main><article><h1>Harbor plan</h1><p>${prose[0]} <a href="https://maker.example.com/statement?a=1#top">Statement</a></p><p>${prose[1]} <a href="mailto:x@example.com">Mail</a> <a href="https://maker.example.com/statement?a=1">Again</a></p><p>${prose[2]}</p>
@@ -1243,7 +1277,7 @@ try {
       assert.equal(await evaluate(page, `[...CSS.highlights.get('flipshorts-citations')].map(String).join('')`), text, 'exactly what was read');
     }
     assert.equal((await isolated({ mode: 'highlight-comments', matches: [{ id: long.id, text: 'View number 3 on another plan.', cut: true }] })).highlighted, 0);
-    console.log(`PASS: ${version.product} ${Object.keys(shapes).length} comment layouts and traps read by shape, with exact highlights.`);
+    console.log(`PASS: ${version.product} ${Object.keys(shapes).length} comment layouts and traps read by shape, with exact highlights, and ${Object.keys(articles).length} articles kept whole without their comments.`);
   } else if (process.env.FLIPSHORTS_DEBUG) {
     const cards = ['The council approves the plan', 'Costs are not settled', 'Public input remains open'].map((heading) =>
       ({ heading, copy: 'The opening date still depends on an inspection of the building.', labels: ['Council', 'Inspection'], scene: 'pipeline' }));

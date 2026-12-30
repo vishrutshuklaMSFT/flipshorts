@@ -108,7 +108,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     }
     return { highlighted: entries.length };
   }
-  if (linked || mode === 'comments' || mode === 'highlight-comments' || mode === 'expand-comments') {
+  if (linked || ['comments', 'highlight-comments', 'expand-comments', 'find-comments'].includes(mode)) {
     const schemaTypes = ['Comment', 'UserComments'];
     const semanticRow = [
       ...schemaTypes.flatMap((type) => [`[itemtype~="https://schema.org/${type}"]`, `[itemtype~="http://schema.org/${type}"]`,
@@ -265,6 +265,8 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     const headings = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
     const regionElements = 'section, aside, [role="region"], [role="feed"], [role="list"], [role="group"], ol, ul, div';
     const inline = new Set();
+    // Where the comments are, for leaving them out of the article: rows known by their markup, and threads known by their shape.
+    const rows = new Set(), threads = [];
     for (const node of [...page.querySelectorAll(`${namedRegion}, section, aside, [role="region"], [role="feed"], [role="group"], [aria-labelledby], [aria-label]`)].slice(0, 500)) {
       if (node.closest(nonDiscussion) || !visible(node)) continue;
       if (node.matches(namedRegion) || (node.matches(regionElements) && (node.hasAttribute('aria-label') || node.hasAttribute('aria-labelledby')) &&
@@ -296,9 +298,9 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
       const body = ownedBody(row, rowSelector);
       if (body && !seen.has(body)) {
         seen.add(body);
-        addProse(body);
+        if (addProse(body)) rows.add(row);
       } else if (!typed && !body && row.matches('[data-comment-id], [data-response-id]')) {
-        addProse(row);
+        if (addProse(row)) rows.add(row);
       }
     }
     for (const body of [...page.querySelectorAll(bodySelector)].slice(0, 250)) {
@@ -306,7 +308,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
       if (seen.has(body) || !scope || excludedWithin(body, scope) || body.closest(nonDiscussion) || !visible(body) ||
           body.closest(rowSelector) || !body.matches('.comment-content, .comment-body, .wp-block-comment-content, [data-comment-body], [data-response-body]')) continue;
       if (wrapsBody(body)) continue;
-      addProse(body);
+      if (addProse(body)) rows.add(body);
     }
     const repliesIn = (root, dialog) => [...root.querySelectorAll(controls)].slice(0, 500).filter((control) =>
       /^(?:reply|reply to (?:this )?(?:comment|response))$/i.test(controlLabel(control, root)) && visible(control, dialog));
@@ -347,7 +349,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
           part.closest(genericRows) === row && !excludedWithin(part, row) && visible(part));
         if (!body || !(body.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING) || body.contains(reply)) continue;
         seen.add(row);
-        if (!seen.has(body)) addProse(body);
+        if (!seen.has(body) && addProse(body)) rows.add(row);
         seen.add(body);
       }
     }
@@ -447,6 +449,9 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
       const talkVerb = /\b(?:commented|replied|responded|answered)\b|^(?:\W*(?:wrote|writes|said|says))\s*:?$/i;
       const invites = /\b(?:(?:log|sign) in to (?:comment|reply|post|join)|join the (?:conversation|discussion)|(?:leave|add|write|post) an? (?:comment|reply|response))\b/i;
       const talkName = /comment|repl(?:y|ies)|respons|discuss|thread|conversation|answer|talkback|feedback/i;
+      // Stricter than talkName and talkWord: live commentary, a responsive layout, answers or reviews can be the article itself.
+      const commentName = /comment(?!ary|ator|isfree|s?[-_]?(?:open|closed|count|link|off))|repl(?:y|ies)|respons(?:es?(?![a-z])|e-)|discuss/i;
+      const commentWord = /\b(?:comments?|repl(?:y|ies)|responses?|contributed notes)\b|kommentare?|antworten|commentaires?|réponses|comentarios?|comentários?|respuestas|commenti|risposte|комментари|ответы|コメント|评论|評論|留言|댓글/iu;
       const listing = /related|recommend|recent|popular|trending|latest|more-?(?:posts|stories|from)|sidebar|teaser|newsletter|promo/i;
       const labels = entries.filter((entry) => entry.own.length > 0 && entry.own.length <= 70 && talkWord.test(entry.own));
       const articleBodies = entries.filter(({ el }) => el.matches('[itemprop="articleBody"], .article-content, .entry-content, .post-content, .wp-block-post-content'));
@@ -687,13 +692,14 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
         let region = units[0].root.up ?? units[0].root;
         const last = units.reduce((end, { root }) => Math.max(end, root.end), 0);
         while (region.up && !(region.i <= units[0].root.i && region.end >= last)) region = region.up;
-        let label = 0, named = units.some(({ root }) => talkName.test(identity(root))), composer = false, promoted = false;
+        let label = 0, named = units.some(({ root }) => talkName.test(identity(root))), composer = false, promoted = false, headed = false;
         for (let at = region, depth = 0; at && depth < 5 && !(depth && limitOf(at) && depth > 2); at = at.up, depth++) {
           const before = labels.filter((entry) => holds(at, entry) && owner[entry.i] < 0);
           for (const entry of before) {
             const gap = entry.i < units[0].root.i ? lengths[units[0].root.first] - lengths[entry.last] : Infinity;
             const titled = entry.el.closest('h1, h2, h3, h4, h5, h6, [role="heading"]') || /^\W*\d[\d,]*\s+\S+$/.test(entry.own);
             label = Math.max(label, gap < 150 && titled ? 2.5 : gap < 400 ? 1.5 : 0);
+            headed ||= gap < 150 && Boolean(entry.el.closest(headings)) && commentWord.test(entry.own);
           }
           composer ||= within(composers, at).length > 0 || before.some((entry) => invites.test(entry.own));
           if (depth < 4) named ||= talkName.test(identity(at));
@@ -713,7 +719,8 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
         const base = evidence.author + evidence.date + evidence.body + evidence.permalink * .75 + (evidence.reply >= .5 ? .5 : 0);
         // Activity logs also put text beside a date, and one block alone repeats nothing, so both need clearer signs of talk.
         const direct = evidence.reply >= .3 || spoken >= .3;
-        return { region, evidence, score, talk, direct, accepted: talk > 0 && evidence.body >= .4 && base >= 1.75 && score >= (total > 2 ? 2.5 : 4) &&
+        return { region, evidence, score, talk, direct, signs: { label, composer, inArticle, headed,
+          called: commentName.test(identity(region)) || rate(({ root }) => commentName.test(identity(root))) >= .5 }, accepted: talk > 0 && evidence.body >= .4 && base >= 1.75 && score >= (total > 2 ? 2.5 : 4) &&
           (!beside || direct || numbered || label >= 1.5) && (total > 1 || direct || (label > 0 && evidence.date > 0)) };
       }
 
@@ -772,6 +779,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
           if (prose < 200 && (!separated || (writer && between.some(({ at }) => at.own === writer)))) first.topic = true;
         }
         let kept = 0;
+        const blocks = [];
         const unreadBefore = unread;
         const usual = cluster.evidence.date >= .7;
         for (const unit of units) {
@@ -788,10 +796,14 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
           const permalinkOf = unit.links.find((entry) => unit.dates.some((stamp) => holds(entry, stamp) || holds(stamp, entry)));
           const url = permalinkOf && sameSite(permalinkOf.el.getAttribute('href'));
           for (const param of [...url?.searchParams.keys() ?? []]) if (/^(?:source|ref|utm_.+)$/i.test(param)) url.searchParams.delete(param);
-          if (collect(() => own[at++]?.node, [], { link: url && /\d{3}|#/.test(url.href) ? url.href : undefined })) kept++;
+          if (collect(() => own[at++]?.node, [], { link: url && /\d{3}|#/.test(url.href) ? url.href : undefined })) {
+            kept++;
+            blocks.push(unit.root.el, ...unit.parts.map(({ el }) => el));
+          }
           own.forEach(({ node }) => taken.add(node));
         }
         if (kept) for (const { root } of units) judged.add(root);
+        if (kept) threads.push({ region: region.el, blocks, ...cluster.evidence, ...cluster.signs });
         if (kept) accepted.push({ kind: cluster.kind, blocks: units.length, read: kept - (unread - unreadBefore), score: Math.round(cluster.score * 10) / 10, region, units });
       }
       for (const { region } of accepted) if (region.up) inline.add(region.el);
@@ -799,6 +811,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
         rejected: found.filter((cluster) => !cluster.accepted && cluster.units.length > 1).slice(0, 6).map(({ kind, units, score, talk, evidence }) => ({ kind, blocks: units.length, score, talk, evidence })) };
     }
 
+    if (mode === 'find-comments') return { rows, threads };
     const panels = new Set();
     let signIn = false;
     for (const dialog of [...page.querySelectorAll('[role="dialog"][aria-modal="true"], dialog[aria-modal="true"]')].slice(0, 8)) {
@@ -965,20 +978,56 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
     cache.set(el, result);
     return result;
   }
-  let best;
-  for (const root of candidates) {
-    if (root.closest(ignore)) continue;
-    const seen = new Set();
-    const pieces = [...root.querySelectorAll('p, h2, h3, h4, li, blockquote, pre')]
-      .map(piece).filter((part) => part && !seen.has(part.text) && seen.add(part.text));
-    const prose = pieces.filter((part) => part.paragraph && part.text.length >= 60);
-    const length = prose.reduce((n, part) => n + part.text.length, 0);
-    if (prose.length < 2 || length < 300) continue;
-    const nested = root.querySelectorAll('article').length;
-    const explicit = root.matches('[itemprop="articleBody"], .article-content, .entry-content, .post-content, .wp-block-post-content');
-    const score = Math.min(length, 18000) * (explicit ? 1.65 : root.matches('article') ? 1.45 : 1) / Math.max(1, nested);
-    if (!best || score > best.score) best = { root, pieces, score };
+  const amount = (pieces) => pieces.reduce((n, part) => n + part.text.length, 0);
+  const inside = (el, roots) => { while (el && !roots.has(el)) el = el.parentElement; return Boolean(el); };
+  function readBody(apart) {
+    let best;
+    for (const root of candidates) {
+      if (root.closest(ignore)) continue;
+      const seen = new Set();
+      const pieces = [...root.querySelectorAll('p, h2, h3, h4, li, blockquote, pre')].map(piece)
+        .filter((part) => part && !inside(part.el, apart) && !seen.has(part.text) && seen.add(part.text));
+      const prose = pieces.filter((part) => part.paragraph && part.text.length >= 60);
+      const length = amount(prose);
+      if (prose.length < 2 || length < 300) continue;
+      const nested = root.querySelectorAll('article').length;
+      const explicit = root.matches('[itemprop="articleBody"], .article-content, .entry-content, .post-content, .wp-block-post-content');
+      const score = Math.min(length, 18000) * (explicit ? 1.65 : root.matches('article') ? 1.45 : 1) / Math.max(1, nested);
+      if (!best || score > best.score) best = { root, pieces, score, apart };
+    }
+    return best;
   }
+  // Reader comments can sit in the same container as the article. The detection for Kya bolti public? finds them, but the
+  // article loses only what is clearly a discussion below it. In doubt, the text stays.
+  function commentsBelow() {
+    const { rows, threads } = readArticle({ mode: 'find-comments', limit: Infinity });
+    const clear = threads.filter(({ reply, date, author, nested, label, composer, inArticle, headed, called }) =>
+      (reply >= .3 && (called || headed || label >= 1.5 || (!inArticle && (composer || nested > 0)))) || ((called || headed) && date >= .5 && author >= .5));
+    const roots = new Set(candidates.filter((root) => !root.closest(ignore)));
+    const pieces = [...document.querySelectorAll('p, h2, h3, h4, li, blockquote, pre')].map(piece).filter((part) => part && inside(part.el, roots));
+    const spoken = new Set([...rows, ...clear.flatMap(({ blocks }) => blocks)]);
+    const article = (parts) => amount(parts.filter(({ el, heading }) => !heading && !inside(el, spoken)));
+    const apart = new Set(rows);
+    for (const { region, blocks, label, headed, called } of clear) {
+      const own = new Set(blocks);
+      const first = pieces.findIndex(({ el }) => inside(el, own));
+      const last = pieces.findLastIndex(({ el }) => inside(el, own));
+      if (first < 0 || article(pieces.slice(0, first)) < 300) continue;
+      const container = article(pieces.filter(({ el }) => region.contains(el))) < 300;
+      // Posts quoted in an article have article text around them. A discussion has none, or a container and a name.
+      if (article(pieces.slice(first, last)) >= 300 ||
+          (article(pieces.slice(last + 1)) >= 300 && !(container && (called || headed || label >= 1.5)))) continue;
+      for (const el of container ? [region] : blocks) apart.add(el);
+      for (const { el, text } of pieces.slice(last + 1)) {
+        if (text.length < 80 && /\b(?:log|sign)[ -]?(?:in|up)\b.*\b(?:comment|reply|respond|join)\b/i.test(text)) apart.add(el);
+      }
+    }
+    return apart;
+  }
+  function withoutComments() {
+    try { return readBody(commentsBelow()); } catch { return null; }
+  }
+  const best = withoutComments() ?? readBody(new Set());
   if (!best) return { error: 'No readable article body found. Try a public article page with visible text.' };
   const first = best.pieces.findIndex((part) => !part.heading);
   const last = best.pieces.findLastIndex((part) => !part.heading);
@@ -1084,7 +1133,7 @@ export function readArticle({ mode, matches, known, href, commentAction, expires
   // Only compared with search results on this device. These pages existed before the article, so they are not later news.
   function articleLinks() {
     const links = [...best.root.querySelectorAll('a[href]')].slice(0, 2000)
-      .filter((anchor) => /^https?:$/.test(anchor.protocol) && anchor.href.length <= 2048 && !anchor.closest(ignore)).map((anchor) => anchor.href.split('#')[0]);
+      .filter((anchor) => /^https?:$/.test(anchor.protocol) && anchor.href.length <= 2048 && !anchor.closest(ignore) && !inside(anchor, best.apart)).map((anchor) => anchor.href.split('#')[0]);
     return [...new Set(links)].slice(0, 400);
   }
   return { title: title || 'Untitled article', subtitle: subtitle ? clean(subtitle.innerText).slice(0, 240) : undefined,
