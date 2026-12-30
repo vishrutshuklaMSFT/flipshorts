@@ -1,11 +1,14 @@
 import { add, showMessage } from './messages.js';
 import { maxFirst } from './searches.js';
+import { showTopic } from './topic.js';
 
 const waitSeconds = 7;
-const origins = {
-  gemini: 'Suggested by Gemini',
+// Where the suggestions come from. The first is next to the questions, and the second is with the theme, in About this timeline.
+const origins = { gemini: 'Suggested by Gemini', shorts: 'Suggested by Gemini', guess: 'FlipShorts’ own guess from the article text, not from Gemini. Check it before you search.' };
+export const topicOrigins = {
+  gemini: 'Worked out by Gemini from the article text.',
   shorts: 'The theme comes from Shorts please!, so the article was not sent again. The questions took one small Gemini request.',
-  guess: 'FlipShorts’ own guess from the article text, not from Gemini. Check it before you search.'
+  guess: origins.guess
 };
 const wholeStory = 'Anything new about this story';
 const countOf = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -38,10 +41,11 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
   const notice = add(approval, 'p');
   notice.id = 'approval-status';
   notice.setAttribute('role', 'status');
-  const theme = add(body, 'p', '', 'search-theme');
-  theme.id = 'catchup-theme';
-  theme.dir = 'auto';
-  theme.hidden = true;
+  // What is known about the article, in grey and only while Gemini writes the questions. The status line above says what happens, so this is not
+  // read out by itself.
+  const topic = add(body, 'div', '', 'topic topic-passing');
+  topic.id = 'catchup-topic';
+  topic.hidden = true;
   const origin = add(body, 'p');
   origin.id = 'catchup-search-origin';
   origin.setAttribute('role', 'status');
@@ -285,7 +289,7 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
 
   update();
   return {
-    box, bar, body, theme, origin,
+    box, bar, body,
     get values() { return values(); },
     // The search for the story as a whole, if the reader kept it.
     get general() { return fieldOf(first.querySelector('[data-general]') ?? document.createElement('li'))?.value.trim() ?? ''; },
@@ -300,7 +304,8 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
         return search === undefined ? [] : [{ id: item.id, question: item.question, search, ...(search === item.search ? {} : { typed: true }) }];
       });
     },
-    wait(message) {
+    wait(message, about) {
+      showTopic(topic, about);
       placeholder.hidden = Boolean(first.childElementCount);
       again.hidden = true;
       showMessage(origin, 'info');
@@ -308,36 +313,27 @@ export function createQuestions(parent, { describedBy, retry, jump, watching, ap
     },
     // Gemini is busy, and the same request follows shortly.
     busy(message) { showMessage(status, 'notice', message); },
-    showTheme(sentence = '') {
-      theme.hidden = !sentence;
-      theme.replaceChildren();
-      if (!sentence) return;
-      add(theme, 'span', 'Theme', 'search-theme-label');
-      theme.append(sentence);
-    },
     // `from` is gemini, shorts or guess. Searches the reader already typed are kept.
-    show({ theme: sentence, questions = [], search: general = '', searches, from, problem }) {
-      placeholder.hidden = true;
+    show({ questions = [], search: general = '', searches, from, problem }) {
+      placeholder.hidden = topic.hidden = true;
       known = questions;
       suggested = searches.map((search) => questions.find((item) => item.search === search) ?? { id: '', search, general: search === general });
       if (!edited) fill();
       // What the reader typed stays first, and Gemini's questions follow it.
       else for (const item of known) if (!rows().some((row) => row.dataset.question === item.id)) addRow(later, item);
-      this.showTheme(sentence);
       showMessage(origin, from === 'guess' ? 'notice' : 'info', searches.length ? origins[from] : '');
       showMessage(status, searches.length ? 'notice' : 'error', problem ? `Gemini could not ${general ? 'write the questions' : 'suggest searches'}. ${problem}${searches.length ? '' : ' Add your own search, or ask again.'}` : '');
       again.hidden = !problem;
       update();
     },
     skip(message) {
-      placeholder.hidden = true;
-      theme.hidden = again.hidden = true;
+      placeholder.hidden = topic.hidden = again.hidden = true;
       showMessage(origin, 'info');
       showMessage(status, 'notice', message);
       update();
     },
     idle() {
-      placeholder.hidden = true;
+      placeholder.hidden = topic.hidden = true;
       showMessage(status, 'info');
     },
     // A run starts with the first questions. Everything the last run said about them is cleared.

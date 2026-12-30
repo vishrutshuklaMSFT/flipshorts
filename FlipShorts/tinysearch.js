@@ -164,8 +164,16 @@ export function linkedPage(url, links) {
   });
 }
 
+// One address, with nothing but www. and a last slash left out.
+export const exactAddress = (url) => url.hostname.replace(/^www\.|\.$/g, '') + url.pathname.replace(/\/$/, '');
+// A language at the start of a path, such as /fr/, /en-us/ or /zh-Hant-HK/, if something follows it. A site's home page in one language is not
+// its home page in another, and a folder such as /us/ or /tv/ is no language.
+const languages = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+const languagePart = /^\/([a-z]{2})(?:[-_](?:hans|hant|latn|cyrl|arab|deva))?(?:[-_](?:[a-z]{2}|\d{3}))?(?=\/[^/])/i;
+// What makes two addresses the same page: a translation of a page is not another source. It is only for comparing, never for a request.
 export function sourceIdentity(url) {
-  return url.hostname.replace(/^www\.|\.$/g, '') + url.pathname.replace(/\/$/, '');
+  const address = exactAddress(url), host = address.split('/', 1)[0], path = address.slice(host.length), [part, code] = path.match(languagePart) ?? [];
+  return part && languages.of(code.toLowerCase()) ? host + path.slice(part.length) : address;
 }
 
 function printable(value, size) {

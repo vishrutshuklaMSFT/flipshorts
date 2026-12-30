@@ -1,7 +1,7 @@
 import { namedDates, readableDate } from './checks.js';
 import { copyOf } from './compare.js';
 import { endsWhole, plainWords, splitSentences, unspaced } from './evidence.js';
-import { boundedJson, instructionText, linkedPage, publicSource, sourceIdentity, subjectWord, topicKey } from './tinysearch.js';
+import { boundedJson, exactAddress, instructionText, linkedPage, publicSource, sourceIdentity, subjectWord, topicKey } from './tinysearch.js';
 
 // Opens the pages behind the search results Gemini chose, with TinyFish's TinyFetch, and keeps the parts that matter for this run.
 // A page that can't be read, or turns out to be something else, never stops a run: its search result is used as before.
@@ -49,7 +49,7 @@ export async function fetchPages({ key, urls, fetcher, signal, trace, pageTime =
   }
   const pages = Array.isArray(data?.results) ? data.results : [], errors = Array.isArray(data?.errors) ? data.errors : [];
   trace('search', 'TinyFish', 'Source pages · Response', { httpStatus: 200, pages: pages.length, errors: errors.length, elapsedMs: elapsedMs() });
-  const same = (a, b) => a === b || (URL.canParse(a) && URL.canParse(b) && sourceIdentity(new URL(a)) === sourceIdentity(new URL(b)) && new URL(a).search === new URL(b).search);
+  const same = (a, b) => a === b || (URL.canParse(a) && URL.canParse(b) && exactAddress(new URL(a)) === exactAddress(new URL(b)) && new URL(a).search === new URL(b).search);
   return urls.map((url) => {
     const page = pages.find((item) => same(item?.url, url));
     if (typeof page?.text === 'string' && page.text.trim()) {

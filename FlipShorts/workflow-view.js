@@ -1,9 +1,10 @@
 import { historyText, searchHistory, testResults, testsText } from './checks.js';
 import { add, seconds, showMessage, showStart } from './messages.js';
 import { createNote } from './notes.js';
-import { createQuestions } from './questions.js';
+import { createQuestions, topicOrigins } from './questions.js';
 import { addUsage, createSteps, legend, notesOff, runText, timesLine } from './steps.js';
 import { createTests } from './tests-view.js';
+import { showTopic } from './topic.js';
 import { publicSource } from './tinysearch.js';
 
 function button(parent, text, action, className = '') {
@@ -421,6 +422,9 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     status.className = 'workflow-status';
     status.id = `${kind}-status`;
     status.setAttribute('role', 'status');
+    // How long it took, right below the result. It is not read out with it.
+    const resultTimes = document.createElement('p');
+    resultTimes.className = 'hint result-times';
     const brief = document.createElement('p');
     brief.className = 'workflow-brief';
     brief.id = `${kind}-brief`;
@@ -428,7 +432,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     brief.hidden = true;
     if (kind === 'catchup') {
       // The result comes first, right below the date.
-      panel.append(status, brief);
+      panel.append(status, resultTimes, brief);
       editor = createQuestions(panel, { describedBy: `${dateNote.id} ${kind}-status`, retry: () => suggest(true), jump: (id) => {
         const card = views.catchup.results.querySelector(`[data-card="${CSS.escape(id)}"]`);
         card?.querySelector('h2').focus({ preventScroll: true });
@@ -491,9 +495,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       add(more, 'summary', 'About this timeline');
       const basis = add(more, 'p', '', 'hint workflow-basis');
       const times = add(more, 'p', '', 'hint workflow-times');
+      const topic = add(more, 'div', '', 'topic');
+      const topicNote = add(more, 'p', '', 'hint topic-note');
       // The slim countdown bar sticks to the end of the panel.
       panel.append(panel.querySelector('.approval-slim'));
-      Object.assign(reading, { head, intro, more, basis, timing: times, disclosure, controls, settings, checking });
+      Object.assign(reading, { head, intro, more, basis, timing: times, resultTimes, topic, topicNote, disclosure, controls, settings, checking });
     }
     const debugGroup = document.createElement('section');
     const tests = kind === 'catchup' ? createTests(debugGroup) : undefined;
@@ -521,18 +527,25 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     const after = phase !== 'before';
     if (after) {
       editor.bar.append(view.controls);
-      more.append(view.saved, view.intro, editor.theme, editor.origin, ...(phase === 'done' ? [view.activity] : []), view.play, view.disclosure);
+      more.append(view.saved, view.intro, ...(phase === 'done' ? [view.activity] : []), view.play, view.disclosure);
       if (phase === 'running') editor.box.after(view.activity);
     } else {
       view.head.querySelector('h1').after(view.intro);
-      editor.body.prepend(editor.body.firstElementChild, editor.theme, editor.origin);
       editor.body.append(view.controls, view.disclosure);
       view.controls.append(view.play);
       editor.box.after(view.activity);
     }
     view.settings.hidden = after;
-    more.hidden = !after;
+    view.basis.hidden = view.timing.hidden = !after;
+    view.after = after;
+    showAbout(view);
     if (focused !== document.activeElement && focused?.isConnected) focused.focus({ preventScroll: true });
+  }
+  // About this timeline. Before a run it holds only what Gemini worked out about the article, once the questions are there.
+  function showAbout(view) {
+    const known = showTopic(view.topic, about);
+    view.topicNote.textContent = about ? topicOrigins[about.from] : view.guessed ? topicOrigins.guess : '';
+    view.more.hidden = !view.after && !known;
   }
   // Changes something above the cards without moving the card that is being read.
   function steady(view, change) {
@@ -568,11 +581,11 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     if (view?.place) stay(view, view.place);
     if (view) view.place = undefined;
   }
-  arrange('before');
   // Gemini reads the article once per page, when this tab first opens. Shorts already read it if it finished here.
   let known;
   // The theme, the names and the facts the article covers. They outlast a failed request for the questions.
   let about;
+  arrange('before');
   let asking;
   let themeEvents = [];
   const untouched = () => !port && !views.catchup.final;
@@ -588,6 +601,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   function settle(result, from) {
     known = { ...result, from };
     views.catchup.editor.show(known);
+    views.catchup.guessed = from === 'guess';
+    showAbout(views.catchup);
     if (untouched() && views.catchup.info) {
       Object.assign(views.catchup.info, { duration: themeEvents.at(-1)?.ms ?? 0, outcome: 'No search has run yet. These are the steps that suggested the searches.' });
     }
@@ -612,10 +627,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       plugin('Theme reused from Shorts', { theme: theme.theme, specifics: theme.specifics, alreadyInArticle: theme.covered, ...(coveredRejected.length ? { pointsRejected: coveredRejected } : {}), articleSentAgain: false });
     } else if (found) plugin('Shorts gave no usable theme', { specifics: found.specifics, alreadyInArticle: found.covered });
     const waitText = () => about ? 'Gemini is writing the questions a reader would ask next…' : 'Gemini is reading the article to work out what it is about…';
-    const waitOn = () => {
-      view.editor.showTheme(about?.theme);
-      view.editor.wait(waitText());
-    };
+    const waitOn = () => view.editor.wait(waitText(), about);
     waitOn();
     let connection;
     const mine = {};
@@ -670,8 +682,12 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
           ? `${message} ${linked} more ${linked === 1 ? 'cite is' : 'cites are'} on the comments page. Use the ${linked === 1 ? 'link' : 'links'} on the card.`
           : message)));
     };
-    steady(view, draw);
-    if (result.cards.length) reached(view, 'first');
+    steady(view, () => {
+      draw();
+      if (!result.cards.length) return;
+      reached(view, 'first');
+      if (view.resultTimes) view.resultTimes.textContent = timesLine(view.times);
+    });
     const card = (id) => [...view.results.querySelectorAll('[data-card]')].find((item) => item.dataset.card === id);
     if (before.size) for (const [id, text] of texts()) card(id).toggleAttribute('data-changed', before.get(id) !== text);
     if (focused) (controls(card(focused))[spot] ?? controls(card(focused))[0])?.focus({ preventScroll: true });
@@ -695,6 +711,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
   function showBasis(view) {
     const { record: basis, times } = view.fresh ? view : view.savedResult ?? view;
     view.timing.textContent = timesLine(times);
+    // After a run that brought nothing, the times belong to the timeline that is still there, and not to the message above them.
+    view.resultTimes.textContent = view.timing.textContent && !view.fresh ? `Timeline below: ${view.timing.textContent}` : view.timing.textContent;
     const removed = basis?.settled.filter(({ how }) => how === 'removed').length ?? 0;
     view.basis.textContent = `Cards use ${basis?.pages?.read ? `passages from ${pagesText(basis.pages.read)}, and ` : ''}the titles and short extracts of search results.${removed ? ` ${removed} ${removed === 1 ? 'result was' : 'results were'} left out because ${removed === 1 ? 'it' : 'they'} could not be confirmed or had nothing new.` : ''}`;
   }
@@ -707,8 +725,8 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
       view.editor.mark(view.savedResult.record, view.savedResult.cards);
     }
     view.checking.hidden = true;
-    showBasis(view);
     steady(view, () => {
+      showBasis(view);
       arrange(shown ? 'done' : 'before');
       view.editor.finish(shown, { fold: shown && !failed });
     });
@@ -975,6 +993,7 @@ export function startWorkflowView({ article, highlight, openSettings, motion, de
     view.waited = 0;
     view.times = {};
     view.debugTimes.textContent = '';
+    if (view.resultTimes) view.resultTimes.textContent = '';
     view.fresh = false;
     view.record = undefined;
     view.tests?.show();

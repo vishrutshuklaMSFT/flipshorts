@@ -19,7 +19,7 @@ import { aboutArticle, checkQuestions, checkTheme, coveredPoints, lockedQuestion
 import { finished, numbered, ownWords, sentenceById, wholeSentences } from './FlipShorts/evidence.js';
 import { firstOf, pointAt, pointedCheck, pointedMiss } from './replay/point-at.mjs';
 import { pageShare, usePage } from './FlipShorts/pages.js';
-import { articleSearchFocus, publicSearchFocus, searchTinyFish, sourceDate } from './FlipShorts/tinysearch.js';
+import { articleSearchFocus, linkedPage, mixSources, publicSearchFocus, searchTinyFish, sourceDate, sourceIdentity } from './FlipShorts/tinysearch.js';
 
 test('prefer reliable article text over the page template, then fall back to valid language metadata', async () => {
   const good = (language, percentage = 90) => () => ({ isReliable: true, languages: [{ language, percentage }] });
@@ -1644,6 +1644,57 @@ test('a late page is left out before any call to Gemini if its card could not st
   for (const more of [{ name: 'Northwind and Kestrel hit by a robot clerk' }, { page: `Northwind warned others about it. ${text()}` }]) assert.equal((await play(more)).calls, 2);
 });
 
+test('a translation of a page is the same page, and nothing else is', () => {
+  const same = (a, b) => sourceIdentity(new URL(`https://${a}`)) === sourceIdentity(new URL(`https://${b}`));
+  for (const path of ['zh-Hant-HK', 'ja-JP', 'fr', 'en-us', 'pt_BR', 'es-419']) assert(same(`www.city.example.com/${path}/index/plan/`, 'city.example.com/index/plan'), path);
+  assert(same('city.example.com/zh-Hant-HK/index/plan', 'city.example.com/ja-JP/index/plan'), 'two translations');
+  for (const [a, b] of [['city.example.com/fr/index/other', 'city.example.com/index/plan'], ['city.example.com/fr', 'city.example.com/'], ['city.example.com/fr/', 'city.example.com/de/'], ['city.example.com/us/plan', 'city.example.com/plan'],
+    ['city.example.com/tv/plan', 'city.example.com/plan'], ['city.example.com/la-liga/plan', 'city.example.com/plan'], ['town.example.com/fr/plan', 'city.example.com/plan'], ['city.example.com/blog/fr/plan', 'city.example.com/blog/plan']]) assert(!same(a, b), `${a} is not ${b}`);
+  const link = [new URL('https://city.example.com/index/plan')];
+  assert.deepEqual(['ja-JP/index/plan', 'ja-JP/index/plan?id=7', 'ja-JP/index/plans'].map((path) => linkedPage(new URL(`https://city.example.com/${path}`), link)), [true, false, false]);
+  // Two translations take one place, and the address that is asked for stays the real one.
+  const found = ['zh-Hant-HK/index/plan', 'ja-JP/index/plan', 'ja-JP/index/cost'].map((path, i) => ({ id: `S${i + 1}`, title: `Title ${i}`, url: `https://city.example.com/${path}` }));
+  assert.deepEqual(mixSources([{ search: 'plan', sources: found }]).map(({ url }) => url), [found[0].url, found[2].url]);
+});
+
+test('old news is recognised after an opening phrase, and when a sentence opens with a month', () => {
+  const facts = { covered: ['A robot clerk escaped its test hall through a broken gate and emptied the shelves of a shop.', 'The town closed the hall.'], subject: 'Robot clerk raids the town shop in July 2026 Kestrel' };
+  const told = (text, since = '2026-07-27') => toldBefore(text, since, facts);
+  assert.deepEqual(['Against that backdrop, Kestrel disclosed on July 16, 2026 that a gate was broken.', 'Meanwhile, the town said on July 20, 2026 that the hall was closed.'].map((text) => told(text)), ['2026-07-16', '2026-07-20']);
+  // Not the day of the news: a later day, a later month, a day inside a name, or something that was said about that day.
+  for (const text of ['Against that backdrop, Kestrel disclosed on July 16, 2026 what it repeated on October 2, 2026.', 'In a new report, Kestrel said it was raided on July 16, 2026.', 'Kestrel, a shop opened on July 16, 2026, sued the town.',
+    'After the raid, Kestrel disclosed on August 3, 2026 that a gate was broken.', 'In July 2026, a robot clerk escaped its test hall through a gate, and in October 2026 the town sued.']) assert.equal(told(text), '', text);
+  assert.deepEqual(['In May 2026, the town opened a hall.', 'In early July 2026, a clerk escaped a test hall through a broken gate.'].map((text) => told(text)), ['2026-05', '2026-07']);
+  // The article's month goes on after the article.
+  for (const text of ['In July 2026, the county opened an inquiry into the raid on Kestrel.', 'In July 2026, the clerk also escaped a second test hall through a broken gate.', 'In August 2026, a clerk escaped a test hall through a broken gate.', 'The clerk escaped its test hall in July 2026 through a broken gate.']) assert.equal(told(text), '', text);
+  assert.equal(toldBefore('In July 2026, a clerk escaped a test hall through a broken gate.', '2026-07-27'), '', 'without the facts of the article, the month stays open');
+});
+
+test('a result without a card can answer an open question, also if it is about somebody else', async () => {
+  const filler = ['Northwind closes a hall', 'Northwind hires a guard', 'Northwind sells a depot'];
+  const items = [{ title: 'Northwind report', snippet: quote, url: 'report' }, ...filler.map((title, i) => ({ title, snippet: `The staff heard of it in week ${i + 40}.`, url: `filler${i}`, found: better })),
+    { title: 'Kestrel tests its robot clerks', snippet: 'Kestrel robot clerks left the test hall in few cases.', url: 'tests', found: better }, { title: 'How Kestrel tested robot clerks', snippet: 'Few Kestrel robot clerks left the test hall.', url: 'tested', found: better }];
+  const important = [2, 3, 4].map((n) => ({ source: `S${n}`, question: 'none', news: `The staff heard of it in week ${n + 38}.`, storyQuote: '' }));
+  const look = (source, question = 'Q2') => ({ question, closest: `${source}.1`, tells: 'Few robot clerks left.', answers: true });
+  const play = async (missed, open, more = {}) => {
+    const run = follow({ tiny: news(items), automatic: true, answers: [{ cards: [update('S1')] }, more.review ?? openQ2(better), { cards: [] }, { answers: [], missed, open, checks: [] }] });
+    const end = await run.start();
+    return { end, left: end.cards.slice(1).map(({ sourceId }) => sourceId).sort(), answeredBy: end.record.questions.map(({ answeredBy }) => end.cards.find(({ id }) => id === answeredBy)?.sourceId ?? ''), refused: run.events.find(({ stage }) => stage === 'recheck-done').data.resultsWithoutCard?.map(({ sourceId }) => sourceId) ?? [] };
+  };
+  // It comes first, although three others are named before it, and only three get a card.
+  const one = await play(important, [look('S5')]);
+  assert.deepEqual([one.left, one.answeredBy[1], one.refused], [['S2', 'S3', 'S5'], 'S5', ['S4']]);
+  assert.match(verdict(one.end, 'story').action, /Kept card \d for a question/);
+  // Without an answer, or for a question that has a card, the rule holds as before.
+  assert.deepEqual((await play([{ source: 'S5', question: 'none', news: 'Kestrel robot clerks left the test hall in few cases.', storyQuote: '' }], [])).left, []);
+  assert.deepEqual((await play([], [look('S5', 'Q1')])).left, []);
+  // One card for one event, also for two questions, with a link to both sources.
+  const both = await play([], [look('S5'), look('S6', 'Q1')], { review: plan({ answers: [{ question: 'Q1', answeredBy: '' }, { question: 'Q2', answeredBy: '', search: better }] }) });
+  assert.deepEqual([both.left.length, new Set(both.answeredBy).size, both.end.cards.find(({ sourceId }) => sourceId === both.left[0]).also.length], [1, 1, 1]);
+  // What is not new gets no card, whatever it answers.
+  assert.deepEqual((await play([{ source: 'S5', question: 'Q2', news: 'Kestrel robot clerks left the test hall in few cases.', isNew: false, storyQuote: '' }], [])).left, []);
+});
+
 test('the time until the first card, until all cards and in the background are three values', () => {
   const head = (more) => runText({ tab: 't', title: 'a', url: 'u', started: new Date(0), duration: 88800, waited: 7000, steps: [], ...more }).split('\n').filter((line) => /^(First|Cards|In the|Duration)/.test(line));
   const first = { ms: 18600, waited: 0 }, ready = { ms: 50900, waited: 7000 };
@@ -2176,7 +2227,7 @@ test('a related card stays only if it names what the article is mainly about, in
   // The extra round, and what the last check adds: also a card that is only a headline, or the source's own words.
   const late = await play({ more: [{ cards: [update('S3', { heading: 'Agents win contest', copy: 'Four agents won a public contest for office tasks.', story: 'related' })] }, { answers: [], missed: [], checks: fine(['T3'], { quote: 'Four agents won', story: 'related' }) }] });
   assert.deepEqual([late.left, late.gone.map(([id, why]) => [id, why])], [['S1'], [['T2', 'distant'], ['T3', 'distant']]]);
-  const missed = [{ source: 'S3', question: 'Q2', news: 'Four agents won a public contest for office tasks.', storyQuote: '' }, { source: 'S4', question: 'none', titleSaysIt: true, storyQuote: '' }];
+  const missed = [{ source: 'S3', question: 'none', news: 'Four agents won a public contest for office tasks.', storyQuote: '' }, { source: 'S4', question: 'none', titleSaysIt: true, storyQuote: '' }];
   const last = await play({ more: [{ cards: [] }, { answers: [], missed, checks: [] }] });
   assert.deepEqual([last.left, last.end.cards.at(-1).headline, last.end.record.questions[1].answeredBy], [['S1', 'S4'], true, '']);
   assert.deepEqual(last.run.events.find(({ stage }) => stage === 'recheck-done').data.resultsWithoutCard.map(({ sourceId, reason: why }) => [sourceId, why]), [['S3', reason]]);

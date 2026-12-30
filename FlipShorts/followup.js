@@ -253,6 +253,8 @@ function sameFact(id, card, state) {
   const fact = sameFactId(id, state);
   return fact && overlap(fact, `${card.heading} ${card.copy}`) >= mostWords ? fact : '';
 }
+// The day or month a sentence puts its news on, if that is before the article, or in its month and already told there.
+const oldNews = (text, { since, covered, title, about }) => toldBefore(text, since, { covered, subject: [title, ...about.main].join(' ') });
 // Why a card tells nothing new, or an empty string. Gemini has to point at what is new, and code checks that the sentence it names is there and
 // does not put its news on a day before the article.
 function nothingNew(check, card, source, state) {
@@ -262,7 +264,7 @@ function nothingNew(check, card, source, state) {
   const only = !numbered(source).passages.length && !state.record.flagged[card.id] && !sameFactId(check.alreadySaid, state) && check.proof.some(({ from }) => provenBy(from, source));
   const found = sentenceById(source, check.newFrom) ?? (only ? numbered(source).title : undefined);
   if (!found) return 'Gemini named no sentence of its source that tells something new';
-  const day = toldBefore(found.text, state.since);
+  const day = oldNews(found.text, state);
   if (day) return `the sentence that Gemini named as new is about ${day}`;
   const fact = sameFact(check.alreadySaid, card, state);
   return fact ? `Gemini says that the article already has it, and most of the words are the same: “${fact}”` : '';
@@ -443,8 +445,16 @@ const addedBy = (id, { late, extra }) => late ? 'late' : extra?.sources.includes
 export function addMissed(missed, state) {
   const { record } = state;
   const without = spareSources(state), left = [];
-  for (const item of list(missed).slice(0, maxNamed + maxMissed)) {
-    const source = without.find(({ id }) => id === item?.source);
+  // The open question, written before the search, that a result answers, as Gemini says. As with cards, such a result does not have to name what the
+  // article is mainly about, and it goes first, so that others don't take its place.
+  const asks = (item) => {
+    const source = without.find(({ id }) => id === item?.source), question = lockedOnes(record).find(({ id, answeredBy }) => id === item?.question && !answeredBy);
+    const own = source && question && newsCard(source, item.newsFrom, item.titleSaysIt === true);
+    return own && answers(item.tells, question.question, `${own.heading} ${own.copy}`, state) ? question : undefined;
+  };
+  const named = list(missed), leading = named.filter(asks);
+  for (const item of [...leading, ...named.filter((other) => !leading.includes(other))].slice(0, maxNamed + maxMissed)) {
+    const source = without.find(({ id }) => id === item?.source), asked = asks(item);
     if (!source || record.missed.some(({ sourceId }) => sourceId === source.id)) continue;
     const entry = { sourceId: source.id, title: source.title, card: '' };
     // The other source it names may have got a card just before.
@@ -458,20 +468,27 @@ export function addMissed(missed, state) {
       left.push({ ...entry, reason: 'not new, says Gemini' });
       continue;
     }
-    const day = toldBefore(sentenceById(source, item.newsFrom)?.text ?? '', state.since);
+    const day = oldNews(sentenceById(source, item.newsFrom)?.text ?? '', state);
     if (day) {
       left.push({ ...entry, reason: `not new, because the sentence that Gemini named is about ${day}` });
       continue;
     }
     // The reviewer connects it with nothing in the article, and code finds no name or word of the main point either.
-    if (!sentenceById(source, item.storyFrom) && besideThePoint(`${source.title} ${sentenceById(source, item.newsFrom)?.text ?? ''}`, state.about)) {
+    if (!asked && !sentenceById(source, item.storyFrom) && besideThePoint(`${source.title} ${sentenceById(source, item.newsFrom)?.text ?? ''}`, state.about)) {
       left.push({ ...entry, reason: 'about a side detail: it names nothing of the article’s main point' });
       continue;
     }
     const own = newsCard(source, item.newsFrom, item.titleSaysIt === true), story = sentenceById(source, item.storyFrom) ? 'same' : 'related';
     const far = own && tooFar({ ...own, story }, state);
-    if (far) {
+    if (far && !asked) {
       left.push({ ...entry, reason: far });
+      continue;
+    }
+    const twin = far && state.cards.find((card) => tooFar(card, state) && sameName({ ...own, sourceId: source.id }, card, state));
+    if (twin) {
+      linkAlso(twin, source);
+      record.missed.push({ ...entry, sameAs: twin.id });
+      Object.assign(asked, { answeredBy: twin.id, answerFrom: twin.copy || twin.heading, late: true });
       continue;
     }
     if (record.missed.filter(({ card }) => card).length >= maxMissed) {
@@ -486,6 +503,7 @@ export function addMissed(missed, state) {
     entry.card = `T${++state.written}`;
     state.cards.push({ id: entry.card, ...own, quoted: true, story, sourceId: source.id, url: source.url, sourceDate: source.publicationDate,
       added: addedBy(source.id, state) });
+    if (far) record.keptFor.push(entry.card);
     record.checked.push(entry.card);
     const question = record.questions.find(({ id, answeredBy }) => id === item.question && !answeredBy);
     const answer = `${own.heading} ${own.copy}`;
@@ -1073,7 +1091,7 @@ function addHeadlines(state, run) {
     const item = { id, title, text: allText(source), date: source.publicationDate };
     const twin = likelyPairs([...state.cards.map((other) => asItem(other, state)), item], knownText(state), (a, b) => a === id || b === id).map(({ between }) => between.find((other) => other !== id))
       .find((other) => !record.pairs.some(({ between, same }) => !same && between.includes(id) && between.some((one) => current(one, record) === other))) ?? state.cards.find((other) => soundsLike(title, source.publicationDate, other, state))?.id;
-    const reason = !own ? 'its headline does not tell the news in full' : toldBefore(title, since) || earlierDate(title, since) ? 'its headline names a day before the article' : covered.some((fact) => overlap(fact, title) >= mostWords) ? 'the article already has it'
+    const reason = !own ? 'its headline does not tell the news in full' : oldNews(title, state) || earlierDate(title, since) ? 'its headline names a day before the article' : covered.some((fact) => overlap(fact, title) >= mostWords) ? 'the article already has it'
       : besideThePoint(title, about) ? 'it names nothing of the article’s main point' : tooFar(card, state) || (state.cards.some(({ heading }) => fold(heading.trim()) === fold(own.heading.trim())) ? 'a card has this heading' : twin ? `it may tell the same news as card ${twin}`
         : record.missed.filter((other) => other.card).length >= maxMissed ? `only ${maxMissed} more cards at the end` : '');
     if (reason) {

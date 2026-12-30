@@ -164,10 +164,30 @@ export function likelyPairs(items, known, wanted = () => true) {
 
 // The day a sentence puts its news on, if that is on or before the article's: “On July 16, 2026, …” or “… disclosed on July 16, 2026 …”.
 // A day further inside a sentence can be background, and so can one next to a later day. English only: elsewhere Gemini has to notice it.
-export function toldBefore(sentence, since) {
-  const days = [...namedDates(sentence)].filter(({ day }) => day);
-  if (!days.length || days.some(({ date }) => date > since)) return '';
-  const before = sentence.slice(0, days[0].at).trim();
-  const main = !/[,;:–—]|\b(?:which|who|that|after|since|when|before|following|where|whose|from|by)\b/i.test(before);
-  return /^on$/i.test(before) || (main && /\b(?:\p{L}+ed|said|made|told|found|began|sued|won|wrote|took) on$/iu.test(before)) ? days[0].date : '';
+// A phrase may come first, as in “Against that backdrop, the firm disclosed on July 16, 2026 …”. A month counts only if the sentence opens with it.
+// The article's own month goes on after the article, so there the sentence also has to retell something the article says.
+export function toldBefore(sentence, since, { covered = [], subject = '' } = {}) {
+  const dates = [...namedDates(sentence)], month = since.slice(0, 7);
+  if (dates.some(({ date, day }) => day ? date > since : date.slice(0, 7) > month)) return '';
+  const [first] = dates, opening = first && sentence.slice(0, first.at).trim();
+  if (first && !first.day && /^in(?: (?:early|mid|late))?-?$/i.test(opening)) return first.date.slice(0, 7) < month || retells(sentence, covered, subject) ? first.date.slice(0, 7) : '';
+  const day = dates.find((item) => item.day);
+  if (!day) return '';
+  const before = sentence.slice(0, day.at).trim();
+  if (/^on$/i.test(before)) return day.date;
+  const rest = before.replace(introduction, ''), led = rest !== before;
+  const main = !/[,;:–—]|\b(?:which|who|that|after|since|when|before|following|where|whose|from|by)\b/i.test(rest);
+  // After a phrase, the clause needs a subject and one verb, so that “OpenAI said it was hacked on …” is not about that day.
+  return main && saidOn.test(rest) && (!led || (/\s\S+ on$/.test(rest) && rest.match(verbs).length === 1)) ? day.date : '';
+}
+const verb = '(?:\\p{L}+ed|said|made|told|found|began|sued|won|wrote|took)';
+const saidOn = new RegExp(`\\b${verb} on$`, 'iu'), verbs = new RegExp(`(?<!\\p{L})${verb}(?!\\p{L})`, 'giu');
+const introduction = /^(?:additionally|after|against|also|amid|as|at|before|besides|beyond|despite|during|earlier|finally|first|following|for|given|however|in|initially|instead|later|meanwhile|moreover|once|over|previously|separately|since|still|then|through|to|under|when|while|with|within|\p{L}+ly)\b[^,;:–—.]{0,80},\s+/iu;
+// Whether a sentence tells what one covered fact tells: three words in common that the subject of the article does not explain. A sentence that
+// says it is about something else, such as “also” or “a second company”, does not.
+const another = /\b(?:also|another|second|again|separate|separately|elsewhere)\b/i;
+function retells(sentence, covered, subject) {
+  if (another.test(sentence)) return false;
+  const known = contentWords(`${subject} ${sentence.split(/\d{4}/, 1)[0]}`), words = [...contentWords(sentence)].filter((word) => !known.has(word));
+  return covered.some((fact) => { const has = contentWords(fact); return words.filter((word) => has.has(word)).length >= 3; });
 }

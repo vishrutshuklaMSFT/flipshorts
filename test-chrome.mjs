@@ -591,7 +591,7 @@ try {
       chrome.storage.local.get('tinyFishKey').then(v=>Object.hasOwn(v,'tinyFishKey'))])`), [true, false]);
     await click('#settings-close');
     await until(() => evaluate(reader, `document.querySelectorAll('.later-list > li').length===1`), 'saving a key brings the suggestions');
-    assert.equal(await evaluate(reader, `document.querySelector('#catchup-theme').getClientRects().length>0`), true);
+    assert.equal(await evaluate(reader, `document.querySelector('.workflow-more').getClientRects().length>0 && Boolean(document.querySelector('.workflow-more .topic-theme')) && document.querySelector('#catchup-topic').hidden`), true);
     assert.deepEqual(await searchFields(), ['Library staffing costs'], 'a search the reader typed is kept');
     await click('.search-actions button:nth-child(2)');
     assert.deepEqual(await searchFields(), [fixtureWhole, fixtureFocus], 'suggestions can be restored');
@@ -1105,7 +1105,7 @@ try {
       entry.targetId !== reloadFrame.targetId && entry.url.startsWith(`${origin}/reader.html`)), 'fresh reader after navigation');
     const nextReader = await attach(nextFrame.targetId);
     await until(() => evaluate(nextReader, `document.querySelector('#article-title')?.textContent==='Desert observatory' &&
-      !document.querySelector('.search-list textarea') && document.querySelector('#catchup-theme').hidden`),
+      !document.querySelector('.search-list textarea') && document.querySelector('#catchup-topic').hidden && !document.querySelector('.topic-theme')`),
       'the new page starts without the previous theme or searches');
     assert.equal(await evaluate(worker, 'themeCalls'), 1, 'one theme call for one page, and none until the tab is opened');
     assert.deepEqual(await evaluate(worker, '[workflowBodies.length,searchCalls.length]'), [48, 6]);
@@ -1541,18 +1541,31 @@ try {
     for (const name of ['catchup', 'comments', 'catchup', 'shorts', 'catchup']) await first.tab(name);
     await until(async () => (await counts()).theme === 1, 'the article is sent when the tab opens');
     assert.equal(await first.read(`/Gemini is reading the article/.test(document.querySelector('#catchup-search-status').textContent) && document.querySelector('.search-loading').getClientRects().length>0 &&
-      document.querySelector('#catchup-start').disabled`), true, 'loading state');
+      document.querySelector('#catchup-start').disabled && document.querySelector('#catchup-topic').hidden && document.querySelector('.workflow-more').hidden`), true, 'loading state, with nothing known yet');
     await first.toolbar();
     await until(() => evaluate(worker, 'aborted===1'), 'closing the reader cancels the call');
     await first.toolbar();
     await until(async () => (await counts()).theme === 2, 'reopening on the tab asks again');
+    // The theme answer arrives, and the questions are still being written: everything known about the article is there, in grey, and only now.
+    const topicIn = (selector) => first.read(`[...document.querySelectorAll('${selector} :is(h3, p, li)')].map(n=>n.textContent)`);
+    const known = ['Theme', about.theme, 'Topics and names', 'reading room', 'What the article already says', about.covered[0]];
+    await evaluate(worker, 'for(const go of waiting.splice(0)) go()');
+    await until(async () => (await counts()).questions === 1, 'the questions are being written');
+    await until(() => first.read(`!document.querySelector('#catchup-topic').hidden`), 'the details appear');
+    assert.deepEqual([await topicIn('#catchup-topic'), await first.read(`document.querySelector('.search-loading').getClientRects().length>0 && document.querySelector('.workflow-more').hidden`)], [known, true]);
+    assert.deepEqual(await first.read(`(() => { const box=document.querySelector('#catchup-topic'),grey=getComputedStyle(document.querySelector('#catchup-panel .hint')).color;
+      return [[...box.querySelectorAll('*')].every(n=>getComputedStyle(n).color===grey),getComputedStyle(box).borderStyle,Boolean(box.closest('[aria-live],[role=status],[role=alert]'))]; })()`), [true, 'none', false], 'grey, without a box, and not read out by itself');
     await evaluate(worker, 'release()');
     await first.ready();
+    assert.deepEqual([await first.read(`document.querySelector('#catchup-topic').hidden`), await topicIn('.workflow-more .topic')], [true, known], 'gone from there, and kept in About this timeline');
+    await first.click('.workflow-more summary');
+    assert.deepEqual(await first.read(`(() => { const more=document.querySelector('.workflow-more');return [more.open,[...more.children].filter(n=>n.getClientRects().length).map(n=>n.className||n.localName),new Set([...more.querySelectorAll('.topic li')].map(n=>getComputedStyle(n).color)).size]; })()`),
+      [true, ['summary', 'topic', 'hint topic-note'], 1], 'before a run it holds nothing else');
+    await first.click('.workflow-more summary');
     const sentArticle = JSON.parse(await evaluate(worker, 'bodies[0].contents[0].parts[0].text'));
     assert.deepEqual(Object.keys(sentArticle), ['title', 'published', 'text']);
     assert(prose.every((text) => sentArticle.text.includes(text.split('. ')[0])) && !/HIDDEN|COMMENT|NEVER_SEND|quiet place after school/.test(sentArticle.text), 'the main article, without comments or hidden text');
     assert.deepEqual(JSON.parse(await evaluate(worker, 'bodies.at(-1).contents[0].parts[0].text')), { title: sentArticle.title, published: sentArticle.published, today: new Date().toISOString().slice(0, 10), theme: about.theme, names: ['reading room'], coveredFacts: [{ id: 'F1', fact: about.covered[0] }] }, 'the small request for the questions has no article text');
-    assert.equal(await first.text('#catchup-theme'), `Theme${about.theme}`);
     assert.match(await first.text('#catchup-search-origin'), /Suggested by Gemini/);
     assert.deepEqual(await first.fields(), asked);
     assert.equal((await counts()).searches, 0, 'TinyFish waits for Search');
@@ -1605,6 +1618,7 @@ try {
     await first.read(`globalThis.spoken=[];new MutationObserver(()=>spoken.push(document.querySelector('#approval-status').textContent)).observe(document.querySelector('#approval-status'),{childList:true});0`);
     await first.click('#catchup-start');
     await until(boxed, 'the open question is shown');
+    assert.match(await first.text('.result-times'), /^First card in [\d.]+ s$/, 'only what is known so far');
     const shownAt = Date.now();
     assert.deepEqual(await first.read(`[document.querySelector('.questions [data-state=asked] label').textContent,document.querySelector('.question-next textarea').value,document.querySelectorAll('.question-next textarea').length,document.querySelector('.approval-clock').ariaHidden,
       document.querySelector('#approval-status').role,getComputedStyle(document.querySelector('.approval-clock'),'::before').animationName,document.querySelectorAll('#catchup-panel .workflow-card').length]`),
@@ -1635,6 +1649,7 @@ try {
     await first.click('#debug-copy');
     const history = await until(() => first.read('globalThis.copied'), 'full run copied');
     assert.match(await first.text('.workflow-more .workflow-times'), /^First card in [\d.]+ s · Cards ready in [\d.]+ s, without the countdown$/);
+    assert.deepEqual(await first.read(`(() => { const line=document.querySelector('.result-times');return [line.textContent===document.querySelector('.workflow-more .workflow-times').textContent,line.previousElementSibling.id,line.role??line.ariaLive]; })()`), [true, 'catchup-status', null], 'right below the result, and not read out with it');
     assert.match(history, /\nFirst card in [\d.]+ s\nCards ready in [\d.]+ s \(not counting [\d.]+ s waiting for you, such as the countdown\)\nDuration: [\d.]+ s \(not counting [\d.]+ s waiting for you\)[^]*\nTESTS\n\[PASSED\] Source came from the results \| Checked by code\n[^]*\| Theme call · Request JSON[^]*\| Questions call · Request JSON[^]*\| Questions, locked before the search\n-+\n\{\n  "from": "theme call"[^]*\| What the article already covers\n-+\n\{\n  "from": "theme call"[^]*\| Reviewer call · Request JSON[^]*\| Review result\n[^]*\| Waiting for approval\n[^]*\| Extra searches approved\n-+\n\{\n  "how": "countdown"[^]*\| Search 4 · Request\n[^]*\| TOOL RESULT \| FlipShorts \| [^|]*\| read_review\n[^]*\| Review of the new cards\n/);
     assert.doesNotMatch(history, /fixture-(?:gemini|tinyfish)-secret/);
     await first.click('#debug-toggle');
@@ -1782,6 +1797,7 @@ try {
       const [, card, ready] = (await first.text('.workflow-more .workflow-times')).match(/^First card in ([\d.]+) s · Cards ready in ([\d.]+) s$/) ?? [];
       assert(Math.abs(card * 1000 - await first.read('drawn')) < 250, `first card in ${card} s, but on the page after ${await first.read('drawn')} ms`);
       assert(Number(ready) >= Number(card));
+      assert.equal(await first.text('.result-times'), `First card in ${card} s · Cards ready in ${ready} s`, 'without the background, which has not ended');
     };
     const goSlow = () => evaluate(service, 'for(const go of slow.splice(0)) go()');
     await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 480, deviceScaleFactor: 1, mobile: false }, first.page);
@@ -1803,6 +1819,7 @@ try {
     assert.match(await first.text('#workflow-debug .workflow-times'), timing);
     await first.click('#debug-toggle');
     assert.match(await first.text('.workflow-more .workflow-times'), timing);
+    assert.match(await first.text('.result-times'), timing);
 
     // With Debug or another tab in front, the place among the cards is found again on the way back.
     for (const [away, back] of [['#debug-toggle', '#debug-toggle'], ['#tab-comments', '#tab-catchup']]) {
@@ -1949,7 +1966,7 @@ try {
     await evaluate(service, 'hold=true');
     await first.click('.try-again button');
     assert.equal(await first.read('document.activeElement.id'), 'catchup-status');
-    await until(() => first.read(`document.querySelector('#catchup-questions').dataset.phase==='running' && Boolean(document.querySelector('#catchup-theme').closest('.workflow-more'))`), 'a continued run looks like any other run');
+    await until(() => first.read(`document.querySelector('#catchup-questions').dataset.phase==='running' && document.querySelector('.workflow-more .topic').getClientRects !== undefined && !document.querySelector('.workflow-more').hidden`), 'a continued run looks like any other run');
     await evaluate(service, 'release()');
     await status('/^1 update from 4 dated sources\\.$/', 'continued run ends');
     assert.deepEqual([await sent(), await evaluate(service, 'runCalls'), await saved(), (await box())[1]], [[], 2, 0, ''], 'the cards and the review, and no search');
@@ -2007,6 +2024,13 @@ try {
     await first.toolbar();
     await until(() => first.read(`!document.querySelector('#catchup-panel .page-result-status .hint').hidden && document.querySelector('#questions-body').hidden && document.querySelectorAll('#catchup-panel .workflow-card').length===1`), 'saved result restored, with the questions closed');
     assert.deepEqual(await counts(), settled);
+    const kept = await first.text('.result-times');
+    assert.match(kept, /^First card in /, 'a saved timeline shows its own times');
+    await outage({ from: 1, times: 99, status: 400 });
+    await first.click('#catchup-start');
+    await until(async () => /previous timeline is still shown below/.test((await box())[2]), 'a run that brings nothing');
+    assert.equal(await first.text('.result-times'), `Timeline below: ${kept}`);
+    await outage({});
 
     // Shorts already read the page: nothing is sent twice. While it is still reading, the tab waits for it.
     const reuse = await open('/article?reuse');
@@ -2019,7 +2043,8 @@ try {
     await evaluate(service, 'release()');
     await reuse.ready();
     assert.deepEqual(await reuse.fields(), asked);
-    assert.match(await reuse.text('#catchup-search-origin'), /theme comes from Shorts please!, so the article was not sent again\. The questions took one small Gemini request/);
+    assert.equal(await reuse.text('.workflow-more .topic-note'), 'The theme comes from Shorts please!, so the article was not sent again. The questions took one small Gemini request.');
+    assert.match(await reuse.text('#catchup-search-origin'), /Suggested by Gemini/);
     assert.deepEqual([(await counts()).theme, (await counts()).questions], [before.theme, before.questions + 1], 'only the small request is made');
     assert.doesNotMatch(JSON.stringify(await evaluate(service, 'bodies.at(-1).contents')), /public reading room/);
     await evaluate(service, 'bodies.length=0;queries.length=0');
@@ -2067,7 +2092,7 @@ try {
     await failing.ready();
     assert.match(await failing.text('#catchup-search-origin'), /own guess from the article text, not from Gemini/);
     assert.match(await failing.text('#catchup-search-status'), /Gemini could not suggest searches\. Gemini is temporarily unavailable \(HTTP 503\)\. FlipShorts tried 3 times/);
-    assert.equal(await failing.read(`document.querySelector('#catchup-theme').hidden`), true);
+    assert.deepEqual(await failing.read(`[document.querySelector('#catchup-topic').hidden,document.querySelector('.workflow-more').hidden]`), [true, true], 'nothing is known, so nothing is shown');
     await evaluate(service, 'themeStatus=200');
     await failing.click('.search-actions button:last-child');
     await until(async () => (await failing.fields()).length === asked.length, 'asking again works');
@@ -2077,11 +2102,14 @@ try {
     const half = await open('/article?half');
     await half.tab('catchup');
     await until(async () => /did not accept the API key/.test(await half.text('#catchup-search-status')), 'the questions call fails');
-    assert.equal(await half.text('#catchup-theme'), `Theme${about.theme}`);
+    assert.deepEqual(await half.read(`[document.querySelector('#catchup-topic').hidden,document.querySelector('.workflow-more .topic-theme').textContent]`), [true, about.theme], 'the details are kept, also after a failure');
     const asks = await counts();
-    await evaluate(service, 'questionStatus=200');
+    await evaluate(service, 'questionStatus=200;hold=true');
     await half.click('.search-actions button:last-child');
+    await until(() => half.read(`!document.querySelector('#catchup-topic').hidden`), 'shown again while the questions are asked for again');
+    await evaluate(service, 'release()');
     await until(async () => (await half.fields()).length === asked.length, 'only the questions are asked for again');
+    assert.equal(await half.read(`document.querySelector('#catchup-topic').hidden`), true);
     assert.deepEqual([(await counts()).theme, (await counts()).questions], [asks.theme, asks.questions + 1]);
     // Without any question, only the search for the whole story is shown and sent. A “none” from the review adds neither a question nor a search.
     await evaluate(service, 'questionStatus=401;placeholder=true');
