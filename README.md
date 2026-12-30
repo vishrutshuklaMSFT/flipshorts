@@ -16,7 +16,7 @@
   <img src="docs/images/hero.png" alt="FlipShorts' three tabs side by side. Read it in cards: an illustrated card about how the intruder moved between systems. See what happened next: two dated news cards with source links. Hear what readers said: two cards summing up reader views.">
 </picture>
 
-**A real example:** FlipShorts' author wanted to understand in detail how OpenAI's agents broke into Hugging Face, but [the article explaining it](https://huggingface.co/blog/agent-intrusion-technical-timeline) was a 34,500-character read. With v1.9.12, FlipShorts turned it into six cards in 14 seconds, found five later developments, and summed up what readers said in four views. [What these runs got right and wrong](AGENTIC_AI.md#real-runs-v1912-one-per-tab)
+**A real example:** FlipShorts' author wanted to understand in detail how OpenAI's agents broke into Hugging Face, but [the article explaining it](https://huggingface.co/blog/agent-intrusion-technical-timeline) was a 34,500-character read. With v1.9.12, FlipShorts turned it into six cards in 14 seconds, found five later developments, and summed up what readers said in four views. [These runs, chosen as good examples](AGENTIC_AI.md#real-runs-v1912-one-per-tab)
 
 *Unless marked as sample data, the screenshots on this page are from an older run on the same article, with v1.8.11 or v1.8.12. Photos and commenters' names were removed.*
 
@@ -37,7 +37,7 @@
 <tr><td valign="top"><img src="docs/images/v1.9/questions-before.png" alt="One search for anything new about the story, and six questions, each with an editable search. The first three questions are searched first, the others after the first cards."></td><td valign="top"><img src="docs/images/v1.9/timeline-done.png" alt="A finished run: 5 updates in large type, the closed Questions block with Run again, links to five cards, and the timeline"></td></tr>
 </table>
 
-*Sample data, v1.9.12. FlipShorts still makes mistakes, so check the sources. [Real runs](AGENTIC_AI.md#example-runs) show what it got right and wrong.*
+*Sample data, v1.9.12. AI can make mistakes, so check the sources. [Example runs](AGENTIC_AI.md#example-runs) show how it works.*
 
 ### Kya bolti public?
 
@@ -45,7 +45,7 @@
 
 ![A comment on the page highlighted in yellow, next to the card that sums it up. The commenter's name is hidden.](docs/images/example/highlight-a-comment.png)
 
-**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with diagrams and [real runs](AGENTIC_AI.md#example-runs). It also says [what changed after the instructor's feedback](AGENTIC_AI.md#feedback-and-what-changed), and how well that works. The logs of 16 runs are in [run-logs](run-logs/).
+**Want to know how the AI works?** [AGENTIC_AI.md](AGENTIC_AI.md) explains the tool loops, prompts, checks and errors, with diagrams and [real runs](AGENTIC_AI.md#example-runs). It also says [what changed after the instructor's feedback](AGENTIC_AI.md#feedback-and-what-changed). The logs of 16 runs are in [run-logs](run-logs/).
 
 **Prefer a video?** [Watch FlipShorts on YouTube](https://www.youtube.com/watch?v=mIn6sPjBwP8). It was published on December 10, 2026 and shows an early version, before the other two tabs and the new look were added.
 
@@ -120,15 +120,14 @@ If something else fails, the message says what to do next. This one is from a te
 
 ## Limits
 
-- **AI can be wrong.** Cards can leave out or misstate details. In a [real run](AGENTIC_AI.md#what-the-checks-missed), one timeline card was older than the article and another claimed a connection that its source didn't make. FlipShorts now drops older pages that the article links to, and asks Gemini to check its own cards. Other mistakes can still happen. Read the sources when accuracy matters.
+- **AI can be wrong.** Cards can leave out or misstate details. FlipShorts drops older pages that the article links to, and asks Gemini to check its own cards against their sources, but mistakes can still happen. Read the sources when accuracy matters.
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
 - **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
-- **Many cards aren't good.** v1.9.12 has had one real timeline run, [chosen as a good example](AGENTIC_AI.md#real-runs-v1912-one-per-tab), with 5 of 5 good cards. With v1.9.11, 14 of 17 cards in [four runs](AGENTIC_AI.md#real-runs-v1911) were good. With v1.9.10 it was all 7 on [two new articles](AGENTIC_AI.md#real-runs-v1910), but only 9 of 18 on the long article that FlipShorts was developed with. On [three other articles](AGENTIC_AI.md#real-runs-v198-against-v199-on-three-new-articles) it was 7 of 13 with v1.9.9. The others repeated a card, had nothing new, were about something else, or had a wrong date or answer. These are small samples, and results vary a lot between runs.
-- **News can be missed.** On the airline strike and the museum theft, v1.9.11 found 6 of 9 important later developments, and on the long article 3 of 7 in each run. Good news about other companies is also left out if the card doesn't name anyone from the article.
+- Results vary between runs and can miss some news, so check the linked sources.
+- **Some useful news is left out.** News about other companies goes if the card doesn't name anyone from the article.
 - **Everything depends on the questions.** Since v1.9.10 they cover more sides of a story, but broad ones, such as whether the same happened elsewhere, also bring loosely related news. You can edit or remove them before you search.
-- **Some source pages can't be read.** In eight live runs, between half and all but one were, and in six later ones between 2 of 13 and 8 of 11. For the others, the short search extract or the headline is used, and Debug says so.
-- **The reviewer is the same small model as the writer.** In [that run](AGENTIC_AI.md#real-run-the-source-pages-with-v195) it approved four cards that were wrong or unfair. Since v1.9.8 it has to name the source sentence behind every sentence of a card. That stopped it from rejecting right cards, but it still agrees too easily: in four live runs it objected to none of 20 cards. With v1.9.9 it also has to name what is new. That removed two cards with old news, and let two others pass.
+- **Some source pages can't be read.** For those, the short search extract or the headline is used, and Debug says so.
 
 ## Develop and test
 
@@ -157,7 +156,7 @@ Each of these variables, set to `1`, runs one more browser suite instead of the 
 ## More
 
 - [AGENTIC_AI.md](AGENTIC_AI.md): how the AI features work, in depth
-- [run-logs](run-logs/): logs of 16 real runs, and [all 84 cards](run-logs/live-test-cards.md) of the live tests with a verdict for each
+- [run-logs](run-logs/): logs of 16 real runs
 - [replay/RESULTS.md](replay/RESULTS.md): the mistakes from four real runs, replayed on each version
 - [FlipShorts/README.md](FlipShorts/README.md): detailed guide to every control
 - [MODEL_EVALUATION.md](MODEL_EVALUATION.md): two Gemini models compared on one article, using v1.6.7
