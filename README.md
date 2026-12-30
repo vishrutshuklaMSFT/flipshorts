@@ -122,7 +122,7 @@ If something else fails, the message says what to do next. This one is from a te
 
 - **AI can be wrong.** Cards can leave out or misstate details. FlipShorts drops older pages that the article links to, and asks Gemini to check its own cards against their sources, but mistakes can still happen. Read the sources when accuracy matters.
 - **Some pages can't be read.** This includes Chrome's own pages, PDFs, pages behind a paywall, and articles over 70,000 characters.
-- **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See the [measured results](AGENTIC_AI.md#comment-detection).
+- **Comment detection makes mistakes.** It can miss comments, and on some forums it picks up text that isn't a comment. Comments inside third-party embeds such as Disqus can't be read. See [what it was tried on, and its limits](AGENTIC_AI.md#what-it-was-tried-on).
 - **Search depends on dates.** **Catch me up since...** needs an article with a clear publication date, and it uses only search results that have a date.
 - Results vary between runs and can miss some news, so check the linked sources.
 - **Some useful news is left out.** News about other companies goes if the card doesn't name anyone from the article.

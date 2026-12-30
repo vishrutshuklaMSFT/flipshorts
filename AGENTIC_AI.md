@@ -1402,7 +1402,7 @@ Shorten wording if needed.
 
 **Fixed in v1.9.13.** Up to v1.9.12, FlipShorts left out comments only where a page marks them in a way it knew. Hugging Face's blog doesn't, so there the comments below the article were taken for part of it. **Shorts please!** and opening **Catch me up since...** sent them to Gemini, although the note in the tab said "Comments are not sent." On the example article that was 16,013 characters of comments after 34,457 characters of article.
 
-Now the article is read with the same [comment detection](#comment-detection) as **Kya bolti public?** It finds comments by their shape, so this works for any site, not only for that blog.
+Now the article is read with the same [comment detection](#comment-detection) as **Kya bolti public?** It finds comments by their shape, so it isn't limited to that blog.
 
 - **Only a clear discussion goes:** blocks with Reply buttons, or with authors and dates under a name or heading such as "Comments". It must come after at least 300 characters of article, with no article text in between.
 - **If it isn't sure, the text stays.** Interviews, dated updates and posts quoted in an article look much like comments. So on some pages comments can still go along, and the note now says: "Reader comments below the article are left out if FlipShorts recognizes them."
@@ -1702,56 +1702,20 @@ This came from a real outage. On December 29, 2026, Gemini answered turn 4 with 
 
 Class names and headings only support the evidence. Medium-style Responses panels have their own reader.
 
-### Measured results
+### What it was tried on
 
-The detector was tried on sites it had never seen, in three rounds. After each round most of its failures were fixed, so those sites no longer count as unseen. "Found" compares the text FlipShorts read with the comments shown on the page, counted from each site's own markup. "Wrong" is text that isn't a comment. The 30-comment limit was lifted for these tests.
+The detection was tried on real pages with very different layouts:
 
-**Round 1**
+- **Link and social sites:** Hacker News, Tildes, Slashdot, Mastodon
+- **Blogs and magazines:** Hackaday, dev.to, Crooked Timber, Terence Tao's blog, Language Log, GamingOnLinux, LessWrong
+- **Forums:** The Register, Steam, NodeBB, Arch Linux, Discourse, Flarum
+- **Issue trackers:** GitHub, GitLab, Codeberg, Bugzilla
+- **Wiki and manual pages:** a Wikipedia talk page, the reader notes in the PHP manual
+- **Pages without comments,** such as front pages and changelogs, where it should find nothing
 
-| Site | Found | Wrong |
-|---|---|---|
-| Hacker News | 32 of 32 | 0 |
-| GitHub issue | 11 of 11 | 2 |
-| Hackaday (WordPress) | 11 of 11 | 0 |
-| dev.to | 2 of 17 | 15 |
-| Slashdot | 12 of 99 | 0 |
-| Arch Linux forum | 0 of 11 | 0 |
-| Bugzilla | 0 of 15 | 0 |
-| Discourse | 0 (off-screen posts are unloaded) | 0 |
-| 8 pages without comments | | 0 |
-
-**Round 2**
-
-| Site | Found | Wrong |
-|---|---|---|
-| Tildes | 20 of 20 | 0 |
-| Crooked Timber | 9 of 9 | 0 |
-| Mastodon | 3 of 3, counted by hand | 0 |
-| Codeberg (Forgejo) issue | 39 of 67 | 31 |
-| Wikipedia talk page | 0 of 6 | 0 |
-| GitLab issue | 0 of 1 | 0 |
-| Python changelog (no comments) | | 2 |
-| 5 other pages without comments | | 0 |
-
-**Round 3**, run once on a build frozen beforehand
-
-| Site | Found | Wrong |
-|---|---|---|
-| The Register forum | 96 of 96 | 0 |
-| Steam discussion | 15 of 15 | 0 |
-| LessWrong | 580 of 615 | 2 |
-| Terence Tao's blog | 22 of 23 | 0 |
-| GamingOnLinux | 8 of 8 | 1 |
-| Language Log | 3 of 3 | 1 |
-| NodeBB forum | 4 of 4 | 9 |
-| PHP manual notes | 0 of 4 | 0 |
-| Flarum topic with no replies | | 1 |
-| The Register front page (no comments) | Crashed the detector | |
-| 5 other pages without comments | | 0 |
+**This is not a list of supported sites.** FlipShorts doesn't recognize comments on every site, and on some of these it finds only part of them, or none. If it finds none, the tab says "No readable comments were found." and gives the reason if it knows one. Debug shows which comments were read.
 
 Ten more sites were tried but gave no result. Stack Overflow, Reddit, Lemmy, a XenForo forum, Drupal.org, Marginal Revolution, Phoronix, Launchpad and 9to5Linux blocked the test browser, and The Guardian didn't load. The Habr and SoylentNews pages had no comments.
-
-After the last fixes, the crash was gone and all 25 known pages without comments gave no false results. **The shipped version has had no fresh round of its own**, so expect new sites to behave more like round 3 than like the fixed pages.
 
 ### Known limits
 
