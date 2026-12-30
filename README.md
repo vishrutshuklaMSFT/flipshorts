@@ -67,7 +67,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Settings
 
-*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.12, but for one sentence.*
+*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.13, but for one sentence.*
 
 <img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel: the TinyFish key, the switch Run extra searches without asking, which is off, and the switch Read source pages, which is on">
 
@@ -106,7 +106,7 @@ If something else fails, the message says what to do next. This one is from a te
 | Close the reader while they wait | Nothing more | Nothing more |
 | Select **Summarize comments** | Article title and the text of up to 30 comments, not who wrote them | Nothing |
 
-- **The article text can include the comments below it.** FlipShorts leaves comments out only where a page marks them in a way it knows. On Hugging Face's blog, for example, they are sent to Gemini with the article, although the tab says that comments are not sent. This is a [known fault](AGENTIC_AI.md#comments-in-the-article-text).
+- **Reader comments below the article** are left out of the article text if FlipShorts recognizes them. If it isn't sure, it keeps the text, so on some pages comments can still go along. Up to v1.9.12 that [happened on Hugging Face's blog](AGENTIC_AI.md#comments-in-the-article-text).
 - The countdown stops when you pause it or select a field, and holds while you can't see it. With **Run extra searches without asking** on, there is no countdown.
 - If a result that was already found still needs a card after the review, its address can go to TinyFish without a countdown. No new search is sent for that.
 - With **Read source pages** off, TinyFish gets no addresses and Gemini gets no text from source pages.

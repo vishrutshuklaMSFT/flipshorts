@@ -1,6 +1,6 @@
 # Agentic AI in FlipShorts
 
-This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.12**. Prompts, tool names, limits and messages are copied from the source code. The examples come from [three real runs of v1.9.12](#real-runs-v1912-one-per-tab), one per tab, on one long article. Screenshots of real runs are older, from v1.8.11 or v1.8.12 on the same article, and say so. Pictures with sample data say which version they show. All logs are in [run-logs](run-logs/).
+This page explains how the AI features in FlipShorts work, why they were built this way, and where they fall short. It describes **v1.9.13**, which only changes [what counts as the article](#comments-in-the-article-text) and has had no real test run with Gemini yet. Prompts, tool names, limits and messages are copied from the source code. The examples come from [three real runs of v1.9.12](#real-runs-v1912-one-per-tab), one per tab, on one long article. Screenshots of real runs are older, from v1.8.11 or v1.8.12 on the same article, and say so. Pictures with sample data say which version they show. All logs are in [run-logs](run-logs/).
 
 > **What real runs have shown so far.** v1.9.12 has had one real timeline run. All 5 cards were good, but FlipShorts' author [chose it as a good example](#real-runs-v1912-one-per-tab), and one run says nothing about how often it goes this well. The better measure is v1.9.11: in four planned runs on three articles, 14 of 17 cards were good. [All numbers](#good-cards-by-version) That is a better share than before, but it isn't proof that the version is better: a new rule in it removed three cards in these runs, and all three were good. What clearly improved is the questions: since v1.9.10 they cover more sides of a story. [How that was measured](#real-runs-v1910)
 
@@ -87,6 +87,7 @@ FlipShorts' author built it for a course. The instructor read an early version o
 | **Answers count in other words** | Right answers were refused because they shared no word with the question | v1.9.11 |
 | **"See card 2" instead of "Answered"** | "Answered" and a count promised more than anyone had checked | v1.9.12 |
 | **Every question gets a search** if there is room | A question could go without one because a source only seemed to answer it | v1.9.12 |
+| **[Comments left out of the article](#comments-in-the-article-text)** | On some sites they were sent to Gemini as part of it | v1.9.13 |
 
 Not all of them work well yet. In v1.9.9's three runs, three events still got two cards, and the search for the whole story found something new once ([which changes worked](#which-changes-worked)). In v1.9.10's runs, a check in the code [refused right answers](#real-runs-v1910). v1.9.11 no longer does that, but its rule for related cards also removes good ones, [in v1.9.11's runs](#real-runs-v1911) and [in v1.9.12's](#real-runs-v1912-one-per-tab).
 
@@ -116,7 +117,7 @@ A single call can't fix this, because the useful next step depends on what the l
 
 ### Before and after
 
-| | v1.6.7, before | v1.9.12, now |
+| | v1.6.7, before | v1.9.13, now |
 |---|---|---|
 | **Tabs** | One: article cards | Three |
 | **What Gemini reads** | The article | The article, dated search results, parts of the pages behind them, and reader comments |
@@ -269,7 +270,7 @@ If the review skips a card, or contradicts itself about it, the card quotes its 
 
 While the review runs, one line above the timeline says "Checking these cards...".
 
-The covered facts are a short list that Gemini writes when it reads the article, so that nobody asks about things the reader already knows. Sending the whole article again would cost about 12,000 tokens for the one in the example, with [the comments that go along](#comments-in-the-article-text). Debug shows the questions and the facts, and whether they came from the theme call or from **Shorts please!**
+The covered facts are a short list that Gemini writes when it reads the article, so that nobody asks about things the reader already knows. Sending the whole article again would cost roughly 8,000 tokens for the one in the example. Debug shows the questions and the facts, and whether they came from the theme call or from **Shorts please!**
 
 If more cards are needed, the review goes back into the main conversation as the result of a tool, `read_review`. If the review fails, you keep the first cards that pass FlipShorts' own checks. The result says once that the review could not finish, and **Try again** repeats it.
 
@@ -366,7 +367,7 @@ In [the v1.9.12 comments run](#real-runs-v1912-one-per-tab), one card had 369 ch
 6. Previous and next, with a preview of each.
 7. Language, style and tone, and the article text that is sent.
 
-FlipShorts sends the article text and a JSON schema. On some sites, [comments go along](#comments-in-the-article-text). Gemini streams the cards back, and you can read each one as soon as it passes its checks. There is no tool loop. If the finished answer is invalid or cut off, FlipShorts asks once more and tells Gemini what was wrong.
+FlipShorts sends the article text, [without the comments it recognizes](#comments-in-the-article-text), and a JSON schema. Gemini streams the cards back, and you can read each one as soon as it passes its checks. There is no tool loop. If the finished answer is invalid or cut off, FlipShorts asks once more and tells Gemini what was wrong.
 
 The same answer also carries a theme, the names the article is about and a list of covered facts for the **Catch me up since...** tab. They come after the cards, so they don't slow them down, and a bad one never affects the cards.
 
@@ -629,7 +630,7 @@ This is a small amount of freedom, on purpose. A fixed order makes a run predict
 
 ## Prompts
 
-The prompts below are the full text sent to Gemini by v1.9.12, with **Read source pages** on. Those that [its three runs](#real-runs-v1912-one-per-tab) used were compared with the logs and match word for word. With reading pages off, the words about pages are left out. Older example runs used earlier wording. Line breaks were added to make the prompts easier to read.
+The prompts below are the full text sent to Gemini by v1.9.12 and v1.9.13, with **Read source pages** on. Those that [the three runs of v1.9.12](#real-runs-v1912-one-per-tab) used were compared with the logs and match word for word. With reading pages off, the words about pages are left out. Older example runs used earlier wording. Line breaks were added to make the prompts easier to read.
 
 ### Theme and questions
 
@@ -1387,7 +1388,7 @@ Shorten wording if needed.
 **What comes back:** cards, questions, tool requests and reviews from Gemini, and titles, extracts, links and page text from TinyFish.
 
 - **Never sent to Gemini or TinyFish:** the address of the article you are reading, cookies, raw HTML and commenters' names. A name written inside a comment's text does go to Gemini.
-- **Comments can go along with the article.** See [below](#comments-in-the-article-text).
+- **Comments below an article** are left out if FlipShorts recognizes them. [What that means](#comments-in-the-article-text)
 - **The questions call** sends the title, the date and what Gemini wrote about the article: its theme, names and main facts. It never sends the article.
 - **The questions and the facts the article already covers** go only to Gemini, which wrote them. TinyFish gets the searches, never the questions or facts.
 - **Source pages:** TinyFish gets the addresses of the search results Gemini chose, first in turn 3 and then in the review, and of the results of extra searches. It found them itself, so it learns only which ones are of interest. TinyFish opens the pages, not your browser, so those sites don't see you. Parts of their text go to Gemini. With **Read source pages** off, none of this happens.
@@ -1399,11 +1400,19 @@ Shorten wording if needed.
 
 ### Comments in the article text
 
-**A known fault, not fixed in v1.9.12.** FlipShorts leaves out comments only where a page marks them in a way it knows. Hugging Face's blog doesn't, so there the comments below the article are taken for part of it. **Shorts please!** and opening **Catch me up since...** then send them to Gemini. On the example article that is 16,013 characters of comments after 34,457 characters of article.
+**Fixed in v1.9.13.** Up to v1.9.12, FlipShorts left out comments only where a page marks them in a way it knew. Hugging Face's blog doesn't, so there the comments below the article were taken for part of it. **Shorts please!** and opening **Catch me up since...** sent them to Gemini, although the note in the tab said "Comments are not sent." On the example article that was 16,013 characters of comments after 34,457 characters of article.
 
-- **The note in the tab is wrong there.** It says "Comments are not sent."
-- **It can color the result.** Gemini could take a reader's view for the article's. In [the v1.9.12 Shorts run](#real-runs-v1912-one-per-tab), 13 of the 14 quotes behind the cards match the article itself word for word, and none comes from the comments. But nothing guarantees that. The comments are also about a third of what that call sends.
-- **To see what is sent,** open the extracted article text at the end of **Shorts please!** before you summarize.
+Now the article is read with the same [comment detection](#comment-detection) as **Kya bolti public?** It finds comments by their shape, so this works for any site, not only for that blog.
+
+- **Only a clear discussion goes:** blocks with Reply buttons, or with authors and dates under a name or heading such as "Comments". It must come after at least 300 characters of article, with no article text in between.
+- **If it isn't sure, the text stays.** Interviews, dated updates and posts quoted in an article look much like comments. So on some pages comments can still go along, and the note now says: "Reader comments below the article are left out if FlipShorts recognizes them."
+- **Links in comments** no longer count as links in the article, and the limit of 70,000 characters is for the article alone.
+
+**How it was tested:** on the example article, exactly the comments are gone, and the last paragraph is still there. Of 77 real pages from earlier tests, 36 have a readable article. Only two of these changed, both on Hugging Face's blog. On one, a bug tracker, comments are still in the text, because there the page is the discussion.
+
+**The [example runs of v1.9.12](#real-runs-v1912-one-per-tab) were made before this fix.** In its Shorts run, 13 of the 14 quotes behind the cards match the article itself word for word, and none comes from the comments.
+
+**To see what is sent,** open the extracted article text at the end of **Shorts please!** before you summarize.
 
 ## Checks and guardrails
 
@@ -1473,48 +1482,48 @@ The mistakes found by hand in four real runs are now test cases. They use the re
 
 **First run, Dec 23** (Dec 22 in UTC, [log](run-logs/catch-me-up-since.txt), [what was wrong](#what-the-checks-missed)):
 
-| Case | 1.8.12 | 1.8.13 | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Card 1 credits Hugging Face with OpenAI’s own report | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| Card 5 is a page the article already links to | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| Card 6 shows the July attack as December news | **Not caught** | **Not caught** | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
-| Card 7 ties EIM1 to the Hugging Face agents | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| No card mentions California’s lawsuit | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
-| Good cards 2, 3 and 4 stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.8.12 | 1.8.13 | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 | 1.9.13 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Card 1 credits Hugging Face with OpenAI’s own report | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| Card 5 is a page the article already links to | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| Card 6 shows the July attack as December news | **Not caught** | **Not caught** | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review |
+| Card 7 ties EIM1 to the Hugging Face agents | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| No card mentions California’s lawsuit | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
+| Good cards 2, 3 and 4 stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **Second run, Dec 28, with v1.9.1** ([log](run-logs/catch-me-up-since-v1.9.1.txt), [what was wrong](#why-the-first-review-failed)):
 
-| Case | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| The review asks only what its own cards answer, so nothing more is searched | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
-| The questions test says Passed although Gemini said something was missing | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| A card credits “a follow-on technical analysis” with Elastic’s work | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| OpenAI’s official report on the incident is labelled Related | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| The second escape and the public wiki are found but never used | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| The two cards without a problem stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.9.0 | 1.9.1 | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 | 1.9.13 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| The review asks only what its own cards answer, so nothing more is searched | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review | Fixed only if Gemini asks the question first or finds it in the review |
+| The questions test says Passed although Gemini said something was missing | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| A card credits “a follow-on technical analysis” with Elastic’s work | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Flagged by code. Fixed only if Gemini finds it in the review | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| OpenAI’s official report on the incident is labelled Related | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| The second escape and the public wiki are found but never used | **Not caught** | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| The two cards without a problem stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **Third run, Dec 29, with v1.9.2** ([log](run-logs/catch-me-up-since-v1.9.2.txt), [what was wrong](#real-run-the-locked-questions-with-v192)). Nothing is scripted here: these are Gemini's own cards and both of its real reviews.
 
-| Case | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| A card says that customers were affected. The page says that no other customers were | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| Cards stop in the middle of a sentence | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| Five of nine cards carry a warning | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| The reviewer names the questions by their text, and its answers are lost | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| The California case and the second escape stay | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.9.2 | 1.9.3 | 1.9.4 | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 | 1.9.13 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A card says that customers were affected. The page says that no other customers were | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| Cards stop in the middle of a sentence | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| Five of nine cards carry a warning | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| The reviewer names the questions by their text, and its answers are lost | **Not caught** | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| The California case and the second escape stay | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **Fourth run, Dec 29, with v1.9.5** ([log](run-logs/catch-me-up-since-v1.9.5.txt), [what was wrong](#real-run-the-source-pages-with-v195)). The cards, questions, searches and page passages are real. The review that finds the faults is scripted.
 
-| Case | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 |
-|---|---|---|---|---|---|---|---|---|
-| A card says that tokens were revoked. Its source says that someone asked for that | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| A card says that OpenAI admitted its controls were insufficient. That was the newspaper’s judgment | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| A card gives an order of events that its source does not give | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| A card about three dismissed people leaves out that they deny the accusation | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| One malware campaign gets two cards | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| California’s lawsuit is found but gets no card | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
-| Two of three extra searches only reword the first ones | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
-| The report on the July attack and the subpoena stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
+| Case | 1.9.5 | 1.9.6 | 1.9.7 | 1.9.8 | 1.9.9 | 1.9.10 | 1.9.11 | 1.9.12 | 1.9.13 |
+|---|---|---|---|---|---|---|---|---|---|
+| A card says that tokens were revoked. Its source says that someone asked for that | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| A card says that OpenAI admitted its controls were insufficient. That was the newspaper’s judgment | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| A card gives an order of events that its source does not give | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| A card about three dismissed people leaves out that they deny the accusation | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| One malware campaign gets two cards | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| California’s lawsuit is found but gets no card | **Not caught** | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review | Fixed only if Gemini finds it in the review |
+| Two of three extra searches only reword the first ones | **Not caught** | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code | Caught by code |
+| The report on the July attack and the subpoena stay as they were | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept | Kept |
 
 **The first four rows look the same for all versions, and that is the honest picture.** All of them act on a review that names a fault. v1.9.6 asks for it more precisely. Asked five times about these very cards, Gemini then [fixed some of them, and not every time](#the-reviewer-asked-five-times-about-the-same-cards). With Gemini's real reviews, which approved every card, v1.9.6 changes two things: two searches that only reword earlier ones aren't sent, and so the second card about one campaign never appears. The other four faults stay.
 
@@ -1746,7 +1755,7 @@ After the last fixes, the crash was gone and all 25 known pages without comments
 
 ### Known limits
 
-- On sites whose comments FlipShorts doesn't recognize as such when it reads the article, they are [sent as part of the article](#comments-in-the-article-text).
+- Comments that aren't clearly a discussion below the article are [sent as part of it](#comments-in-the-article-text).
 - NodeBB: previews of quoted posts can be read as comments (3 on the test page).
 - GamingOnLinux: an author's bio can be read as a comment.
 - Issue trackers: a single comment among many status changes can be missed.
@@ -1836,6 +1845,7 @@ Dates come from the release files.
 | 1.9.10 | Dec 29, 2026 | The questions cover different sides of a story: one of each kind, ranked by Gemini, with today's date. The review says what a sentence tells before it counts as an answer, and compares open questions once more with all cards and unused sources. Extra searches go first to questions that were never searched for. A card that both reviews call old news goes. [In real runs](#real-runs-v1910) the questions are clearly better, the cards aren't. |
 | 1.9.11 | Dec 29, 2026 | After [the live test of v1.9.10](#real-runs-v1910): an answer counts if Gemini says what the sentence tells, also in other words than the question. A related card has to name what the article is mainly about. "None" is never a question. The prompts are unchanged. [In real runs](#real-runs-v1911) the rule for related cards also removed good ones. |
 | 1.9.12 | Dec 29, 2026 | Questions lead to the closest card ("See card 2") instead of counting as answered. A question that was never searched for always gets a search if there is room. The source that came closest to a question leads to its card, and one sentence no longer links a card that the last review rejected. The prompts are unchanged. [One real run in each tab](#real-runs-v1912-one-per-tab), chosen by the author. |
+| 1.9.13 | Dec 30, 2026 | Reader comments below an article are [no longer sent as part of it](#comments-in-the-article-text), as happened on Hugging Face's blog. The note in the tab says what is left out. The prompts are unchanged. Not tested with Gemini yet. |
 
 ## Example runs
 
@@ -1853,7 +1863,7 @@ Before you read them:
 
 ### Real runs: v1.9.12, one per tab
 
-FlipShorts' author made these runs in Chrome on December 29, 2026, one after another, on the Hugging Face article. **They were chosen as good examples,** and FlipShorts was developed with this article. v1.9.12 has had only this one real timeline run, so its result says nothing about how often it does this well. For that, see [the numbers by version](#good-cards-by-version).
+FlipShorts' author made these runs in Chrome on December 29, 2026, one after another, on the Hugging Face article. **They were chosen as good examples,** and FlipShorts was developed with this article. They were made before v1.9.13, so [the comments below the article](#comments-in-the-article-text) went to Gemini with it. v1.9.12 has had only this one real timeline run, so its result says nothing about how often it does this well. For that, see [the numbers by version](#good-cards-by-version).
 
 | | Catch me up since... | Shorts please! | Kya bolti public? |
 |---|---|---|---|
@@ -1898,7 +1908,7 @@ All five cards are good: true to their sources, about this story, and new. GitHu
 - **Debug named the removed cards and the open question,** but none of the small faults in the table above.
 - **Shorts leaves out the motive.** None of its six cards says why the agent did it. The article's answer is that it tried to cheat a test by stealing the solutions. The cards also don't say that five datasets were the only customer content it opened. And card 5 says that the agent opened a pull request "to test the CI pipeline". The article says it wanted to get into that pipeline and look for credentials.
 - **Each view of the comments rests on a single comment.** Gemini read 30, checked six and cited four. The main disagreement is missing again: one reader says that the article doesn't tell how the companies will prevent this, and another answers that both are doing their job.
-- **The page's comments were sent with the article,** 16,013 characters of them. [Why, and where](#comments-in-the-article-text)
+- **The page's comments were sent with the article,** 16,013 characters of them. [v1.9.13 no longer does that](#comments-in-the-article-text).
 
 #### Good cards, by version
 
