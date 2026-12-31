@@ -1131,7 +1131,7 @@ test('a card in doubt is corrected, quotes its source or goes, and never carries
   const fixed = await play('The mayor approved the plan.', { supported: false, quote: real, correction: fix });
   assert.deepEqual([fixed.how, fixed.card.heading, fixed.card.copy, fixed.card.quoted], [[['corrected', 'claims']], fix.heading, 'The council approved the plan in full.', undefined]);
 
-  // 2. Otherwise the source in its own words: the sentence closest to the card.
+  // 2. Otherwise the source in its own words: the sentence that the reviewer named, or the one closest to the card.
   for (const [copy, check, reason] of [[plain, { quote: 'The council rejected the plan in full' }, 'proof'], [plain, { quote: undefined }, 'proof'], [plain, { proof: point('S3.0') }, 'proof'], [plain, { proof: point('S1.1', 'S1.9') }, 'proof'], [plain, { proof: point('T1') }, 'proof'], ['A second independent audit found savings.', { quote: real }, 'cut'],
     ['The council approved the plan and', { quote: real }, 'incomplete'], [plain, { supported: false, quote: real, correction: { ...fix, copy: plain, heading: 'Update from S1' } }, 'claims'],
     [plain, { supported: false, quote: real, correction: { ...fix, copy: 'The council approved the plan and' } }, 'claims'], [plain, { supported: false, quote: real, correction: { ...fix, copy: 'An independent audit followed.' } }, 'claims'],
@@ -1142,8 +1142,7 @@ test('a card in doubt is corrected, quotes its source or goes, and never carries
     assert.match(verdict(end, 'claims').action, /Now in the source’s own words: card 1/);
     assert.equal(verdict(end, 'questions').result, reason === 'claims' ? 'Warning' : 'Passed', 'a rejected claim answers nothing');
   }
-  const costs = await play('Costs follow in May and', { quote: real });
-  assert.equal(costs.card.copy, 'The council will publish its costs in May.');
+  for (const [check, sentence] of [[{ quote: undefined, newFrom: undefined }, 'The council will publish its costs in May.'], [{ quote: real }, 'The council approved the plan in “full”.']]) assert.equal((await play('Costs follow in May and', check)).card.copy, sentence);
 
   // 3. Without a whole sentence, or with a made-up link, the card goes. A label alone can still be put right.
   for (const [check, more, reasons, test] of [[{ supported: false, quote: real }, { sourceId: 'S3' }, ['claims'], 'claims'], [{ falseLink: true, quote: real }, {}, ['story'], 'story'],
@@ -1278,7 +1277,7 @@ test('every sentence needs its own proof, and something asked for is not somethi
   const turned = proven(['Both folders were empty.'], [asked, 'asked', 'done']);
   assert.deepEqual((await play(wrong, { proof: turned, correction })).slice(0, 2), [[['corrected', 'turned']], correction.copy]);
   const quoted = await play(wrong, { proof: turned });
-  assert.deepEqual(quoted.slice(0, 2), [[['quoted', 'turned']], 'Both folders were empty.']);
+  assert.deepEqual(quoted.slice(0, 2), [[['quoted', 'turned']], asked], 'the sentence itself says that it was only asked for');
   assert.match(quoted[4].action, /it reported something asked for, alleged or judged as done/);
   // A sentence without proof, with two, or with words that are not there.
   for (const proof of [proven([asked]), [...proven([asked], [asked]), ...proven([asked])], proven([asked], ['The token was revoked'])]) assert.deepEqual((await play(wrong, { proof }))[0], [['quoted', 'proof']]);
@@ -1342,12 +1341,10 @@ test('an important result without a card gets the sentence the reviewer names, o
   assert.deepEqual(end.cards.map(({ heading, copy, headline: only, quoted, story: kind, added }) => [heading, copy, only, quoted, kind, added]), [['Update from S1', 'A later test found more errors.', undefined, undefined, 'same', undefined],
     [headline, '', true, true, 'same', 'search'], ['Northwind staff return in November', 'All staff are back.', undefined, true, 'related', 'search']]);
   assert.deepEqual([verdict(end, 'missed').result, verdict(end, 'questions').result, verdict(end, 'claims').result], ['Fixed', 'Passed', 'Passed']);
-  // The code never picks a sentence itself: none named, or one of another source, means no card. Debug names the result.
-  for (const words of ['', 'words that are not there']) {
-    const unread = await play([{ ...suit, titleSaysIt: false, news: words }, { ...suit, source: 'S1' }, { ...suit, source: 'S99' }]);
-    assert.deepEqual([unread.cards.length, verdict(unread, 'missed').result], [1, 'Warning']);
-    assert.match(verdict(unread, 'missed').action, /named no sentence that tells it: “Harbor city sues/);
-  }
+  // The code never picks a sentence itself: none named means no card. Debug names the result.
+  const unread = await play([{ ...suit, titleSaysIt: false, news: '' }, { ...suit, source: 'S1' }, { ...suit, source: 'S99' }]);
+  assert.deepEqual([unread.cards.length, verdict(unread, 'missed').result], [1, 'Warning']);
+  assert.match(verdict(unread, 'missed').action, /named no sentence that tells it: “Harbor city sues/);
   // Something the article already said is no news.
   const old = await play([{ ...staff, question: 'Q2', isNew: false }]);
   assert.deepEqual([old.cards.length, old.record.questions[1].answeredBy, verdict(old, 'missed').result], [1, '', 'Passed']);
@@ -1358,6 +1355,49 @@ test('an important result without a card gets the sentence the reviewer names, o
   // Gemini may also write that card itself. Then there is nothing left to add.
   const written = await play([], [update('S2', { heading: 'City sues Northwind', copy: headline })]);
   assert.deepEqual([written.cards.length, verdict(written, 'missed').result], [2, 'Passed']);
+});
+
+test('a card in its source’s own words quotes the sentence that the reviewer named as the news, if that sentence will do', async () => {
+  const [moved, board, old, asks] = ['Northwind has moved its safety team to the Harbor office.', 'It will report to the board from now on.', 'On July 4, 2026, Northwind robot clerks lost customer orders.', 'Northwind lost orders again, the council says.'];
+  const title = 'Northwind moves the safety team for its AI agents to Harbor', copy = 'Northwind moved its team after robot clerks lost customer orders.';
+  const play = async (check, { text = `${moved} ${board} ${old} ${asks}`, headline = title, ...more } = {}) => {
+    const run = follow({ specifics: [], tiny: news([{ title: headline, snippet: text, url: 'team' }, { title: 'Northwind report', snippet: quote, url: 'report' }]), ...more, answers: [{ cards: [update('S1', { heading: 'Safety team moved', copy })] }, plan({ checks: fine(['T1'], check) })] });
+    const { state, ...end } = await run.start();
+    return [end.cards[0]?.copy, end.record.settled.map(({ how, quotedFrom }) => [how, quotedFrom])];
+  };
+  const from = (...ids) => [{ sentence: 1, from: ids, stated: true, sourceSays: 'done', cardSays: 'done' }], quoted = (text, id) => [text, [['quoted', id]]];
+  // One proof is a sentence of another source, so the card can't stay. The old sentence shares more words with it than the news does.
+  assert.deepEqual(await play({ newFrom: 'S1.1', proof: from('S1.1', 'S2.1') }), quoted(moved, 'S1.1'));
+  assert.deepEqual(await play({ newFrom: 'S1.2', proof: from('S2.1', 'S1.2', 'S1.1') }), quoted(moved, 'S1.1'), 'a sentence that points back is skipped, and a proof is next');
+  assert.deepEqual(await play({ newFrom: undefined, proof: from('S2.1', 'S1.3') }), quoted(moved, 'S1.1'), 'old news is skipped, and the closest sentence that will do is last');
+  assert.deepEqual(await play({ newFrom: 'S1.4', proof: from('S2.1') }, { covered: ['Northwind lost customer orders again, the council says.'] }), quoted(moved, 'S1.1'), 'so is what the article already said');
+  // Asked for, not done: the sentence has to say so itself.
+  const turned = (id) => ({ newFrom: id, proof: [{ sentence: 1, from: [id], stated: true, sourceSays: 'asked', cardSays: 'done' }] });
+  assert.deepEqual(await play(turned('S1.1'), { text: `Safety team of Northwind to Harbor by May. The council asked Northwind to move its safety team.` }), quoted('The council asked Northwind to move its safety team.', 'S1.2'));
+  assert.deepEqual(await play(turned('S1.4')), quoted(asks, 'S1.4'));
+  // Nothing on the page will do: the headline, if it tells the news in full.
+  assert.deepEqual(await play({ newFrom: 'S1.1', proof: from('S1.1', 'S2.1') }, { text: `${board} ${old}` }), quoted('', 'S1.0'));
+  assert.deepEqual(await play({ newFrom: 'S1.1', proof: from('S1.1', 'S2.1') }, { text: `${board} ${old}`, headline: 'What Northwind did next' }), [undefined, [['removed', undefined]]]);
+});
+
+test('a result whose named sentence is not its own gets its headline, if that can be a card', async () => {
+  const title = 'Harbor city sues Northwind over its AI agents', page = 'The city filed its suit on October 5. It asks for new rules.';
+  const play = async ({ headline = title, first = update('S1'), covered: facts, ...item } = {}) => {
+    const end = await follow({ tiny: news([{ title: 'Northwind report', snippet: quote, url: 'report' }, { title: headline, snippet: page, url: 'sues', found: better }]), open: pageOfText({ sues: page }), pages: true, automatic: true, ...(facts ? { covered: facts } : {}),
+      answers: [{ cards: [first] }, openQ2(better), { cards: [] }, { answers: [], missed: [{ source: 'S2', question: 'Q2', newsFrom: 'S1.1', storyQuote: '', ...item }], checks: [] }] }).start();
+    const [missed] = end.record.missed;
+    return { cards: end.cards.slice(1).map(({ heading, copy, headline: only }) => [heading, copy, only]), used: missed?.headlineUsed, read: end.record.pages.read, end };
+  };
+  const other = await play(), back = await play({ newsFrom: 'S2.2' });
+  assert.deepEqual([other.cards, other.used, other.read], [[[title, '', true]], 'Gemini named S1.1, which is not a sentence of this source', 1], 'also if its page was read');
+  assert.deepEqual([back.cards, back.used], [[[title, '', true]], 'Gemini named S2.2, which points back at the sentence before it']);
+  const good = await play({ newsFrom: 'S2.1' });
+  assert.deepEqual([good.cards, good.used], [[[title, 'The city filed its suit on October 5.', undefined]], undefined], 'a good sentence is quoted as before');
+  for (const [name, more] of Object.entries({ 'a vague headline': { headline: 'What Northwind did next' }, 'an old day': { headline: 'Harbor city sued Northwind over AI agents on July 1, 2026' }, 'a covered fact': { covered: [`${title}, court papers say.`] }, 'the same event as a card': { first: update('S1', { heading: 'Harbor city takes Northwind to court', copy: 'A later report says that it sues.' }) },
+    'nothing about the main point': { headline: 'Harbor city opens a new swimming pool this winter' }, 'not new, says Gemini': { isNew: false } })) assert.deepEqual((await play(more)).cards, [], name);
+  // An event that has a card gets a link and no card.
+  const linked = await play({ sameEvent: 'T1' });
+  assert.deepEqual([linked.cards, linked.end.cards[0].also.map(({ title: name }) => name)], [[], [title]]);
 });
 
 test('a corrected card is checked again when the last review runs anyway, without a call of its own', async () => {

@@ -2,7 +2,7 @@ import { fitCard, usableCards } from './card-fit.js';
 import { cutOffClaim, earlierDate, namedDates, newRecord } from './checks.js';
 import { besideThePoint, commonWords, contentWords, distance, likelyPairs, namesCentral, onlyFinds, opensWithStory, overlap, toldBefore, touches, varied, wordsOf } from './compare.js';
 import { geminiModels, schemaProblem } from './contract.js';
-import { contests, cutOff, finished, newsCard, numbered, ownWords, repeatsSource, sameWords, sentenceById, splitSentences, wholeSentences, withIds } from './evidence.js';
+import { attributes, contests, cutOff, finished, newsCard, numbered, ownWords, repeatsSource, sameWords, sentenceById, splitSentences, standsAlone, wholeSentences, withIds } from './evidence.js';
 import { SummaryError } from './gemini.js';
 import { actionWords, askTwice, canceled, connectionProblem, failure, idList, nextTurn, nothing, object, plain, runTools, sanitized, stepWait, str, timeLimit, turn, unusable } from './model-turn.js';
 import { fetchPages, leastShare, pageShare, roundShare, usePage } from './pages.js';
@@ -192,9 +192,23 @@ const idOf = (value) => typeof value === 'string' && value !== 'none' ? value : 
 // Whether these are sentences of this source. What they prove is Gemini's judgment.
 const provenBy = (from, source) => list(from).length > 0 && from.every((id) => sentenceById(source, id));
 
+// The card in the source's own words: the sentence that Gemini named as the news, else one that it named as proof, else the closest one. A sentence that
+// points back at the one before it, is old news or retells the article won't do. Neither will one that only says that something was asked for or
+// alleged, if the card reported it as done and the sentence does not say who. If no sentence is left, the headline alone can be the card.
+function quoteFor(card, source, state, check, keep) {
+  const { newFrom, proof } = check ?? {}, turned = new Set(list(proof).filter(({ cardSays, sourceSays }) => cardSays === 'done' && sourceSays !== 'done').flatMap(({ from }) => list(from)));
+  const texts = [...turned].map((id) => sentenceById(source, id)?.text);
+  const unfit = (text) => !standsAlone(text) || Boolean(oldNews(text, state)) || retold(text, state) || (texts.includes(text) && !attributes(text));
+  const ids = [newFrom, ...list(proof).flatMap(({ from }) => list(from))], own = ownWords(source, card, keep, { ids, unfit });
+  if (own) return { own, from: numbered(source).passages.flat().find(({ text }) => own.copy.startsWith(text.slice(0, 80)))?.id };
+  if (keep || !numbered(source).passages.length) return {};
+  const { own: headline, reason } = headlineFor(source, { ...state, cards: state.cards.filter((other) => other !== card) });
+  return reason ? {} : { own: headline, from: `${source.id}.0` };
+}
 // Settles a card in doubt, so that no card reaches the reader with a warning. First Gemini's correction, if it says something else and
 // holds up. Then the source in its own words, unless the card made up a link, which a quote would not take back. Otherwise the card goes.
-function settle(card, reasons, state, { correction, omitted: missing } = {}) {
+function settle(card, reasons, state, check) {
+  const { correction, omitted: missing } = check ?? {};
   const { record } = state;
   const source = state.sources.find(({ id }) => id === card.sourceId);
   const repeated = (heading) => state.cards.some((other) => other !== card && fold(other.heading.trim()) === fold(heading.trim()));
@@ -204,7 +218,7 @@ function settle(card, reasons, state, { correction, omitted: missing } = {}) {
   // A correction can be too long as well.
   const { fitted: better, changes = [], problem = '' } = correction ? fitCard(correction) : {};
   const copy = better && !card.quoted && !(sameWords(better.copy, card.copy) && sameWords(better.heading, card.heading)) ? finished(better.copy, source) : '';
-  const own = reasons.includes('story') ? undefined : ownWords(source, card, onesided ? omitted : '');
+  const { own, from } = reasons.includes('story') ? {} : quoteFor(card, source, state, check, onesided ? omitted : '');
   let how = 'removed';
   if (copy && !repeated(better.heading) && !usesCutText(better, source) && !(onesided && contests(omitted) && !contests(copy)) &&
       (provenBy(correction.from, source) || repeatsSource(copy, source))) {
@@ -221,7 +235,7 @@ function settle(card, reasons, state, { correction, omitted: missing } = {}) {
   const first = record.settled.find(({ id }) => id === card.id);
   if (first) record.settled = record.settled.filter((item) => item !== first);
   record.settled.push({ id: card.id, how, reasons, ...before, ...(first ? { correctedBefore: first.reasons } : {}), source: source.title, sourceId: source.id,
-    ...(how === 'corrected' && changes.length ? { correctionAdjusted: changes } : {}), ...(problem ? { correctionNotUsable: problem } : {}) });
+    ...(how === 'quoted' && from ? { quotedFrom: from } : {}), ...(how === 'corrected' && changes.length ? { correctionAdjusted: changes } : {}), ...(problem ? { correctionNotUsable: problem } : {}) });
 }
 
 // Without a review, the checks of FlipShorts' own code still settle what they can.
@@ -264,6 +278,8 @@ function sameFact(id, card, state) {
 const noSentence = 'Gemini named no sentence of its source that tells something new';
 // The day or month a sentence puts its news on, if that is before the article, or in its month and already told there.
 const oldNews = (text, { since, covered, title, about }) => toldBefore(text, since, { covered, subject: [title, ...about.main].join(' ') });
+// Whether a sentence mainly tells again what one covered fact says.
+const retold = (text, { covered }) => covered.some((fact) => overlap(fact, text) >= mostWords || overlap(text, fact) >= mostWords);
 // Why a card tells nothing new, or an empty string. Gemini has to point at what is new, and code checks that the sentence it names is there and
 // does not put its news on a day before the article.
 function nothingNew(check, card, source, state) {
@@ -498,7 +514,16 @@ export function addMissed(missed, state) {
       left.push({ ...entry, reason: 'about a side detail: it names nothing of the article’s main point' });
       continue;
     }
-    const own = newsCard(source, item.newsFrom, item.titleSaysIt === true), byNames = own && namesStory({ ...own, sourceId: source.id }, state), story = byNames || sentenceById(source, item.storyFrom) ? 'same' : 'related';
+    // Gemini named a sentence that can't be quoted: one of another source, or one that points back. Which one it meant is not guessed. The headline is
+    // used instead. If Gemini did not say that it tells the news, it has to pass every check for a headline whose page never loaded.
+    const cited = idOf(item.newsFrom), told = sentenceById(source, cited), saysIt = item.titleSaysIt === true;
+    const instead = !cited || (told && (told.passage < 0 || standsAlone(told.text))) ? '' : told ? `Gemini named ${cited}, which points back at the sentence before it` : `Gemini named ${cited}, which is not a sentence of this source`;
+    const headline = instead && !saysIt && headlineFor(source, state);
+    if (headline && headline.reason) {
+      left.push({ ...entry, reason: `${instead}, and the headline can’t be used: ${headline.reason}` });
+      continue;
+    }
+    const own = headline ? headline.own : newsCard(source, instead ? '' : item.newsFrom, saysIt), byNames = own && namesStory({ ...own, sourceId: source.id }, state), story = byNames || sentenceById(source, item.storyFrom) ? 'same' : 'related';
     const far = own && tooFar({ ...own, story }, state);
     if (far && !asked) {
       left.push({ ...entry, reason: far });
@@ -521,6 +546,7 @@ export function addMissed(missed, state) {
       continue;
     }
     entry.card = `T${++state.written}`;
+    if (instead) entry.headlineUsed = instead;
     state.cards.push({ id: entry.card, ...own, quoted: true, story, sourceId: source.id, url: source.url, sourceDate: source.publicationDate,
       added: addedBy(source.id, state) });
     if (far) record.keptFor.push(entry.card);
@@ -1140,21 +1166,27 @@ function soundsLike(title, date, card, { title: article, about, sources }) {
   const shared = [...contentWords(title)].filter((word) => !subject.has(word) && words.has(word)).length;
   return shared > 2 || (shared === 2 && Math.abs(Date.parse(date) - Date.parse(card.sourceDate)) <= sameWeek);
 }
+// The card for a source that is only its headline, and why it can't be one: the headline has to tell the news in full, about the article's main point,
+// and not be old, covered or like another card. Only the names can say that it is the same story.
+function headlineFor(source, state) {
+  const { record, since, covered, about, cards } = state, { id, title } = source;
+  const own = newsCard(source, `${id}.0`, true), byNames = own && namesStory({ ...own, sourceId: id }, state), card = { ...own, story: byNames ? 'same' : 'related' };
+  const item = { id, title, text: allText(source), date: source.publicationDate };
+  const twin = likelyPairs([...cards.map((other) => asItem(other, state)), item], knownText(state), (a, b) => a === id || b === id).map(({ between }) => between.find((other) => other !== id))
+    .find((other) => !record.pairs.some(({ between, same }) => !same && between.includes(id) && between.some((one) => current(one, record) === other))) ?? cards.find((other) => soundsLike(title, source.publicationDate, other, state))?.id;
+  const reason = !own ? 'its headline does not tell the news in full' : oldNews(title, state) || earlierDate(title, since) ? 'its headline names a day before the article' : covered.some((fact) => overlap(fact, title) >= mostWords) ? 'the article already has it'
+    : besideThePoint(title, about) ? 'it names nothing of the article’s main point' : tooFar(card, state) || (cards.some(({ heading }) => fold(heading.trim()) === fold(own.heading.trim())) ? 'a card has this heading' : twin ? `it may tell the same news as card ${twin}` : '');
+  return { own, byNames, card, reason };
+}
 // A result that the first review found important, whose page never loaded, and which the last check passed over: its headline becomes a card if it
-// tells the news in full. The other rules for a card hold as well, as far as code can check them. Only the names can say that it is the same story.
+// tells the news in full. The other rules for a card hold as well, as far as code can check them.
 function addHeadlines(state, run) {
-  const { record, since, covered, about } = state, added = [], left = [];
+  const { record } = state, added = [], left = [];
   for (const source of state.pages ? byId(spareSources(state), state.important) : []) {
     const { id, title, asked, page } = source;
     if (!asked || page || run.retries.tries('page', id) || state.judged.includes(id) || record.missed.some(({ sourceId }) => sourceId === id)) continue;
     state.judged.push(id);
-    const own = newsCard(source, `${id}.0`, true), byNames = own && namesStory({ ...own, sourceId: id }, state), card = { ...own, story: byNames ? 'same' : 'related' };
-    const item = { id, title, text: allText(source), date: source.publicationDate };
-    const twin = likelyPairs([...state.cards.map((other) => asItem(other, state)), item], knownText(state), (a, b) => a === id || b === id).map(({ between }) => between.find((other) => other !== id))
-      .find((other) => !record.pairs.some(({ between, same }) => !same && between.includes(id) && between.some((one) => current(one, record) === other))) ?? state.cards.find((other) => soundsLike(title, source.publicationDate, other, state))?.id;
-    const reason = !own ? 'its headline does not tell the news in full' : oldNews(title, state) || earlierDate(title, since) ? 'its headline names a day before the article' : covered.some((fact) => overlap(fact, title) >= mostWords) ? 'the article already has it'
-      : besideThePoint(title, about) ? 'it names nothing of the article’s main point' : tooFar(card, state) || (state.cards.some(({ heading }) => fold(heading.trim()) === fold(own.heading.trim())) ? 'a card has this heading' : twin ? `it may tell the same news as card ${twin}`
-        : record.missed.filter((other) => other.card).length >= maxMissed ? `only ${maxMissed} more cards at the end` : '');
+    const { byNames, card, reason: problem } = headlineFor(source, state), reason = problem || (record.missed.filter((other) => other.card).length >= maxMissed ? `only ${maxMissed} more cards at the end` : '');
     if (reason) {
       left.push({ sourceId: id, title, reason });
       continue;

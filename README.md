@@ -67,7 +67,7 @@ To try FlipShorts without a key, open its **Extension options** from `chrome://e
 
 ## Settings
 
-*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.18, but for one sentence.*
+*This screenshot uses sample data. It is from v1.9.5, and the panel is the same in v1.9.19, but for one sentence.*
 
 <img src="docs/images/reader/settings.png" width="420" alt="The lower part of the Settings panel: the TinyFish key, the switch Run extra searches without asking, which is off, and the switch Read source pages, which is on">
 

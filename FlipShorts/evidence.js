@@ -127,6 +127,9 @@ export const shorten = (text, limit) => {
 // Words that show an accusation is contested. English only: elsewhere the reviewer has to notice it without this hint.
 const contested = /\b(?:den(?:y|ies|ied|ying)(?!\s+(?:access|entry|service))|disput(?:e|es|ed|ing)|refut(?:e|es|ed|ing)|reject(?:s|ed|ing)? (?:the|that|those|these|any|all) (?:claims?|allegations?|accusations?|charges?))\b/i;
 export const contests = (text) => contested.test(text);
+// Words with which a sentence says that something was asked for, planned, alleged or judged by somebody, and not that it happened. English only as well.
+const attributed = /\b(?:ask|call|urg|demand|request|order|plan|propos|want|seek|sought|expect|intend|would|could|might|should|will|alleg|accus|claim|sa(?:y|id)|tell|told|accord|report|stat(?:e[sd]?|ing)\b|su(?:e[sd]?|ing)\b|argu|suspect|believ|think|thought|consider|warn|critici)/i;
+export const attributes = (text) => attributed.test(text) || /\bmay\b/.test(text);
 
 // Every sentence of a source that the reviewer sees, each with an ID of its own, such as S3.2. S3.0 is the title. A proof is one of these
 // IDs, so it can only point at the source and never repeat the card. Text on a page that looks like such an ID is taken out.
@@ -149,6 +152,11 @@ export function sentenceById(source, id) {
   return undefined;
 }
 
+// Whether a sentence makes sense without the one before it. One that starts with a word such as “It”, “She” or “This” points back. English only.
+const when = '(?!\\s+(?:morning|afternoon|evening|week|weekend|month|quarter|spring|summer|autumn|fall|winter|year)\\b)';
+const pointsBack = new RegExp(`^["'“‘«(]*(?:it|its|he|his|him|she|her|they|their|them|these|those|such|(?:this|that)${when})\\b`, 'i');
+export const standsAlone = (text) => !pointsBack.test(text);
+
 const longestCopy = 350;
 const longestWithDenial = 700;
 // A sentence as it stands in its passage. If one of the next two contests it, it is quoted up to there, and not at all if that is too long.
@@ -162,9 +170,10 @@ function quoteAt(sentences, at, before = false) {
 }
 const inOwnWords = ({ title }, copy, limit) => ({ heading: title, copy: shorten(copy, limit), keyword: shorten(title, 24) });
 
-// A card in the source's own words: its title, and the complete sentence closest to what the card said. Nothing in it is Gemini's.
-// `keep` is something the source says that must be on the card, such as a denial. Then the sentences right before it come along.
-export function ownWords(source, { heading, copy }, keep = '') {
+// A card in the source's own words: its title, and one complete sentence. Nothing in it is Gemini's. The sentence is the first of `ids` that will do,
+// and otherwise the one closest to what the card said, or one at least half as close. `unfit` says which sentences won't do. `keep` is something the
+// source says that must be on the card, such as a denial. Then the sentences right before it come along.
+export function ownWords(source, { heading, copy }, keep = '', { ids = [], unfit = () => false } = {}) {
   if (cutOff(source.title)) return undefined;
   const card = new Set(plainWords(`${heading} ${copy}`));
   const passages = said(source).map(splitSentences);
@@ -177,8 +186,9 @@ export function ownWords(source, { heading, copy }, keep = '') {
     }
     return undefined;
   }
-  const [best] = passages.flatMap((sentences) => sentences.map((sentence, at) => ({ sentences, at, shared: new Set(plainWords(sentence).filter((word) => card.has(word))).size })))
-    .sort((a, b) => b.shared - a.shared);
+  const named = ids.map((id) => sentenceById(source, id)).filter((found) => found?.sentences && !unfit(found.text, found.id) && quoteAt(found.sentences, found.at) !== undefined);
+  const best = named[0] ?? passages.flatMap((sentences) => sentences.map((sentence, at) => ({ sentences, at, shared: new Set(plainWords(sentence).filter((word) => card.has(word))).size })))
+    .sort((a, b) => b.shared - a.shared).find(({ sentences, at, shared }, _, [closest]) => !unfit(sentences[at]) && shared * 2 >= closest.shared);
   if (!best) return undefined;
   const text = quoteAt(best.sentences, best.at);
   return text === best.sentences[best.at] ? inOwnWords(source, text, longestCopy) : as(text);

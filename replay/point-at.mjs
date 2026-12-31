@@ -23,4 +23,4 @@ export function pointedCheck({ proof, omitted, storyQuote, earlierEvent, correct
   return { ...check, proof: proof.map(({ quote: words, ...entry }) => ({ from: words ? [point(source, words)] : [], ...entry })), omitted: point(source, omitted), storyFrom: point(source, storyQuote),
     ...(earlierEvent === undefined ? {} : { earlierEvent: !earlierEvent ? 'none' : dated.endsWith('.99') ? `${source}.0` : dated }), ...(correction ? { correction: { ...better, from: quote ? [point(source, quote)] : [] } } : {}) };
 }
-export const pointedMiss = ({ storyQuote, titleSaysIt = false, news, isNew = true, sameEvent = 'none', ...item }, point) => ({ ...item, newsFrom: point(item.source, news), titleSaysIt, isNew, sameEvent, storyFrom: point(item.source, storyQuote) });
+export const pointedMiss = ({ storyQuote, titleSaysIt = false, news, newsFrom, isNew = true, sameEvent = 'none', ...item }, point) => ({ ...item, newsFrom: newsFrom ?? point(item.source, news), titleSaysIt, isNew, sameEvent, storyFrom: point(item.source, storyQuote) });
